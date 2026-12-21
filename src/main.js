@@ -43,6 +43,7 @@ const game = {
   wait: 0,
   waiting: true, // shutter holds open until the first shape of a take
   best: store.get('best', 0),
+  kiln: store.get('kiln', 0), // pots fired across every take
   take: store.get('take', 1),
   newBest: false,
   clapT: -10,
@@ -78,6 +79,10 @@ function takeShot(choice) {
   sound.shot(ev);
   game.wait = 0;
   game.ticked = 0;
+  if (ev.some((e) => e.k === 'bank')) {
+    game.kiln += 1;
+    store.set('kiln', game.kiln);
+  }
   if (!s.alive) {
     game.mode = 'over';
     game.overAt = now();
@@ -227,6 +232,7 @@ function frame() {
     waiting: game.waiting,
     best: game.best,
     take: game.take,
+    kiln: game.kiln,
     newBest: game.newBest,
     clapT: game.clapT,
     touch,

@@ -126,6 +126,47 @@ export class Sound {
         this._noise(t, 1.2, 300, 0.5, 0.4, 'lowpass');
         [392, 330, 262].forEach((f, i) => this._tone(t + 0.3 + i * 0.18, 0.35, f, f * 0.98, 0.12, 'triangle'));
         break;
+      case 'glug':
+        // wet clay slurping up slip
+        this._tone(t, 0.14, 180, 90, 0.22);
+        this._tone(t + 0.09, 0.14, 150, 70, 0.18);
+        this._noise(t, 0.2, 500, 1.2, 0.12, 'lowpass');
+        break;
+      case 'swish':
+        this._noise(t, 0.22, 1800, 0.8, 0.2);
+        break;
+      case 'whirr':
+        this._tone(t, 0.35, 220, 330, 0.08, 'sawtooth');
+        this._noise(t, 0.3, 900, 2, 0.08);
+        break;
+      case 'fling':
+        this._noise(t, 0.18, 1200, 1, 0.25);
+        this._tone(t + 0.12, 0.2, 100, 45, 0.35);
+        break;
+      case 'glaze':
+        [1320, 1760].forEach((f, i) => this._tone(t + i * 0.05, 0.3, f, f, 0.08, 'sine'));
+        break;
+      case 'shatter':
+        for (let i = 0; i < 4; i++) this._noise(t + i * 0.03, 0.08, 5000 + i * 700, 5, 0.25);
+        this._tone(t, 0.25, 2400, 1800, 0.05, 'triangle');
+        break;
+      case 'bank':
+        // the kiln door thunks, then a little chime for the pot
+        this._tone(t, 0.25, 90, 50, 0.4);
+        this._noise(t, 0.3, 300, 1, 0.2, 'lowpass');
+        [659, 880, 1047].forEach((f, i) => this._tone(t + 0.15 + i * 0.08, 0.3, f, f, 0.1, 'triangle'));
+        break;
+      case 'job':
+        [523, 659, 784, 1047].forEach((f, i) => this._tone(t + i * 0.07, 0.28, f, f, 0.11, 'triangle'));
+        break;
+      case 'quench':
+        this._noise(t, 0.6, 6000, 0.6, 0.22, 'highpass');
+        this._noise(t, 0.4, 2500, 3, 0.1);
+        break;
+      case 'squelch':
+        this._tone(t, 0.2, 120, 70, 0.25);
+        this._noise(t, 0.15, 400, 2, 0.15, 'lowpass');
+        break;
       case 'crumble':
         for (let i = 0; i < 6; i++) this._noise(t + i * 0.05, 0.06, 900 + i * 200, 3, 0.25);
         break;
@@ -177,6 +218,38 @@ export class Sound {
           break;
         case 'reel':
           this.play('reel');
+          break;
+        case 'soak':
+          this.play('glug');
+          break;
+        case 'skim':
+          this.play('swish');
+          break;
+        case 'center':
+          this.play('whirr');
+          break;
+        case 'flung':
+          this.play('fling');
+          break;
+        case 'glaze':
+          this.play('glaze');
+          break;
+        case 'shatter':
+          this.play('shatter');
+          break;
+        case 'bank':
+          this.play('bank');
+          break;
+        case 'commission':
+          this.play('job');
+          break;
+        case 'quench':
+          this.play('quench');
+          break;
+        case 'soggy':
+        case 'toowet':
+        case 'thin':
+          this.play('squelch');
           break;
         case 'over':
           this.play(e.cause === 'fired' ? 'fired' : 'crumble');

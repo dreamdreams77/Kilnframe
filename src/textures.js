@@ -149,7 +149,17 @@ export function lumpPath(g, cx, cy, rx, ry, seed, boil = 0, amt = 0.05) {
 // `light` (unit vector pointing at the light), soft core shadow, fingerprint
 // texture, rim and an optional wet glint.
 export function clayFill(g, tex, cx, cy, rx, ry, color, opts = {}) {
-  const { light = [0.55, -0.75], wet = 0.4, texAlpha = 0.22, seed = 1, rim = null } = opts;
+  const {
+    light = [0.55, -0.75],
+    wet = 0.4,
+    texAlpha = 0.22,
+    seed = 1,
+    rim = null,
+    bounce = null, // colour bouncing up off the bench
+    dry = 0, // 0..1 crackle of bone-dry clay
+    gloss = 0, // 0..1 glaze coat
+    sss = 0, // 0..1 warm glow through soft, wet clay at the edges
+  } = opts;
   const base = typeof color === 'string' ? hex(color) : color;
   g.save();
   g.fillStyle = rgb(base);
@@ -198,6 +208,77 @@ export function clayFill(g, tex, cx, cy, rx, ry, color, opts = {}) {
     g.fillRect(cx - rx * 2, cy - ry * 2, rx * 4, ry * 4);
     g.globalCompositeOperation = 'source-over';
   }
+  // light bouncing up off the bench into the underside
+  if (bounce) {
+    const by = cy + ry * 1.05;
+    gr = g.createRadialGradient(cx, by, ry * 0.2, cx, by, Math.max(rx, ry) * 1.05);
+    gr.addColorStop(0, rgb(bounce, 0.38));
+    gr.addColorStop(1, rgb(bounce, 0));
+    g.fillStyle = gr;
+    g.fillRect(cx - rx * 2, cy - ry * 2, rx * 4, ry * 4);
+    // occlusion right where it meets the bench
+    gr = g.createLinearGradient(0, cy + ry * 0.55, 0, cy + ry * 1.05);
+    gr.addColorStop(0, rgb(shade(base, -0.6), 0));
+    gr.addColorStop(1, rgb(shade(base, -0.6), 0.5));
+    g.fillStyle = gr;
+    g.fillRect(cx - rx * 2, cy + ry * 0.55, rx * 4, ry * 0.6);
+  }
+  // soft clay glows warm where it's thin at the silhouette
+  if (sss > 0.02) {
+    gr = g.createRadialGradient(cx, cy, Math.max(rx, ry) * 0.72, cx, cy, Math.max(rx, ry) * 1.05);
+    gr.addColorStop(0, 'rgba(255,120,70,0)');
+    gr.addColorStop(1, `rgba(255,110,60,${(0.28 * sss).toFixed(3)})`);
+    g.fillStyle = gr;
+    g.globalCompositeOperation = 'lighter';
+    g.fillRect(cx - rx * 2, cy - ry * 2, rx * 4, ry * 4);
+    g.globalCompositeOperation = 'source-over';
+  }
+  // bone-dry crackle, darker grooves with a chalky lip
+  if (dry > 0.02) {
+    g.globalAlpha = dry;
+    const t = crackleTile();
+    const ox = (seed * 37) % 180;
+    g.translate(-ox, 0);
+    g.fillStyle = g.createPattern(t, 'repeat');
+    g.fillRect(cx + ox - rx * 1.2, cy - ry * 1.2, rx * 2.4, ry * 2.4);
+    g.translate(ox, 0);
+    g.globalAlpha = 1;
+  }
+  // glaze: a glassy coat with the studio window reflected in it
+  if (gloss > 0.02) {
+    // tint with colour (not just alpha) so the coat reads as glassy teal, not grey
+    g.globalCompositeOperation = 'color';
+    g.fillStyle = `rgba(40,170,160,${(0.55 * gloss).toFixed(3)})`;
+    g.fillRect(cx - rx * 2, cy - ry * 2, rx * 4, ry * 4);
+    g.globalCompositeOperation = 'source-over';
+    gr = g.createLinearGradient(cx, cy - ry, cx, cy + ry);
+    gr.addColorStop(0, `rgba(160,245,235,${(0.22 * gloss).toFixed(3)})`);
+    gr.addColorStop(1, `rgba(10,80,90,${(0.3 * gloss).toFixed(3)})`);
+    g.fillStyle = gr;
+    g.fillRect(cx - rx * 2, cy - ry * 2, rx * 4, ry * 4);
+    const wx = cx + light[0] * rx * 0.35;
+    const wy = cy + light[1] * ry * 0.5;
+    if (ry > 12) {
+      // the studio window caught in the glaze
+      g.fillStyle = `rgba(255,255,255,${(0.7 * gloss).toFixed(3)})`;
+      g.save();
+      g.translate(wx, wy);
+      g.rotate(-0.25);
+      g.fillRect(-rx * 0.2, -ry * 0.16, rx * 0.17, ry * 0.3);
+      g.fillRect(rx * 0.0, -ry * 0.16, rx * 0.17, ry * 0.3);
+      g.restore();
+    } else {
+      g.fillStyle = `rgba(255,255,255,${(0.6 * gloss).toFixed(3)})`;
+      g.beginPath();
+      g.ellipse(wx, wy, rx * 0.25, ry * 0.18, -0.3, 0, TAU);
+      g.fill();
+    }
+    gr = g.createRadialGradient(cx, cy, Math.max(rx, ry) * 0.8, cx, cy, Math.max(rx, ry) * 1.02);
+    gr.addColorStop(0, 'rgba(255,255,255,0)');
+    gr.addColorStop(1, `rgba(220,255,250,${(0.45 * gloss).toFixed(3)})`);
+    g.fillStyle = gr;
+    g.fillRect(cx - rx * 2, cy - ry * 2, rx * 4, ry * 4);
+  }
   // wet glint
   if (wet > 0.02) {
     g.fillStyle = `rgba(255,255,255,${(0.55 * wet).toFixed(3)})`;
@@ -218,6 +299,77 @@ export function clayFill(g, tex, cx, cy, rx, ry, color, opts = {}) {
 export function lump(g, tex, cx, cy, rx, ry, color, seed, boil, opts = {}) {
   lumpPath(g, cx, cy, rx, ry, seed, boil, opts.amt ?? 0.05);
   clayFill(g, tex, cx, cy, rx, ry, color, { seed, ...opts });
+}
+
+// A tile of crackle for bone-dry clay: a net of fine fissures, each a dark
+// groove with a pale, chalky lip. Built once, on first use.
+let crackle = null;
+export function crackleTile(size = 180) {
+  if (crackle) return crackle;
+  const c = makeCanvas(size, size);
+  const g = c.getContext('2d');
+  const r = makeRng(404);
+  const seeds = Array.from({ length: 34 }, () => [r() * size, r() * size]);
+  for (const [x0, y0] of seeds) {
+    let x = x0;
+    let y = y0;
+    let a = r() * TAU;
+    const n = 3 + r.int(4);
+    const pts = [[x, y]];
+    for (let k = 0; k < n; k++) {
+      a += (r() - 0.5) * 1.4;
+      x += Math.cos(a) * (6 + r() * 12);
+      y += Math.sin(a) * (6 + r() * 12);
+      pts.push([x, y]);
+    }
+    for (const [dx, dy] of [[0, 0], [size, 0], [-size, 0], [0, size], [0, -size]]) {
+      g.beginPath();
+      pts.forEach(([px, py], i) => (i ? g.lineTo(px + dx, py + dy) : g.moveTo(px + dx, py + dy)));
+      g.strokeStyle = 'rgba(255,248,235,0.55)';
+      g.lineWidth = 1.6;
+      g.translate(0.6, 0.8);
+      g.stroke();
+      g.translate(-0.6, -0.8);
+      g.strokeStyle = 'rgba(70,45,35,0.8)';
+      g.lineWidth = 0.9;
+      g.stroke();
+    }
+  }
+  crackle = c;
+  return c;
+}
+
+// A shadow cast across the bench, away from the key light. `h` is how tall
+// the caster is; low key light makes long shadows.
+export function castShadow(g, x, y, w, h, light, alpha = 0.3) {
+  const len = h * (0.3 + Math.abs(light[0]) * 0.6);
+  const dir = light[0] >= 0 ? -1 : 1;
+  const rx = w * 0.9 + len * 0.5;
+  g.save();
+  g.translate(x + dir * len * 0.5, y);
+  g.scale(1, 0.17);
+  const gr = g.createRadialGradient(0, 0, 0, 0, 0, rx);
+  gr.addColorStop(0, `rgba(45,25,35,${alpha})`);
+  gr.addColorStop(0.55, `rgba(45,25,35,${(alpha * 0.55).toFixed(3)})`);
+  gr.addColorStop(1, 'rgba(45,25,35,0)');
+  g.fillStyle = gr;
+  g.beginPath();
+  g.arc(0, 0, rx, 0, TAU);
+  g.fill();
+  g.restore();
+}
+
+// One finished pot, for the ware board, the HUD shelf and the end slate.
+export function firedPot(g, tex, x, base, h, w, color, glazed, seed) {
+  const r = makeRng(seed);
+  pot(g, tex, x, base, h, w, hex(color), r, glazed ? 'glazed' : 'bisque');
+  if (glazed) {
+    // a glaze run down the belly
+    g.fillStyle = rgb(shade(hex(color), 0.35), 0.6);
+    g.beginPath();
+    g.ellipse(x - w * 0.12, base - h * 0.45, w * 0.06, h * 0.22, 0, 0, TAU);
+    g.fill();
+  }
 }
 
 // Soft contact shadow on the bench.
