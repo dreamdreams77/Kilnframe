@@ -1,0 +1,187 @@
+// Tiny synthesized sound kit: a camera shutter, wet clay, sizzles and drips.
+// No audio files; everything is built from oscillators and filtered noise.
+
+export class Sound {
+  constructor() {
+    this.ctx = null;
+    this.muted = false;
+    this.master = null;
+  }
+
+  // Browsers only allow audio after a user gesture, so this runs on first input.
+  wake() {
+    if (this.ctx) {
+      if (this.ctx.state === 'suspended') this.ctx.resume();
+      return;
+    }
+    const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
+    if (!AC) return;
+    this.ctx = new AC();
+    this.master = this.ctx.createGain();
+    this.master.gain.value = this.muted ? 0 : 0.55;
+    this.master.connect(this.ctx.destination);
+    const len = this.ctx.sampleRate;
+    this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const d = this.noise.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  }
+
+  setMuted(m) {
+    this.muted = m;
+    if (this.master) this.master.gain.value = m ? 0 : 0.55;
+  }
+
+  _noise(t, dur, freq, q, gain, type = 'bandpass') {
+    const c = this.ctx;
+    const src = c.createBufferSource();
+    src.buffer = this.noise;
+    const f = c.createBiquadFilter();
+    f.type = type;
+    f.frequency.value = freq;
+    f.Q.value = q;
+    const g = c.createGain();
+    g.gain.setValueAtTime(gain, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    src.connect(f).connect(g).connect(this.master);
+    src.start(t, Math.random() * 0.5, dur + 0.05);
+    return f;
+  }
+
+  _tone(t, dur, f0, f1, gain, type = 'sine') {
+    const c = this.ctx;
+    const o = c.createOscillator();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(this.master);
+    o.start(t);
+    o.stop(t + dur + 0.02);
+  }
+
+  play(name, opt = {}) {
+    if (!this.ctx || this.muted) return;
+    const t = this.ctx.currentTime;
+    switch (name) {
+      case 'shutter':
+        // mechanical double click of a stop-motion camera
+        this._noise(t, 0.03, 3200, 2, 0.35);
+        this._noise(t + 0.05, 0.04, 1800, 3, 0.25);
+        this._tone(t, 0.03, 900, 500, 0.05, 'square');
+        break;
+      case 'tick':
+        this._tone(t, 0.04, 1400, 1400, 0.05, 'square');
+        break;
+      case 'squish':
+        this._tone(t, 0.16, opt.up ? 140 : 260, opt.up ? 300 : 90, 0.22);
+        this._noise(t, 0.12, 600, 1, 0.12, 'lowpass');
+        break;
+      case 'boing':
+        this._tone(t, 0.3, 160, 620, 0.18, 'triangle');
+        break;
+      case 'land':
+        this._tone(t, 0.12, 120, 60, 0.25);
+        break;
+      case 'sizzle':
+        this._noise(t, 0.45, 5000, 0.7, 0.18, 'highpass');
+        break;
+      case 'flare':
+        this._noise(t, 0.6, 400, 0.6, 0.35, 'lowpass');
+        this._noise(t, 0.5, 4000, 0.8, 0.12, 'highpass');
+        break;
+      case 'drip':
+        this._tone(t, 0.12, 1200, 500, 0.2);
+        this._tone(t + 0.06, 0.1, 900, 1500, 0.1);
+        break;
+      case 'cut':
+        this._noise(t, 0.08, 7000, 4, 0.3);
+        this._tone(t, 0.18, 300, 80, 0.2, 'sawtooth');
+        break;
+      case 'thud':
+        this._tone(t, 0.25, 90, 40, 0.45);
+        this._noise(t, 0.15, 300, 1, 0.2, 'lowpass');
+        break;
+      case 'stamp':
+        this._tone(t, 0.2, 110, 55, 0.4);
+        this._tone(t + 0.06, 0.25, 660, 990, 0.12, 'triangle');
+        break;
+      case 'point':
+        this._tone(t, 0.09, 700, 900, 0.08, 'triangle');
+        break;
+      case 'crack':
+        this._noise(t, 0.05, 2500, 6, 0.4);
+        this._noise(t + 0.04, 0.06, 1800, 6, 0.3);
+        break;
+      case 'clap':
+        this._noise(t, 0.06, 2200, 1.5, 0.6);
+        this._tone(t, 0.05, 220, 120, 0.2);
+        break;
+      case 'reel':
+        [523, 659, 784].forEach((f, i) => this._tone(t + i * 0.09, 0.2, f, f, 0.1, 'triangle'));
+        break;
+      case 'fired':
+        this._noise(t, 1.2, 300, 0.5, 0.4, 'lowpass');
+        [392, 330, 262].forEach((f, i) => this._tone(t + 0.3 + i * 0.18, 0.35, f, f * 0.98, 0.12, 'triangle'));
+        break;
+      case 'crumble':
+        for (let i = 0; i < 6; i++) this._noise(t + i * 0.05, 0.06, 900 + i * 200, 3, 0.25);
+        break;
+    }
+  }
+
+  // Map one shot's events to sounds.
+  shot(events) {
+    this.play('shutter');
+    for (const e of events) {
+      switch (e.k) {
+        case 'morph':
+          this.play('squish', { up: e.to === 'ball' });
+          break;
+        case 'jump':
+          this.play('boing');
+          break;
+        case 'land':
+          this.play('land');
+          break;
+        case 'sizzle':
+        case 'singe':
+          this.play('sizzle');
+          break;
+        case 'flare':
+          this.play('flare');
+          break;
+        case 'drink':
+          this.play('drip');
+          break;
+        case 'cut':
+          this.play('cut');
+          break;
+        case 'fall':
+        case 'squash':
+          this.play('thud');
+          break;
+        case 'stamp':
+          this.play('stamp');
+          break;
+        case 'bridge':
+        case 'under':
+        case 'close':
+        case 'scrap':
+          this.play('point');
+          break;
+        case 'crack':
+          this.play('crack');
+          break;
+        case 'reel':
+          this.play('reel');
+          break;
+        case 'over':
+          this.play(e.cause === 'fired' ? 'fired' : 'crumble');
+          break;
+      }
+    }
+  }
+}

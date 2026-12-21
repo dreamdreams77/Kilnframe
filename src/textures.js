@@ -1,0 +1,544 @@
+// Procedural textures and pre-rendered parallax layers. Built once at start-up
+// so each frame only blits them. Nothing here is an image file: every pot,
+// tool and fingerprint is drawn with canvas paths.
+
+import { makeRng, TAU } from './rng.js';
+
+let factory = (w, h) => {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  return c;
+};
+export const setCanvasFactory = (f) => (factory = f);
+export const makeCanvas = (w, h) => factory(w, h);
+
+// ------------------------------------------------------------------ colour
+
+export function hex(c) {
+  const n = parseInt(c.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+export function rgb([r, g, b], a = 1) {
+  return a >= 1
+    ? `rgb(${r | 0},${g | 0},${b | 0})`
+    : `rgba(${r | 0},${g | 0},${b | 0},${a.toFixed(3)})`;
+}
+export function mix(a, b, t) {
+  const A = typeof a === 'string' ? hex(a) : a;
+  const B = typeof b === 'string' ? hex(b) : b;
+  return [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t];
+}
+export function shade(c, k) {
+  const A = typeof c === 'string' ? hex(c) : c;
+  return k >= 0 ? mix(A, [255, 250, 240], k) : mix(A, [30, 18, 30], -k);
+}
+// sample a list of [stop, '#hex'] pairs
+export function ramp(stops, v) {
+  if (v <= stops[0][0]) return hex(stops[0][1]);
+  for (let i = 1; i < stops.length; i++) {
+    if (v <= stops[i][0]) {
+      const [a, ca] = stops[i - 1];
+      const [b, cb] = stops[i];
+      return mix(ca, cb, (v - a) / (b - a));
+    }
+  }
+  return hex(stops[stops.length - 1][1]);
+}
+
+// ------------------------------------------------------------------ fingerprints
+
+// A tile of thumbprint whorls: dark grooves with a light ridge just above each,
+// so it reads as pressed-in when laid over any clay colour.
+export function fingerprintTile(size = 220, seed = 9) {
+  const c = makeCanvas(size, size);
+  const g = c.getContext('2d');
+  const r = makeRng(seed);
+  const prints = 5;
+  for (let p = 0; p < prints; p++) {
+    const cx = r() * size;
+    const cy = r() * size;
+    const rot = r() * TAU;
+    const rings = 7 + r.int(6);
+    for (const [dx, dy] of [[0, 0], [size, 0], [-size, 0], [0, size], [0, -size]]) {
+      g.save();
+      g.translate(cx + dx, cy + dy);
+      g.rotate(rot);
+      for (let i = 1; i <= rings; i++) {
+        const rx = i * 4.2;
+        const ry = i * 3.1;
+        const start = r() * 0.8;
+        const end = TAU - r() * 1.6;
+        g.beginPath();
+        for (let a = start; a < end; a += 0.12) {
+          const wob = 1 + Math.sin(a * 3 + i) * 0.04;
+          const x = Math.cos(a) * rx * wob;
+          const y = Math.sin(a) * ry * wob;
+          if (a === start) g.moveTo(x, y);
+          else g.lineTo(x, y);
+        }
+        g.lineWidth = 1.3;
+        g.strokeStyle = 'rgba(40,20,10,0.55)';
+        g.stroke();
+        g.translate(0, -1);
+        g.strokeStyle = 'rgba(255,245,230,0.35)';
+        g.lineWidth = 0.9;
+        g.stroke();
+        g.translate(0, 1);
+      }
+      g.restore();
+    }
+  }
+  // tool scratches and grit
+  for (let i = 0; i < 260; i++) {
+    g.fillStyle = r() < 0.5 ? 'rgba(40,20,10,0.25)' : 'rgba(255,250,240,0.25)';
+    g.fillRect(r() * size, r() * size, 1 + r() * 1.5, 1 + r() * 1.5);
+  }
+  return c;
+}
+
+// Film grain: a few noisy tiles cycled per stop-motion frame.
+export function grainTiles(n = 4, size = 160) {
+  const out = [];
+  for (let k = 0; k < n; k++) {
+    const c = makeCanvas(size, size);
+    const g = c.getContext('2d');
+    const r = makeRng(100 + k);
+    for (let i = 0; i < 900; i++) {
+      const v = r() < 0.5 ? 0 : 255;
+      g.fillStyle = `rgba(${v},${v},${v},${0.05 + r() * 0.08})`;
+      g.fillRect(r() * size, r() * size, 1, 1 + (r() < 0.1 ? 2 : 0));
+    }
+    out.push(c);
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ clay helpers
+
+// Lumpy closed outline around an ellipse. `seed` fixes the lumps; `boil`
+// re-rolls them slightly per stop frame, the way hand-moved clay never quite
+// sits the same twice.
+export function lumpPath(g, cx, cy, rx, ry, seed, boil = 0, amt = 0.05) {
+  const n = 22;
+  const r = makeRng(seed * 977 + boil * 131);
+  const k1 = r() * TAU;
+  const k2 = r() * TAU;
+  g.beginPath();
+  const pts = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * TAU;
+    const w = 1 + amt * (Math.sin(a * 3 + k1) * 0.6 + Math.sin(a * 5 + k2) * 0.4 + (r() - 0.5) * 0.5);
+    pts.push([cx + Math.cos(a) * rx * w, cy + Math.sin(a) * ry * w]);
+  }
+  for (let i = 0; i < n; i++) {
+    const [x0, y0] = pts[i];
+    const [x1, y1] = pts[(i + 1) % n];
+    const mx = (x0 + x1) / 2;
+    const my = (y0 + y1) / 2;
+    if (i === 0) g.moveTo(mx, my);
+    else g.quadraticCurveTo(x0, y0, mx, my);
+  }
+  const [x0, y0] = pts[0];
+  const [x1, y1] = pts[1];
+  g.quadraticCurveTo(x0, y0, (x0 + x1) / 2, (y0 + y1) / 2);
+  g.closePath();
+}
+
+// Fill the current path as a lit lump of clay: base colour, key light from
+// `light` (unit vector pointing at the light), soft core shadow, fingerprint
+// texture, rim and an optional wet glint.
+export function clayFill(g, tex, cx, cy, rx, ry, color, opts = {}) {
+  const { light = [0.55, -0.75], wet = 0.4, texAlpha = 0.22, seed = 1, rim = null } = opts;
+  const base = typeof color === 'string' ? hex(color) : color;
+  g.save();
+  g.fillStyle = rgb(base);
+  g.fill();
+  g.clip();
+  // core shadow on the side away from the light
+  const sx = cx - light[0] * rx * 0.9;
+  const sy = cy - light[1] * ry * 0.9;
+  let gr = g.createRadialGradient(sx, sy, 0, sx, sy, Math.max(rx, ry) * 1.6);
+  gr.addColorStop(0, rgb(shade(base, -0.45), 0.85));
+  gr.addColorStop(0.6, rgb(shade(base, -0.15), 0.25));
+  gr.addColorStop(1, rgb(base, 0));
+  g.fillStyle = gr;
+  g.fillRect(cx - rx * 2, cy - ry * 2, rx * 4, ry * 4);
+  // key light
+  const lx = cx + light[0] * rx * 0.45;
+  const ly = cy + light[1] * ry * 0.45;
+  gr = g.createRadialGradient(lx, ly, 0, lx, ly, Math.max(rx, ry) * 1.1);
+  gr.addColorStop(0, rgb(shade(base, 0.42), 0.9));
+  gr.addColorStop(0.5, rgb(shade(base, 0.12), 0.35));
+  gr.addColorStop(1, rgb(base, 0));
+  g.fillStyle = gr;
+  g.fillRect(cx - rx * 2, cy - ry * 2, rx * 4, ry * 4);
+  // fingerprints
+  if (tex && texAlpha > 0) {
+    g.globalAlpha = texAlpha;
+    const ox = ((seed * 53) % 200) - cx;
+    const oy = ((seed * 31) % 200) - cy;
+    g.translate(-ox, -oy);
+    g.fillStyle = g.createPattern(tex, 'repeat');
+    g.fillRect(cx + ox - rx * 1.2, cy + oy - ry * 1.2, rx * 2.4, ry * 2.4);
+    g.translate(ox, oy);
+    g.globalAlpha = 1;
+  }
+  // warm/cool rim from the second light
+  if (rim) {
+    const [rc, ra, rdir] = rim;
+    const rxp = cx + rdir[0] * rx * 1.25;
+    const ryp = cy + rdir[1] * ry * 1.25;
+    gr = g.createRadialGradient(rxp, ryp, Math.max(rx, ry) * 0.6, rxp, ryp, Math.max(rx, ry) * 1.25);
+    gr.addColorStop(0, rgb(rc, 0));
+    gr.addColorStop(0.7, rgb(rc, ra));
+    gr.addColorStop(1, rgb(rc, 0));
+    g.globalCompositeOperation = 'lighter';
+    g.fillStyle = gr;
+    g.fillRect(cx - rx * 2, cy - ry * 2, rx * 4, ry * 4);
+    g.globalCompositeOperation = 'source-over';
+  }
+  // wet glint
+  if (wet > 0.02) {
+    g.fillStyle = `rgba(255,255,255,${(0.55 * wet).toFixed(3)})`;
+    g.beginPath();
+    g.ellipse(cx + light[0] * rx * 0.45, cy + light[1] * ry * 0.55, rx * 0.16, ry * 0.09, -0.5, 0, TAU);
+    g.fill();
+    g.beginPath();
+    g.arc(cx + light[0] * rx * 0.2, cy + light[1] * ry * 0.7, Math.max(1.2, rx * 0.04), 0, TAU);
+    g.fill();
+  }
+  g.restore();
+  // soft edge line, never pure black
+  g.lineWidth = 1.4;
+  g.strokeStyle = rgb(shade(base, -0.55), 0.55);
+  g.stroke();
+}
+
+export function lump(g, tex, cx, cy, rx, ry, color, seed, boil, opts = {}) {
+  lumpPath(g, cx, cy, rx, ry, seed, boil, opts.amt ?? 0.05);
+  clayFill(g, tex, cx, cy, rx, ry, color, { seed, ...opts });
+}
+
+// Soft contact shadow on the bench.
+export function contact(g, cx, cy, rx, alpha = 0.35) {
+  g.save();
+  g.translate(cx, cy);
+  g.scale(1, 0.22);
+  const gr = g.createRadialGradient(0, 0, 0, 0, 0, rx);
+  gr.addColorStop(0, `rgba(40,22,30,${alpha})`);
+  gr.addColorStop(1, 'rgba(40,22,30,0)');
+  g.fillStyle = gr;
+  g.beginPath();
+  g.arc(0, 0, rx, 0, TAU);
+  g.fill();
+  g.restore();
+}
+
+// ------------------------------------------------------------------ layers
+
+export const WALL_W = 1920;
+export const WALL_H = 400;
+// where the windows and kilns sit inside one repeat of the wall
+export const WINDOWS = [{ x: 260, y: 40, w: 300, h: 210 }, { x: 1340, y: 40, w: 220, h: 210 }];
+export const KILNS = [{ x: 760, y: 150, w: 210, h: 215 }];
+
+const GLAZES = ['#2f8f88', '#e0674f', '#e9b53c', '#4b6cb7', '#7fb069', '#c25b8a', '#f2efe6'];
+
+function pot(g, tex, x, base, h, w, color, r, kind) {
+  const neck = w * (0.35 + r() * 0.25);
+  g.beginPath();
+  g.moveTo(x - neck / 2, base - h);
+  g.bezierCurveTo(x - w * 0.62, base - h * 0.75, x - w * 0.6, base - h * 0.1, x - w * 0.32, base);
+  g.lineTo(x + w * 0.32, base);
+  g.bezierCurveTo(x + w * 0.6, base - h * 0.1, x + w * 0.62, base - h * 0.75, x + neck / 2, base - h);
+  g.closePath();
+  clayFill(g, tex, x, base - h / 2, w / 2, h / 2, color, {
+    wet: kind === 'glazed' ? 0.9 : 0.05,
+    texAlpha: kind === 'glazed' ? 0.04 : 0.13,
+    seed: (x | 0) + 3,
+    light: [0.6, -0.6],
+  });
+  // rim
+  g.fillStyle = rgb(shade(color, -0.5));
+  g.beginPath();
+  g.ellipse(x, base - h, neck / 2, 3, 0, 0, TAU);
+  g.fill();
+}
+
+// The studio's back wall, one long repeating strip. Windows are left
+// transparent so the sky (which changes with each reel) shows through.
+export function wallLayer(tex) {
+  const c = makeCanvas(WALL_W, WALL_H);
+  const g = c.getContext('2d');
+  const r = makeRng(77);
+  // plaster
+  g.fillStyle = '#e9dcc8';
+  g.fillRect(0, 0, WALL_W, WALL_H);
+  for (let i = 0; i < 1400; i++) {
+    g.fillStyle = r() < 0.5 ? 'rgba(120,90,60,0.06)' : 'rgba(255,255,255,0.08)';
+    g.beginPath();
+    g.arc(r() * WALL_W, r() * WALL_H, 1 + r() * 6, 0, TAU);
+    g.fill();
+  }
+  g.globalAlpha = 0.08;
+  g.fillStyle = g.createPattern(tex, 'repeat');
+  g.fillRect(0, 0, WALL_W, WALL_H);
+  g.globalAlpha = 1;
+  // clay splatters by the wheel area
+  for (let i = 0; i < 40; i++) {
+    g.fillStyle = `rgba(150,85,55,${0.08 + r() * 0.15})`;
+    g.beginPath();
+    g.ellipse(r() * WALL_W, 250 + r() * 140, 2 + r() * 8, 1 + r() * 5, r() * 3, 0, TAU);
+    g.fill();
+  }
+  // windows: frame + cut-out
+  for (const w of WINDOWS) {
+    g.fillStyle = '#7a5640';
+    g.fillRect(w.x - 14, w.y - 14, w.w + 28, w.h + 34);
+    g.clearRect(w.x, w.y, w.w, w.h);
+    g.fillStyle = '#8c6448';
+    g.fillRect(w.x + w.w / 2 - 5, w.y, 10, w.h);
+    g.fillRect(w.x, w.y + w.h / 2 - 5, w.w, 10);
+    // sill with drying pots
+    g.fillStyle = '#9b7154';
+    g.fillRect(w.x - 26, w.y + w.h + 12, w.w + 52, 14);
+    let px = w.x + 10;
+    while (px < w.x + w.w - 10) {
+      const h = 22 + r() * 26;
+      pot(g, tex, px + 16, w.y + w.h + 12, h, 22 + r() * 16, hex(r() < 0.5 ? '#d9c3a5' : '#c88a63'), r, 'raw');
+      px += 40 + r() * 30;
+    }
+  }
+  // shelves of pots: greenware, bisque, glazed
+  const shelves = [
+    { x: 600, w: 140, y: 120 },
+    { x: 600, w: 140, y: 230 },
+    { x: 1010, w: 300, y: 110 },
+    { x: 1010, w: 300, y: 220 },
+    { x: 1600, w: 290, y: 130 },
+    { x: 1600, w: 290, y: 240 },
+    { x: 20, w: 210, y: 150 },
+  ];
+  for (const s of shelves) {
+    let px = s.x + 12;
+    while (px < s.x + s.w - 16) {
+      const roll = r();
+      const kind = roll < 0.35 ? 'glazed' : roll < 0.7 ? 'bisque' : 'green';
+      const col = kind === 'glazed' ? hex(r.pick(GLAZES)) : kind === 'bisque' ? hex('#e6b996') : hex('#a99b8c');
+      const h = 26 + r() * 46;
+      const w = 22 + r() * 28;
+      pot(g, tex, px + w / 2, s.y, h, w, col, r, kind);
+      px += w + 6 + r() * 12;
+    }
+    // shelf plank with shadow
+    g.fillStyle = 'rgba(60,35,25,0.25)';
+    g.fillRect(s.x, s.y + 10, s.w, 10);
+    g.fillStyle = '#8b5e3f';
+    g.fillRect(s.x - 6, s.y, s.w + 12, 10);
+    g.fillStyle = 'rgba(255,230,200,0.35)';
+    g.fillRect(s.x - 6, s.y, s.w + 12, 2);
+  }
+  // pegboard with hanging tools
+  const pb = { x: 14, y: 262, w: 230, h: 110 };
+  g.fillStyle = '#c9a77f';
+  g.fillRect(pb.x, pb.y, pb.w, pb.h);
+  g.fillStyle = 'rgba(70,45,30,0.55)';
+  for (let y = pb.y + 8; y < pb.y + pb.h; y += 14) for (let x = pb.x + 8; x < pb.x + pb.w; x += 14) g.fillRect(x, y, 2.5, 2.5);
+  const tools = ['rib', 'loop', 'needle', 'sponge', 'loop', 'rib'];
+  tools.forEach((t, i) => {
+    const x = pb.x + 25 + i * 38;
+    const y = pb.y + 16;
+    g.strokeStyle = '#5b4636';
+    g.lineWidth = 3;
+    if (t === 'loop') {
+      g.fillStyle = '#9c6b44';
+      g.fillRect(x - 3, y, 6, 50);
+      g.beginPath();
+      g.ellipse(x, y + 62, 9, 13, 0, 0, TAU);
+      g.strokeStyle = '#8c8c95';
+      g.stroke();
+    } else if (t === 'rib') {
+      g.fillStyle = '#c0703f';
+      g.beginPath();
+      g.ellipse(x, y + 35, 14, 30, 0.2, 0, TAU);
+      g.fill();
+    } else if (t === 'needle') {
+      g.fillStyle = '#7c5a3c';
+      g.fillRect(x - 3, y, 6, 34);
+      g.fillStyle = '#b8b8c2';
+      g.fillRect(x - 1, y + 34, 2, 36);
+    } else {
+      g.fillStyle = '#e8c35a';
+      lumpPath(g, x, y + 40, 16, 13, i + 50, 0, 0.12);
+      g.fill();
+    }
+  });
+  // kiln: squat brick box with a lid and a peephole (glow is added live)
+  for (const k of KILNS) {
+    g.fillStyle = '#6c625c';
+    g.fillRect(k.x, k.y, k.w, k.h);
+    g.fillStyle = 'rgba(0,0,0,0.12)';
+    for (let y = k.y + 6; y < k.y + k.h; y += 20) {
+      const off = ((y - k.y) / 20) % 2 ? 0 : 22;
+      for (let x = k.x + off; x < k.x + k.w; x += 44) {
+        g.fillRect(x, y, 40, 16);
+      }
+    }
+    g.fillStyle = '#9aa0a6';
+    g.fillRect(k.x - 8, k.y - 16, k.w + 16, 22);
+    g.fillStyle = '#5d646b';
+    g.fillRect(k.x - 8, k.y + 2, k.w + 16, 5);
+    g.fillStyle = '#3a3338';
+    g.fillRect(k.x + k.w / 2 - 50, k.y + 48, 100, 10);
+    g.fillStyle = '#222';
+    g.beginPath();
+    g.arc(k.x + k.w / 2, k.y + 105, 13, 0, TAU);
+    g.fill();
+    // controller box + cable
+    g.fillStyle = '#d6d1c7';
+    g.fillRect(k.x + k.w + 18, k.y + 40, 44, 58);
+    g.fillStyle = '#2b2b2b';
+    g.fillRect(k.x + k.w + 25, k.y + 48, 30, 14);
+    g.strokeStyle = '#2b2b2b';
+    g.lineWidth = 3;
+    g.beginPath();
+    g.moveTo(k.x + k.w + 40, k.y + 98);
+    g.quadraticCurveTo(k.x + k.w + 30, k.y + 190, k.x + k.w - 4, k.y + 170);
+    g.stroke();
+  }
+  // wainscot at the bottom where the wall meets the bench
+  g.fillStyle = 'rgba(80,50,35,0.25)';
+  g.fillRect(0, WALL_H - 26, WALL_W, 26);
+  return c;
+}
+
+// Out-of-focus things right in front of the lens. Drawn small, scaled up, so
+// they come out soft: cheap depth of field that works on every browser.
+export const FORE_W = 2400;
+export function foreLayer(tex) {
+  const k = 6;
+  const c = makeCanvas(FORE_W / k, 150 / k);
+  const g = c.getContext('2d');
+  g.scale(1 / k, 1 / k);
+  const r = makeRng(5);
+  let x = 120;
+  // rounded things only: they read best once they are out of focus
+  while (x < FORE_W - 260) {
+    const kind = r.pick(['pin', 'sponge', 'pot', 'lump', 'lump']);
+    if (kind === 'pin') {
+      g.fillStyle = '#9a6a42';
+      g.beginPath();
+      g.ellipse(x + 170, 118, 170, 30, -0.04, 0, TAU);
+      g.fill();
+      g.beginPath();
+      g.ellipse(x - 10, 122, 34, 14, 0, 0, TAU);
+      g.ellipse(x + 350, 112, 34, 14, 0, 0, TAU);
+      g.fill();
+      x += 420;
+    } else if (kind === 'sponge') {
+      g.fillStyle = '#d9b24e';
+      g.beginPath();
+      g.ellipse(x + 60, 118, 72, 46, 0.1, 0, TAU);
+      g.fill();
+      x += 200;
+    } else if (kind === 'pot') {
+      // the rim and shoulder of a big pot right against the lens
+      g.fillStyle = '#7d4a33';
+      g.beginPath();
+      g.ellipse(x + 110, 150, 130, 110, 0, Math.PI, TAU);
+      g.fill();
+      g.fillStyle = '#4b2c22';
+      g.beginPath();
+      g.ellipse(x + 110, 52, 70, 16, 0, 0, TAU);
+      g.fill();
+      x += 280;
+    } else {
+      g.fillStyle = r() < 0.5 ? '#a9583a' : '#8f6a52';
+      lumpPath(g, x + 70, 120, 80, 50, x | 0, 0, 0.12);
+      g.fill();
+      x += 220;
+    }
+    x += 80 + r() * 200;
+  }
+  return c;
+}
+
+// The studio floor behind the bench: clay sacks, a potter's wheel, ware boards
+// of drying pots. It sits between the wall and the bench, so it moves at its
+// own speed and gives the room a middle distance.
+export const MID_W = 2400;
+export const MID_H = 210;
+export function midLayer(tex) {
+  const c = makeCanvas(MID_W, MID_H);
+  const g = c.getContext('2d');
+  const r = makeRng(31);
+  const base = MID_H;
+  let x = 60;
+  while (x < MID_W - 260) {
+    const kind = r.pick(['sacks', 'wheel', 'board', 'bucket', 'sacks', 'board']);
+    if (kind === 'sacks') {
+      for (let k = 0; k < 3; k++) {
+        const sx = x + k * 52;
+        const sy = base - 30 - (k === 1 ? 40 : 0);
+        lumpPath(g, sx + 30, sy, 40, 26, (x | 0) + k, 0, 0.08);
+        clayFill(g, tex, sx + 30, sy, 40, 26, hex(k === 1 ? '#c9b79c' : '#b8a283'), { wet: 0, texAlpha: 0.08, seed: k + (x | 0) });
+        g.fillStyle = 'rgba(80,50,40,0.6)';
+        g.font = 'bold 11px monospace';
+        g.fillText('CLAY', sx + 16, sy + 4);
+      }
+      x += 210;
+    } else if (kind === 'wheel') {
+      g.fillStyle = '#5b5f66';
+      g.fillRect(x + 20, base - 70, 150, 70);
+      g.beginPath();
+      g.ellipse(x + 95, base - 70, 80, 16, 0, 0, TAU);
+      clayFill(g, tex, x + 95, base - 70, 80, 16, hex('#7b8088'), { wet: 0.3, texAlpha: 0.05, seed: 4 });
+      g.beginPath();
+      g.ellipse(x + 95, base - 76, 52, 10, 0, 0, TAU);
+      clayFill(g, tex, x + 95, base - 76, 52, 10, hex('#9b5a3d'), { wet: 0.8, texAlpha: 0.2, seed: 5 });
+      // a pot half thrown on the wheel
+      g.beginPath();
+      g.moveTo(x + 75, base - 76);
+      g.bezierCurveTo(x + 62, base - 110, x + 85, base - 128, x + 82, base - 140);
+      g.lineTo(x + 108, base - 140);
+      g.bezierCurveTo(x + 105, base - 128, x + 128, base - 110, x + 115, base - 76);
+      g.closePath();
+      clayFill(g, tex, x + 95, base - 108, 26, 32, hex('#b0623f'), { wet: 0.9, texAlpha: 0.15, seed: 6 });
+      x += 250;
+    } else if (kind === 'board') {
+      // a ware board on a stand, lined with drying cups
+      g.fillStyle = '#6e4a34';
+      g.fillRect(x, base - 90, 8, 90);
+      g.fillRect(x + 180, base - 90, 8, 90);
+      g.fillStyle = '#9c7656';
+      g.fillRect(x - 10, base - 96, 210, 10);
+      for (let k = 0; k < 6; k++) {
+        const cx = x + 10 + k * 32;
+        g.beginPath();
+        g.moveTo(cx, base - 96);
+        g.lineTo(cx + 2, base - 124);
+        g.lineTo(cx + 22, base - 124);
+        g.lineTo(cx + 24, base - 96);
+        g.closePath();
+        clayFill(g, tex, cx + 12, base - 110, 12, 14, hex(r() < 0.5 ? '#cdb79a' : '#b98a68'), { wet: 0, texAlpha: 0.12, seed: k });
+      }
+      x += 240;
+    } else {
+      g.beginPath();
+      g.moveTo(x, base - 80);
+      g.lineTo(x + 80, base - 80);
+      g.lineTo(x + 72, base);
+      g.lineTo(x + 8, base);
+      g.closePath();
+      clayFill(g, tex, x + 40, base - 40, 40, 40, hex('#4f6f8f'), { wet: 0.2, texAlpha: 0.05, seed: 9 });
+      g.fillStyle = '#c9a98a';
+      g.beginPath();
+      g.ellipse(x + 40, base - 80, 40, 7, 0, 0, TAU);
+      g.fill();
+      x += 140;
+    }
+    x += 40 + r() * 120;
+  }
+  return c;
+}

@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#141012" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="description" content="Kilnframe: a stop-motion claymation arcade runner. The world moves one frame each time you pick a shape." />
+    <title>Kilnframe</title>
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <style>
+      :root {
+        --ink: #141012;
+        --clay: #c4643e;
+        --teal: #2f8f88;
+        --cream: #f3e7d3;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: radial-gradient(circle at 50% 30%, #2a1f22, var(--ink) 70%);
+        color: var(--cream);
+        font-family: 'Arial Rounded MT Bold', 'Nunito', 'Trebuchet MS', system-ui, sans-serif;
+        overscroll-behavior: none;
+        touch-action: none;
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-tap-highlight-color: transparent;
+      }
+      body {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+      }
+      .stage {
+        position: relative;
+        width: min(100vw, calc((100vh - 120px) * 16 / 9), 1280px);
+        width: min(100vw, calc((100dvh - 120px) * 16 / 9), 1280px);
+        aspect-ratio: 16 / 9;
+        box-shadow: 0 18px 50px rgba(0, 0, 0, 0.6);
+        border-radius: 6px;
+        overflow: hidden;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        cursor: pointer;
+      }
+      .controls {
+        display: flex;
+        gap: 14px;
+        justify-content: center;
+        align-items: center;
+        width: min(100vw, 720px);
+        padding: 0 12px;
+      }
+      .form {
+        flex: 1;
+        max-width: 200px;
+        height: 76px;
+        border: 0;
+        border-radius: 40px 44px 38px 42px / 38px 40px 44px 40px;
+        color: #fff6e6;
+        font: 900 17px/1 'Arial Rounded MT Bold', 'Nunito', system-ui, sans-serif;
+        letter-spacing: 0.04em;
+        text-shadow: 0 2px 0 rgba(40, 18, 20, 0.6);
+        box-shadow:
+          inset 6px -8px 14px rgba(0, 0, 0, 0.28),
+          inset -6px 8px 12px rgba(255, 240, 220, 0.35),
+          0 6px 0 rgba(0, 0, 0, 0.35);
+        transition: transform 60ms steps(2);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        touch-action: none;
+      }
+      .form small {
+        font-size: 11px;
+        opacity: 0.8;
+        letter-spacing: 0.08em;
+      }
+      .form.ball {
+        background: radial-gradient(circle at 65% 30%, #e08a63, #c4643e 55%, #8f4128);
+      }
+      .form.flat {
+        background: radial-gradient(circle at 65% 30%, #5fb8b0, #2f8f88 55%, #1d5f5a);
+      }
+      .form.spring {
+        background: radial-gradient(circle at 65% 30%, #f3cf6d, #e0a93a 55%, #a87418);
+      }
+      .form.hit,
+      .form:active {
+        transform: scale(1.08, 0.84) translateY(4px);
+      }
+      .meta {
+        display: flex;
+        gap: 14px;
+        font-size: 12px;
+        opacity: 0.7;
+      }
+      .meta button {
+        background: none;
+        border: 1px solid rgba(243, 231, 211, 0.35);
+        color: inherit;
+        border-radius: 12px;
+        padding: 4px 10px;
+        font: inherit;
+        cursor: pointer;
+      }
+      /* phones on their side: put the shape buttons over the picture corners */
+      @media (orientation: landscape) and (max-height: 520px) {
+        body {
+          gap: 0;
+        }
+        .stage {
+          width: min(100vw, calc(100vh * 16 / 9));
+          width: min(100vw, calc(100dvh * 16 / 9));
+          border-radius: 0;
+        }
+        .controls {
+          position: fixed;
+          left: 0;
+          right: 0;
+          bottom: max(8px, env(safe-area-inset-bottom));
+          width: 100vw;
+          justify-content: space-between;
+          pointer-events: none;
+          padding: 0 max(12px, env(safe-area-inset-left));
+        }
+        .form {
+          pointer-events: auto;
+          max-width: 110px;
+          height: 58px;
+          opacity: 0.88;
+        }
+        .form.ball {
+          margin-right: auto;
+        }
+        .meta {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="stage">
+      <canvas id="game" width="960" height="540" aria-label="Kilnframe game"></canvas>
+    </div>
+    <div class="controls">
+      <button class="form flat" data-form="flat" aria-label="Flat">▼ FLAT<small>↓ / S</small></button>
+      <button class="form ball" data-form="ball" aria-label="Ball">● BALL<small>→ / D</small></button>
+      <button class="form spring" data-form="spring" aria-label="Spring">▲ SPRING<small>↑ / SPACE</small></button>
+    </div>
+    <div class="meta">
+      <span>Kilnframe · a stop-motion clay runner</span>
+      <button id="mute" type="button" aria-pressed="false">sound on</button>
+    </div>
+    <script type="module" src="src/main.js"></script>
+  </body>
+</html>
