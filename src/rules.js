@@ -32,6 +32,23 @@
 //                  shock cracks you unless you soak it up flat.
 //   commissions  - every reel chalks up one job; finish it inside the reel for
 //                  a bonus.
+//
+// Third-take additions:
+//   campaign     - nine reels in three acts. Every third reel is a finale where
+//                  the pugmill chases Slip down the bench. Finish reel nine and
+//                  the take is a wrap. Overtime (endless) unlocks after that.
+//   ember beetle - walks up the bench toward you, one frame per shot. Leap it,
+//                  or land right on it to squish it. Touch it and it burns.
+//   trimming arm - a loop tool that sweeps low (leap it) and high (go flat)
+//                  on alternate frames.
+//   pugmill      - the finale's chaser. It grinds closer every frame, lunges
+//                  when you're hurt or dawdle, and falls back when you pull off
+//                  a bonus. If it reaches you it bites off two pellets.
+//   studio tools - after every reel you pick one tool from a draft. Each one
+//                  bends a rule for the rest of the take.
+//   reel grades  - each reel is graded S/A/B/C on hits taken, the job, and how
+//                  often the shutter fired on its own.
+//   wages        - kiln coins earned per take, spent on upgrades in the shop.
 
 import { makeRng, clamp } from './rng.js';
 
@@ -45,13 +62,17 @@ export const T = {
   PUDDLE: 'puddle', // spilt slip: soak (ball) or skim (flat)
   WHEEL: 'wheel', // banding wheel: still / still / SPIN / SPIN
   BOARD: 'board', // ware board: press a pot onto it, flat
+  BEETLE: 'beetle', // ember beetle meets Slip on this column
+  TRIM: 'trim', // trimming arm: LOW / HIGH sweeps on alternate frames
 };
 
 export const FORMS = ['ball', 'flat', 'spring'];
 export const PRESS_CYCLE = 4;
 export const VENT_CYCLE = 3;
 export const WHEEL_CYCLE = 4;
+export const TRIM_CYCLE = 2;
 export const wheelSpinning = (ph) => ph >= 2;
+export const trimLow = (ph) => ph === 0;
 export const SHOTS_PER_REEL = 48;
 export const MAX_MASS = 6;
 export const START_MASS = 4;
@@ -66,26 +87,45 @@ export const HEAT_TIERS = [
 export const REELS = [
   { name: 'Morning light', unlock: ['gap1', 'plate', 'wire', 'puddle'] },
   { name: 'Afternoon', unlock: ['press', 'wheel'] },
-  { name: 'Golden hour', unlock: ['vent', 'gap2', 'pressPair'] },
-  { name: 'Blue dusk', unlock: ['gapPlate', 'wireRun', 'puddleGap', 'spinRun'] },
-  { name: 'Lamp-lit night', unlock: [] },
+  { name: 'Golden hour', unlock: ['beetle'] },
+  { name: 'Blue dusk', unlock: ['vent', 'gap2', 'pressPair', 'trim'] },
+  { name: 'Lamp-lit night', unlock: ['gapPlate', 'wireRun', 'puddleGap', 'spinRun'] },
+  { name: 'Midnight', unlock: ['beetleRun'] },
+  { name: 'Firing dawn', unlock: ['trimRun', 'beetleGap'] },
+  { name: 'Kiln-light', unlock: [] },
+  { name: 'Last light', unlock: [] },
 ];
+export const CAMPAIGN_REELS = REELS.length;
+
+export const ACTS = [
+  { name: 'Act I', title: 'The Studio', start: 1 },
+  { name: 'Act II', title: 'Night Class', start: 4 },
+  { name: 'Act III', title: 'Firing Day', start: 7 },
+];
+export const actOf = (reel) => Math.min(ACTS.length, Math.ceil(reel / 3));
+// every third reel is a finale, with the pugmill on your tail
+export const isFinale = (reel) => reel % 3 === 0;
 
 export const reelOf = (step) => Math.floor(step / SHOTS_PER_REEL) + 1;
-export const reelInfo = (reel) => REELS[Math.min(reel, REELS.length) - 1];
+export const reelInfo = (reel) =>
+  reel <= REELS.length ? REELS[reel - 1] : { name: `Overtime ${reel - REELS.length}`, unlock: [] };
 export const tierOf = (heat) => (heat >= 75 ? 2 : heat >= 40 ? 1 : 0);
-export const comboMult = (clean) => Math.min(5, 1 + Math.floor(clean / 8));
+export const comboMult = (clean, step = 8) => Math.min(5, 1 + Math.floor(clean / step));
 
 // Seconds the shutter waits before firing on its own. Tightens every reel.
-export const shutterTime = (reel) => Math.max(0.42, 1.3 - 0.12 * (reel - 1));
+export const shutterTime = (reel) => Math.max(0.42, 1.3 - 0.1 * (reel - 1));
+// ...plus whatever this take's tools and upgrades buy you.
+export const shutterFor = (s) => shutterTime(reelOf(s.step)) + (s.shutterBonus || 0) + (s.perks?.steady ? 0.15 : 0);
 
 // Heat added by the kiln every shot, whatever you do.
 export const ambientHeat = (reel) => (reel >= 4 ? 1.6 : reel >= 3 ? 1.35 : 1.1);
+const ambientFor = (s, reel) => ambientHeat(reel) * (s.perks.brick ? 0.75 : 1) * (s.coolStudio ? 0.9 : 1);
 
 export function phaseAt(col, step) {
   if (col.tile === T.PRESS) return (col.phase0 + step) % PRESS_CYCLE;
   if (col.tile === T.VENT) return (col.phase0 + step) % VENT_CYCLE;
   if (col.tile === T.WHEEL) return (col.phase0 + step) % WHEEL_CYCLE;
+  if (col.tile === T.TRIM) return (col.phase0 + step) % TRIM_CYCLE;
   return 0;
 }
 
@@ -106,6 +146,8 @@ export const COMMISSIONS = [
   { id: 'stamp2', text: 'Get stamped by a press twice', need: 2, ev: 'stamp', from: 2 },
   { id: 'center2', text: 'Centre on a spinning wheel twice', need: 2, ev: 'center', from: 2 },
   { id: 'bankHot', text: 'Fire a bone-dry pot', need: 1, ev: 'bankHot', from: 3 },
+  { id: 'squish2', text: 'Land on two ember beetles', need: 2, ev: 'squish', from: 4 },
+  { id: 'trim3', text: 'Get past three trimming arms', need: 3, ev: 'trimPass', from: 5 },
 ];
 const FIRST_JOBS = ['bridge2', 'under3', 'skim2'];
 export const commissionReward = (reel) => 200 + 100 * reel;
@@ -150,6 +192,20 @@ const PATTERNS = {
     const p = r.int(WHEEL_CYCLE);
     return [{ tile: T.WHEEL, phase0: p }, floorCol(), { tile: T.WHEEL, phase0: (p + 1) % WHEEL_CYCLE }];
   },
+  // a beetle has to be leapt or landed on, so it always has room to land after it
+  beetle: () => [{ tile: T.BEETLE }, floorCol(), floorCol()],
+  beetleRun: () => [{ tile: T.BEETLE }, floorCol(), floorCol(), { tile: T.BEETLE }, floorCol(), floorCol()],
+  beetleGap: () => [{ tile: T.GAP }, floorCol(), { tile: T.BEETLE }, floorCol(), floorCol()],
+  // a low sweep needs a leap, so a trimming arm gets the same landing room
+  trim: (r) => [{ tile: T.TRIM, phase0: r.int(TRIM_CYCLE) }, floorCol(), floorCol()],
+  trimRun: (r) => [
+    { tile: T.TRIM, phase0: r.int(TRIM_CYCLE) },
+    floorCol(),
+    floorCol(),
+    { tile: T.TRIM, phase0: r.int(TRIM_CYCLE) },
+    floorCol(),
+    floorCol(),
+  ],
 };
 
 // The ware board sits a few frames before the end of every reel.
@@ -158,7 +214,9 @@ export const boardDue = (idx) => idx >= reelOf(idx) * SHOTS_PER_REEL - 10;
 export function available(reel) {
   const out = [];
   for (let i = 0; i < Math.min(reel, REELS.length); i++) out.push(...REELS[i].unlock);
-  return out;
+  // the act's newest tricks turn up a bit more often
+  const fresh = reel <= REELS.length ? REELS[reel - 1].unlock : [];
+  return out.concat(fresh);
 }
 
 export function generate(state, upTo) {
@@ -166,8 +224,8 @@ export function generate(state, upTo) {
   const cols = state.cols;
   while (cols.length <= upTo) {
     const idx = cols.length;
-    if (idx < RUNWAY) {
-      cols.push(floorCol(idx === 4 ? 'drop' : null));
+    if (idx < (state.start || 0) + RUNWAY) {
+      cols.push(floorCol(idx === (state.start || 0) + 4 ? 'drop' : null));
       continue;
     }
     const reel = reelOf(idx);
@@ -182,6 +240,7 @@ export function generate(state, upTo) {
       const roll = r();
       const dropOdds = Math.max(0.07, 0.19 - 0.02 * reel);
       const glazeOdds = reel >= 2 ? 0.035 : 0;
+      const spongeOdds = reel >= 4 ? 0.025 : 0;
       cols.push(
         floorCol(
           roll < dropOdds
@@ -190,7 +249,9 @@ export function generate(state, upTo) {
               ? 'scrap'
               : roll < dropOdds + 0.05 + glazeOdds
                 ? 'glaze'
-                : null,
+                : roll < dropOdds + 0.05 + glazeOdds + spongeOdds
+                  ? 'sponge'
+                  : null,
         ),
       );
     }
@@ -206,39 +267,149 @@ export function generate(state, upTo) {
   }
 }
 
+// ------------------------------------------------------------------ studio tools
+
+// Picked one at a time from a draft after every reel. Each lasts the whole take.
+export const PERKS = [
+  { id: 'sponge', name: 'Damp sponge', text: 'Water drops cool you 12 degrees more.' },
+  { id: 'apron', name: 'Canvas apron', text: 'Gaps and presses take one pellet, not two.' },
+  { id: 'pin', name: 'Rolling pin', text: 'Bridges, slides under wires and skims pay double.' },
+  { id: 'spare', name: 'Spare clay', text: 'One more pellet now, and room for one more.' },
+  { id: 'brick', name: 'Kiln brick', text: 'The kiln warms you a quarter slower.' },
+  { id: 'steady', name: 'Steady hand', text: 'The shutter waits 0.15 seconds longer.' },
+  { id: 'stamp', name: 'Stamp collector', text: 'Getting stamped pays 250, not 100.' },
+  { id: 'thumb', name: "Potter's thumb", text: 'Pots fired at the ware board pay half again.' },
+  { id: 'glazer', name: 'Glaze brush', text: 'A fresh glaze coat now and at the start of every reel.' },
+  { id: 'coil', name: 'Coil spring', text: 'Bone-dry clay no longer cracks when it leaps.' },
+  { id: 'metronome', name: 'Metronome', text: 'Your streak climbs every 6 clean frames, not 8.' },
+  { id: 'mallet', name: 'Wooden mallet', text: 'Squishing a beetle pays triple, and beetles skip pancakes.' },
+  { id: 'oilcan', name: 'Oil can', text: 'The pugmill grinds forward half as fast.' },
+];
+export const perkInfo = (id) => PERKS.find((p) => p.id === id);
+
+// The tools on offer in this take's next draft, never one you already carry.
+// Seeded, so a replayed take offers the same draft. `nonce` redraws for a reroll.
+export function perkOffer(s, nonce = 0) {
+  const r = makeRng((s.seed ^ Math.imul(s.draftNo + 17, 0x85ebca6b) ^ Math.imul(nonce + 1, 0xc2b2ae35)) >>> 0);
+  const reel = reelOf(s.step);
+  // the oil can only helps against a pugmill that's still to come
+  const pool = PERKS.filter((p) => !s.perks[p.id] && (p.id !== 'oilcan' || reel < CAMPAIGN_REELS || s.mode === 'endless'));
+  const out = [];
+  while (out.length < s.draftSize && pool.length) out.push(pool.splice(r.int(pool.length), 1)[0].id);
+  return out;
+}
+
+export function takePerk(s, id) {
+  if (!perkInfo(id) || s.perks[id]) return false;
+  s.perks[id] = 1;
+  s.draftNo++;
+  if (s.draftsOwed > 0) s.draftsOwed--;
+  if (id === 'spare') {
+    s.maxMass += 1;
+    s.mass += 1;
+  }
+  if (id === 'glazer') s.glaze = true;
+  return true;
+}
+
+export const streakStep = (s) => (s.perks?.metronome ? 6 : 8);
+export const streakOf = (s) => comboMult(s.clean, streakStep(s));
+
+// ------------------------------------------------------------------ the shop
+
+// Permanent upgrades bought with kiln coins between takes.
+export const UPGRADES = [
+  { id: 'clay', name: 'Bigger lump', text: 'Start every take with one more pellet of clay.', costs: [30, 80] },
+  { id: 'film', name: 'Slow film stock', text: 'The shutter waits 0.1 seconds longer, per level.', costs: [25, 70] },
+  { id: 'cool', name: 'Studio fan', text: 'Start stone cold, and heat up 10% slower.', costs: [40] },
+  { id: 'kit', name: 'Glaze kit', text: 'Start every take wearing a glaze coat.', costs: [60] },
+  { id: 'box', name: 'Bigger toolbox', text: 'Choose from four tools after each reel, not three.', costs: [90] },
+  { id: 'redo', name: 'Second opinion', text: 'Swap one tool draft for a fresh one, once a take.', costs: [50] },
+];
+export const upgradeCost = (id, level) => UPGRADES.find((u) => u.id === id)?.costs[level] ?? null;
+
+// Kiln coins a finished take pays into the shop.
+export function wagesFor(s) {
+  const grades = s.grades.reduce((n, g) => n + (g.grade === 'S' ? 3 : g.grade === 'A' ? 1 : 0), 0);
+  return Math.floor(s.score / 500) + 3 * s.jobs + 2 * s.pots.length + 8 * s.escapes + grades + (s.won ? 30 : 0);
+}
+
+// ------------------------------------------------------------------ reel grades
+
+export function gradeReel(st, jobDone) {
+  if (st.hurts === 0 && jobDone && st.autos <= 4) return 'S';
+  if (st.hurts <= 1 && jobDone) return 'A';
+  if (st.hurts <= 3 || jobDone) return 'B';
+  return 'C';
+}
+export const gradeBonus = (grade, reel) => ({ S: 250, A: 120, B: 40, C: 0 })[grade] * reel;
+
+// ------------------------------------------------------------------ the pugmill
+
+export const PUG_START = 6;
+export const PUG_MAX = 7;
+// how far it grinds forward on its own each frame: faster in later acts
+export const pugGrind = (s, reel) => (0.2 + 0.05 * (actOf(reel) - 1)) * (s.perks.oilcan ? 0.5 : 1);
+export const escapeBonus = (reel, bites) => Math.max(150, 500 * actOf(reel) - 200 * bites);
+
 // ------------------------------------------------------------------ state
 
-export function newRun(seed = (Math.random() * 2 ** 32) >>> 0) {
+// opts: { mode: 'campaign' | 'endless', startReel, upg: { clay, film, cool, kit, box, redo } }
+export function newRun(seed = (Math.random() * 2 ** 32) >>> 0, opts = {}) {
+  const upg = opts.upg || {};
+  const startReel = Math.max(1, opts.startReel || 1);
+  const start = (startReel - 1) * SHOTS_PER_REEL;
   const s = {
     seed,
+    mode: opts.mode || 'campaign',
     rng: makeRng(seed),
     cols: [],
     boards: {},
-    step: 0,
-    pos: 0,
+    start,
+    startReel,
+    step: start,
+    pos: start,
     form: 'ball', // shape shown this frame
     ground: 'ball', // last shape used on the ground
     air: 0, // columns still to pass in the air
     inAir: false,
-    heat: 6,
-    mass: START_MASS,
+    heat: upg.cool ? 0 : 6,
+    mass: START_MASS + (upg.clay || 0),
+    maxMass: MAX_MASS,
     score: 0,
     clean: 0, // shots in a row without damage
     bestCombo: 1,
     stamps: 0,
     cracks: 0,
-    glaze: false, // wearing a glaze coat
+    glaze: !!upg.kit, // wearing a glaze coat
     soggy: 0, // frames left too soggy to spring
     pots: [], // pots fired at the ware boards: { tier, glazed, reel, heat }
     jobs: 0, // commissions finished
     centred: 0,
+    squished: 0,
+    escapes: 0,
+    bites: 0,
+    perks: {},
+    draftSize: upg.box ? 4 : 3,
+    rerolls: upg.redo ? 1 : 0,
+    shutterBonus: 0.1 * (upg.film || 0),
+    coolStudio: !!upg.cool,
+    boss: null, // { gap, bites } during a finale reel
+    reelStats: { hurts: 0, autos: 0 },
+    grades: [], // { reel, grade, pts }
+    // tool drafts owed: one after every reel, and two per act you skip ahead
+    draftsOwed: 2 * (actOf(startReel) - 1),
+    draftNo: 0,
     commission: null,
     alive: true,
+    won: false,
     cause: null,
     last: null, // events from the latest shot, for the renderer and audio
   };
-  s.commission = pickCommission(seed, 1);
-  generate(s, 40);
+  s.maxMass = Math.max(s.maxMass, s.mass);
+  s.commission = pickCommission(seed, startReel);
+  if (isFinale(startReel)) s.boss = { gap: PUG_START, bites: 0 };
+  generate(s, start + 40);
   return s;
 }
 
@@ -246,6 +417,9 @@ export const column = (s, i) => {
   generate(s, i + 2);
   return s.cols[i];
 };
+
+// Bonus events: anything that shows off. They push the pugmill back.
+const SHOWY = new Set(['bridge', 'under', 'stamp', 'close', 'clear', 'center', 'skim', 'squish', 'vault', 'duck', 'quench', 'bank', 'hop']);
 
 // Take one shot. `choice` is the shape picked for this frame, or null when the
 // shutter fired on its own. `quick` (0..1) is how much shutter time was left,
@@ -256,9 +430,14 @@ export function shoot(s, choice, quick = 0) {
   const reel = reelOf(s.step);
   const tier = tierOf(s.heat);
   const prevForm = s.form;
+  const P = s.perks;
   let hurt = 0;
   let bonus = 0;
   let soggySet = false;
+  const pay = (k, pts, extra = {}) => {
+    bonus += pts;
+    ev.push({ k, pts, ...extra });
+  };
 
   // Losing clay. A glaze coat takes the hit instead and shatters.
   const lose = (n, k, extra = {}) => {
@@ -287,7 +466,7 @@ export function shoot(s, choice, quick = 0) {
     } else {
       s.air = 2;
       ev.push({ k: 'jump' });
-      if (tier === 2) crack();
+      if (tier === 2 && !P.coil) crack();
     }
   }
 
@@ -308,8 +487,14 @@ export function shoot(s, choice, quick = 0) {
       s.heat += 10;
       ev.push({ k: 'singe' });
     } else if (col.tile === T.GAP) {
-      bonus += 15;
-      ev.push({ k: 'clear', pts: 15 });
+      pay('clear', 15);
+    } else if (col.tile === T.BEETLE && !col.dead) {
+      pay('hop', 15);
+    } else if (col.tile === T.TRIM) {
+      if (trimLow(ph)) {
+        pay('vault', 25);
+        ev.push({ k: 'trimPass' });
+      } else lose(1, 'trimmed', { air: true });
     }
   } else {
     const landing = s.inAir;
@@ -327,10 +512,9 @@ export function shoot(s, choice, quick = 0) {
         const prev = column(s, s.pos - 1);
         const next = column(s, s.pos + 1);
         if (f === 'flat' && prev.tile !== T.GAP && next.tile !== T.GAP) {
-          bonus += 50;
-          ev.push({ k: 'bridge', pts: 50 });
+          pay('bridge', P.pin ? 100 : 50);
         } else {
-          lose(2, 'fall');
+          lose(P.apron ? 1 : 2, 'fall');
         }
         break;
       }
@@ -341,25 +525,19 @@ export function shoot(s, choice, quick = 0) {
         break;
       }
       case T.WIRE:
-        if (f === 'flat') {
-          bonus += 30;
-          ev.push({ k: 'under', pts: 30 });
-        } else {
-          lose(1, 'cut', { air: false });
-        }
+        if (f === 'flat') pay('under', P.pin ? 60 : 30);
+        else lose(1, 'cut', { air: false });
         break;
       case T.PRESS:
         if (ph === 2) {
           if (f === 'flat') {
-            bonus += 100;
             s.stamps++;
-            ev.push({ k: 'stamp', pts: 100 });
+            pay('stamp', P.stamp ? 250 : 100);
           } else {
-            lose(2, 'squash');
+            lose(P.apron ? 1 : 2, 'squash');
           }
         } else if (ph === 1 || ph === 3) {
-          bonus += 25;
-          ev.push({ k: 'close', pts: 25 });
+          pay('close', 25);
         }
         break;
       case T.VENT:
@@ -374,30 +552,51 @@ export function shoot(s, choice, quick = 0) {
       case T.PUDDLE:
         s.heat -= 10;
         if (f === 'flat') {
-          bonus += 20;
-          ev.push({ k: 'skim', pts: 20 });
+          pay('skim', P.pin ? 40 : 20);
         } else {
           s.soggy = 2;
           soggySet = true;
-          if (s.mass < MAX_MASS) {
+          if (s.mass < s.maxMass) {
             s.mass += 1;
             ev.push({ k: 'soak' });
           } else {
-            bonus += 20;
-            ev.push({ k: 'soak', pts: 20 });
+            pay('soak', 20);
           }
         }
         break;
       case T.WHEEL:
         if (wheelSpinning(ph)) {
           if (f === 'ball') {
-            bonus += 60;
             s.heat += 4; // friction
             s.centred++;
-            ev.push({ k: 'center', pts: 60 });
+            pay('center', 60);
           } else {
             lose(1, 'flung');
           }
+        }
+        break;
+      case T.BEETLE:
+        if (col.dead) break;
+        if (landing) {
+          // came down right on top of it
+          col.dead = true;
+          s.squished++;
+          pay('squish', P.mallet ? 240 : 80);
+        } else if (f === 'flat' && P.mallet) {
+          ev.push({ k: 'skitter' });
+        } else {
+          s.heat += 12;
+          lose(1, 'burn');
+        }
+        break;
+      case T.TRIM:
+        if (trimLow(ph)) {
+          lose(1, 'trimmed', { air: false, low: true });
+        } else if (f === 'flat') {
+          pay('duck', 30);
+          ev.push({ k: 'trimPass' });
+        } else {
+          lose(1, 'trimmed', { air: false, low: false });
         }
         break;
       case T.BOARD:
@@ -408,12 +607,11 @@ export function shoot(s, choice, quick = 0) {
           } else if (s.mass <= 1) {
             ev.push({ k: 'thin' });
           } else {
-            const pts = potValue(t, s.glaze, reel);
-            bonus += pts;
+            const pts = Math.round(potValue(t, s.glaze, reel) * (P.thumb ? 1.5 : 1));
             s.mass -= 1;
             s.pots.push({ tier: t, glazed: s.glaze, reel, heat: Math.round(s.heat) });
             s.heat -= t === 2 ? 40 : 20; // the dry skin goes with the pot
-            ev.push({ k: 'bank', pts, tier: t, glazed: s.glaze });
+            pay('bank', pts, { tier: t, glazed: s.glaze });
             if (t === 2) ev.push({ k: 'bankHot' });
             s.glaze = false;
           }
@@ -422,7 +620,7 @@ export function shoot(s, choice, quick = 0) {
     }
 
     if (col.item === 'drop') {
-      let cool = f === 'flat' ? 36 : 26;
+      let cool = (f === 'flat' ? 36 : 26) + (P.sponge ? 12 : 0);
       if (s.glaze) cool = Math.round(cool / 2); // glaze seals the clay
       const dry = tierOf(s.heat) === 2;
       s.heat -= cool;
@@ -430,24 +628,26 @@ export function shoot(s, choice, quick = 0) {
       ev.push({ k: 'drink', cool });
       if (dry) {
         // quenching bone-dry clay: a thrill, and a thermal shock unless you spread out
-        bonus += 40;
-        ev.push({ k: 'quench', pts: 40 });
+        pay('quench', 40);
         if (f !== 'flat') crack({ shock: true });
       }
+    } else if (col.item === 'sponge') {
+      // a studio sponge: a big, gentle cool-down that never shocks
+      col.item = null;
+      s.heat -= 45;
+      ev.push({ k: 'sponge', cool: 45 });
     } else if (col.item === 'scrap') {
       col.item = null;
-      if (s.mass < MAX_MASS) {
+      if (s.mass < s.maxMass) {
         s.mass += 1;
         ev.push({ k: 'scrap' });
       } else {
-        bonus += 40;
-        ev.push({ k: 'scrap', pts: 40 });
+        pay('scrap', 40);
       }
     } else if (col.item === 'glaze') {
       col.item = null;
       if (s.glaze) {
-        bonus += 40;
-        ev.push({ k: 'glaze', pts: 40 });
+        pay('glaze', 40);
       } else {
         s.glaze = true;
         ev.push({ k: 'glaze' });
@@ -456,14 +656,32 @@ export function shoot(s, choice, quick = 0) {
   }
 
   if (!soggySet && s.soggy > 0) s.soggy--;
-  s.heat = clamp(s.heat + ambientHeat(reel), 0, 100);
+  s.heat = clamp(s.heat + ambientFor(s, reel), 0, 100);
 
+  // the pugmill: grinds on, lunges at mistakes, falls back from a flourish
+  const b = s.boss;
+  if (b) {
+    b.gap -= pugGrind(s, reel);
+    if (!choice) b.gap -= 1;
+    if (hurt) b.gap -= 2;
+    if (ev.some((e) => SHOWY.has(e.k))) b.gap += 1;
+    b.gap = Math.min(PUG_MAX, b.gap);
+    if (b.gap <= 0) {
+      lose(2, 'bite');
+      b.bites++;
+      s.bites++;
+      b.gap = 4;
+    }
+  }
+
+  s.reelStats.hurts += hurt;
+  if (!choice) s.reelStats.autos++;
   if (hurt) {
     s.clean = 0;
   } else {
     s.clean++;
   }
-  const cm = comboMult(s.clean);
+  const cm = streakOf(s);
   s.bestCombo = Math.max(s.bestCombo, cm);
   const mult = HEAT_TIERS[tierOf(s.heat)].mult;
   const quickPts = choice ? Math.round(clamp(quick, 0, 1) * 15) : 0;
@@ -486,12 +704,6 @@ export function shoot(s, choice, quick = 0) {
     }
   }
 
-  if (reelOf(s.step) !== reel) {
-    const next = reelOf(s.step);
-    s.commission = pickCommission(s.seed, next, job && job.id);
-    ev.push({ k: 'reel', reel: next, job: s.commission.text });
-  }
-
   if (s.mass <= 0) {
     s.mass = 0;
     s.alive = false;
@@ -501,7 +713,43 @@ export function shoot(s, choice, quick = 0) {
     s.alive = false;
     s.cause = 'fired';
     ev.push({ k: 'over', cause: 'fired' });
+  } else if (reelOf(s.step) !== reel) {
+    endReel(s, reel, ev);
   }
   s.last = ev;
   return ev;
+}
+
+// The last frame of a reel has been shot: grade it, settle the finale, and
+// either wrap the take or set up the next reel (and owe the player a draft).
+function endReel(s, reel, ev) {
+  const grade = gradeReel(s.reelStats, !!s.commission?.done);
+  const gpts = gradeBonus(grade, reel);
+  s.score += gpts;
+  s.grades.push({ reel, grade, pts: gpts });
+  ev.push({ k: 'grade', reel, grade, pts: gpts });
+  if (s.boss) {
+    const pts = escapeBonus(reel, s.boss.bites);
+    s.score += pts;
+    s.escapes++;
+    ev.push({ k: 'escape', pts, bites: s.boss.bites, clean: s.boss.bites === 0 });
+    s.boss = null;
+  }
+  if (s.mode === 'campaign' && reel >= CAMPAIGN_REELS) {
+    s.won = true;
+    s.alive = false;
+    s.cause = 'wrapped';
+    ev.push({ k: 'over', cause: 'wrapped' });
+    return;
+  }
+  const next = reel + 1;
+  s.commission = pickCommission(s.seed, next, s.commission && s.commission.id);
+  s.reelStats = { hurts: 0, autos: 0 };
+  if (isFinale(next)) s.boss = { gap: PUG_START, bites: 0 };
+  if (s.perks.glazer && !s.glaze) {
+    s.glaze = true;
+    ev.push({ k: 'glaze', fresh: true });
+  }
+  s.draftsOwed++;
+  ev.push({ k: 'reel', reel: next, job: s.commission.text, finale: isFinale(next) });
 }

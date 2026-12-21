@@ -16,6 +16,17 @@ import {
   pickCommission,
   commissionReward,
   wheelSpinning,
+  trimLow,
+  perkOffer,
+  takePerk,
+  PERKS,
+  wagesFor,
+  gradeReel,
+  isFinale,
+  CAMPAIGN_REELS,
+  PUG_START,
+  shutterFor,
+  streakOf,
 } from '../src/rules.js';
 
 // Put a hand-made strip of columns in front of Slip.
@@ -140,15 +151,26 @@ test('hotter clay and longer clean streaks score more', () => {
 // impossible stretch, the bot would crumble early on some seed.
 function bot(s) {
   const ahead = (n) => column(s, s.pos + n);
-  if (s.air > 0) return 'flat';
+  const phase = (n) => phaseAt(ahead(n), s.step + n);
+  if (s.air > 0) {
+    // pre-pick the shape to land in
+    const n = s.air + 1;
+    const c = ahead(n);
+    if (c.tile === T.WHEEL && wheelSpinning(phase(n))) return 'ball';
+    return 'flat';
+  }
   const c1 = ahead(1);
   const c2 = ahead(2);
+  const c3 = ahead(3);
+  const safeLeap = () =>
+    c2.tile !== T.WIRE && c2.tile !== T.TRIM && c3.tile !== T.GAP && c3.tile !== T.TRIM && s.soggy === 0;
   if (c1.tile === T.GAP && c2.tile === T.GAP) return 'spring';
-  if (c1.tile === T.WHEEL && wheelSpinning(phaseAt(c1, s.step + 1))) return 'ball';
+  if (c1.tile === T.BEETLE && !c1.dead) return 'spring';
+  if (c1.tile === T.TRIM) return trimLow(phase(1)) ? 'spring' : 'flat';
+  if (c1.tile === T.WHEEL && wheelSpinning(phase(1))) return 'ball';
   if (c1.tile === T.GAP || c1.tile === T.WIRE || c1.tile === T.PRESS) return 'flat';
-  if (c1.tile === T.VENT && phaseAt(c1, s.step + 1) === 2 && c2.tile !== T.WIRE && ahead(3).tile !== T.GAP) return 'spring';
-  if (c1.tile === T.PLATE && !c1.item && c2.tile !== T.WIRE && ahead(3).tile !== T.GAP && s.heat > 30 && s.heat < 75)
-    return 'spring';
+  if (c1.tile === T.VENT && phase(1) === 2 && safeLeap()) return 'spring';
+  if (c1.tile === T.PLATE && !c1.item && safeLeap() && s.heat > 30 && s.heat < 75) return 'spring';
   if (s.heat >= 75) return s.ground; // don't reshape bone-dry clay
   return 'ball';
 }
@@ -161,8 +183,9 @@ test('every generated run can be survived for a long time', () => {
       shoot(s, bot(s), 0.5);
       n++;
     }
-    // the bot ignores water, so it eventually gets fired; it must never crumble early
-    assert.ok(n >= 100 && s.cause !== 'crumbled', `seed ${seed} ended at shot ${n} (${s.cause})`);
+    // the bot ignores water, so it eventually gets fired (or, deep in the
+    // campaign, cracks itself apart riding bone-dry); it must never crumble early
+    assert.ok(n >= 100 && (s.cause !== 'crumbled' || n >= 240), `seed ${seed} ended at shot ${n} (${s.cause})`);
   }
 });
 
@@ -327,4 +350,239 @@ test('mass never climbs past the maximum', () => {
   shoot(s, 'ball');
   shoot(s, 'ball');
   assert.equal(s.mass, MAX_MASS);
+});
+
+// ------------------------------------------------------------------ third take
+
+test('an ember beetle burns a lump on the ground, is cleared in the air, and squished from above', () => {
+  const a = rigged([T.BEETLE]);
+  shoot(a, 'ball');
+  assert.equal(a.mass, 3);
+  assert.ok(a.last.some((e) => e.k === 'burn'));
+  assert.ok(a.heat > 10, 'a burn adds heat');
+
+  const b = rigged([T.BEETLE]);
+  shoot(b, 'flat');
+  assert.equal(b.mass, 3, 'pancakes get burnt too');
+
+  const c = rigged([T.BEETLE, T.FLOOR, T.FLOOR]);
+  shoot(c, 'spring'); // over the beetle
+  assert.ok(c.last.some((e) => e.k === 'hop'));
+  assert.equal(c.mass, 4);
+
+  const d = rigged([T.FLOOR, T.FLOOR, T.BEETLE, T.FLOOR]);
+  shoot(d, 'spring');
+  shoot(d, 'ball');
+  shoot(d, null); // comes down right on it
+  assert.ok(d.last.some((e) => e.k === 'squish'));
+  assert.equal(d.cols[3].dead, true);
+  assert.equal(d.squished, 1);
+  assert.equal(d.mass, 4);
+});
+
+test('a trimming arm sweeps low (leap it) and high (go flat) on alternate frames', () => {
+  // phase0 1 -> low (0) on shot 1; phase0 0 -> high (1) on shot 1
+  const low = { tile: T.TRIM, phase0: 1 };
+  const high = { tile: T.TRIM, phase0: 0 };
+  assert.ok(trimLow(phaseAt(low, 1)));
+  assert.ok(!trimLow(phaseAt(high, 1)));
+
+  const a = rigged([low]);
+  shoot(a, 'flat');
+  assert.equal(a.mass, 3, 'a low sweep catches a pancake');
+  const b = rigged([low, T.FLOOR, T.FLOOR]);
+  shoot(b, 'spring');
+  assert.equal(b.mass, 4);
+  assert.ok(b.last.some((e) => e.k === 'vault'));
+
+  const c = rigged([high]);
+  shoot(c, 'flat');
+  assert.equal(c.mass, 4);
+  assert.ok(c.last.some((e) => e.k === 'duck'));
+  const d = rigged([high]);
+  shoot(d, 'spring');
+  assert.equal(d.mass, 3, 'a high sweep catches a jumper');
+  const e = rigged([high]);
+  shoot(e, 'ball');
+  assert.equal(e.mass, 3);
+});
+
+test('the pugmill grinds closer, lunges at mistakes and bites when it catches up', () => {
+  const s = rigged(Array(12).fill(T.FLOOR));
+  s.boss = { gap: PUG_START, bites: 0 };
+  shoot(s, 'ball');
+  assert.ok(s.boss.gap < PUG_START, 'it grinds forward on its own');
+  const g = s.boss.gap;
+  shoot(s, null);
+  assert.ok(g - s.boss.gap >= 1, 'letting the shutter fire lets it lunge');
+
+  const t = rigged([T.WIRE, T.WIRE]);
+  t.boss = { gap: 1.5, bites: 0 };
+  shoot(t, 'ball'); // sliced: it lunges and bites
+  assert.ok(t.last.some((e) => e.k === 'bite'));
+  assert.equal(t.mass, 4 - 1 - 2);
+  assert.equal(t.boss.bites, 1);
+  assert.ok(t.boss.gap > 3, 'it backs off after a bite');
+
+  const u = rigged([T.WIRE]);
+  u.boss = { gap: 3, bites: 0 };
+  shoot(u, 'flat'); // a slide under the wire shoves it back
+  assert.ok(u.boss.gap > 3 - 0.5);
+});
+
+test('every third reel is a finale with the pugmill, and outrunning it pays', () => {
+  assert.ok(isFinale(3) && isFinale(6) && isFinale(9));
+  assert.ok(!isFinale(1) && !isFinale(4));
+  const s = newRun(5, { startReel: 3 });
+  assert.ok(s.boss, 'a finale starts with the pugmill');
+  const t = newRun(5, { startReel: 2 });
+  assert.equal(t.boss, null);
+  // fake the last frame of reel 3
+  const r = rigged([T.FLOOR, T.FLOOR]);
+  r.step = r.pos = 3 * SHOTS_PER_REEL - 1;
+  r.cols = Array.from({ length: r.pos + 10 }, () => ({ tile: T.FLOOR, item: null, phase0: 0 }));
+  r.boss = { gap: 5, bites: 0 };
+  shoot(r, 'ball');
+  assert.ok(r.last.some((e) => e.k === 'escape' && e.clean));
+  assert.equal(r.boss, null);
+  assert.equal(r.escapes, 1);
+});
+
+test('the campaign wraps after the last reel; overtime keeps going', () => {
+  const end = (mode) => {
+    const s = newRun(8, { mode });
+    s.step = s.pos = CAMPAIGN_REELS * SHOTS_PER_REEL - 1;
+    s.cols = Array.from({ length: s.pos + 10 }, () => ({ tile: T.FLOOR, item: null, phase0: 0 }));
+    s.boss = null;
+    shoot(s, 'ball');
+    return s;
+  };
+  const c = end('campaign');
+  assert.equal(c.won, true);
+  assert.equal(c.alive, false);
+  assert.equal(c.cause, 'wrapped');
+  const e = end('endless');
+  assert.equal(e.alive, true);
+  assert.ok(e.last.some((x) => x.k === 'reel' && x.reel === CAMPAIGN_REELS + 1));
+});
+
+test('each reel gets a grade, and every reel owes a tool draft', () => {
+  assert.equal(gradeReel({ hurts: 0, autos: 0 }, true), 'S');
+  assert.equal(gradeReel({ hurts: 0, autos: 9 }, true), 'A');
+  assert.equal(gradeReel({ hurts: 2, autos: 0 }, false), 'B');
+  assert.equal(gradeReel({ hurts: 5, autos: 0 }, false), 'C');
+  const s = newRun(4);
+  s.step = s.pos = SHOTS_PER_REEL - 1;
+  s.cols = Array.from({ length: s.pos + 10 }, () => ({ tile: T.FLOOR, item: null, phase0: 0 }));
+  shoot(s, 'ball');
+  assert.ok(s.last.some((e) => e.k === 'grade' && e.reel === 1));
+  assert.equal(s.grades.length, 1);
+  assert.equal(s.draftsOwed, 1);
+  const offer = perkOffer(s);
+  assert.equal(offer.length, 3);
+  assert.equal(new Set(offer).size, 3);
+  assert.deepEqual(perkOffer(s), offer, 'the same draft for the same take');
+  assert.notDeepEqual(perkOffer(s, 1), offer, 'a second opinion redraws');
+  assert.ok(takePerk(s, offer[0]));
+  assert.equal(s.draftsOwed, 0);
+  assert.ok(!perkOffer(s).includes(offer[0]), 'never offers a tool you already carry');
+  assert.ok(!takePerk(s, offer[0]), 'and never takes it twice');
+});
+
+test('studio tools bend the rules', () => {
+  const a = rigged([T.GAP]);
+  takePerk(a, 'apron');
+  shoot(a, 'ball');
+  assert.equal(a.mass, 3, 'the apron softens a fall');
+
+  const b = rigged([T.GAP]);
+  takePerk(b, 'pin');
+  shoot(b, 'flat');
+  assert.ok(b.last.some((e) => e.k === 'bridge' && e.pts === 100));
+
+  const c = rigged([T.FLOOR, T.FLOOR, T.FLOOR]);
+  c.heat = 85;
+  takePerk(c, 'coil');
+  shoot(c, 'spring');
+  assert.equal(c.mass, 4, 'a coil spring stops a bone-dry leap cracking');
+
+  const d = rigged([]);
+  takePerk(d, 'spare');
+  assert.equal(d.mass, 5);
+  assert.equal(d.maxMass, MAX_MASS + 1);
+
+  const e = rigged([]);
+  const base = shutterFor(e);
+  takePerk(e, 'steady');
+  assert.ok(shutterFor(e) > base);
+
+  const f = rigged([]);
+  f.clean = 6;
+  assert.equal(streakOf(f), 1);
+  takePerk(f, 'metronome');
+  assert.equal(streakOf(f), 2);
+
+  const g = rigged([T.BEETLE]);
+  takePerk(g, 'mallet');
+  shoot(g, 'flat');
+  assert.equal(g.mass, 4, 'beetles scuttle past a pancake with the mallet');
+
+  const h = rigged([]);
+  takePerk(h, 'glazer');
+  assert.equal(h.glaze, true);
+  assert.equal(PERKS.length, new Set(PERKS.map((p) => p.id)).size);
+});
+
+test('shop upgrades shape a new take', () => {
+  const s = newRun(2, { upg: { clay: 2, film: 1, cool: 1, kit: 1, box: 1, redo: 1 } });
+  assert.equal(s.mass, 6);
+  assert.equal(s.heat, 0);
+  assert.equal(s.glaze, true);
+  assert.equal(s.draftSize, 4);
+  assert.equal(s.rerolls, 1);
+  assert.ok(shutterFor(s) > shutterFor(newRun(2)));
+  assert.equal(perkOffer(s).length, 4);
+});
+
+test('starting at a later act lays fresh runway there and owes tools for the acts skipped', () => {
+  const s = newRun(11, { startReel: 4 });
+  assert.equal(reelOf(s.step), 4);
+  for (let i = 0; i < RUNWAY; i++) assert.equal(column(s, s.pos + i).tile, T.FLOOR);
+  assert.equal(s.draftsOwed, 2);
+  assert.equal(newRun(11, { startReel: 7 }).draftsOwed, 4);
+  shoot(s, 'ball');
+  assert.ok(s.alive);
+});
+
+test('a sponge cools a lot without ever shocking the clay', () => {
+  const s = rigged([{ tile: T.FLOOR, item: 'sponge' }]);
+  s.heat = 90;
+  shoot(s, 'ball');
+  assert.ok(s.last.some((e) => e.k === 'sponge'));
+  assert.equal(s.mass, 4);
+  assert.ok(s.heat < 50);
+});
+
+test('wages grow with the score, jobs, pots and finales', () => {
+  const s = newRun(1);
+  assert.equal(wagesFor(s), 0);
+  s.score = 5000;
+  s.jobs = 2;
+  s.pots.push({ tier: 2 });
+  s.escapes = 1;
+  assert.equal(wagesFor(s), 10 + 6 + 2 + 8);
+  s.won = true;
+  assert.ok(wagesFor(s) > 26);
+});
+
+test('the new hazards never leave a leap without somewhere to land', () => {
+  for (let seed = 1; seed <= 30; seed++) {
+    const s = newRun(seed, { mode: 'endless' });
+    column(s, SHOTS_PER_REEL * 10);
+    s.cols.forEach((c, i) => {
+      if (c.tile !== T.BEETLE && c.tile !== T.TRIM) return;
+      assert.equal(s.cols[i + 1].tile, T.FLOOR, `seed ${seed} col ${i}`);
+      assert.equal(s.cols[i + 2].tile, T.FLOOR, `seed ${seed} col ${i}`);
+    });
+  }
 });

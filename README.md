@@ -12,13 +12,20 @@ Wait too long and the shutter fires anyway.
 Meanwhile the kiln at the back of the room is always on. Heat hardens you, and harder clay scores more,
 right up until it cracks or gets fired solid.
 
+It's a full game now: a **campaign in three acts** with a boss chase at the end of each one, **ember beetles**
+and **trimming arms** that ask for timing, a **tool draft** after every reel that changes how you play the rest
+of the take, **reel grades**, and a **tool rack** where the kiln coins you earn buy upgrades that last. Wrap
+all nine reels and an endless **Overtime** opens up. Progress saves in the browser.
+
 It runs in any modern browser, on desktop or phone, with no install and no build step.
 
 | | |
 |---|---|
+| ![The title slate: pick an act, visit the tool rack, change Slip's clay](docs/title.jpg) | ![After each reel: a grade, then pick one studio tool](docs/draft.jpg) |
+| ![A finale: the pugmill grinding down the bench, an ember beetle walking in](docs/finale.jpg) | ![Ducking flat under a trimming arm's high sweep](docs/trim.jpg) |
 | ![Morning light: soggy after a slip puddle](docs/reel1.jpg) | ![Golden hour: a bone-dry pot fired on the ware board](docs/reel3.jpg) |
 | ![Blue dusk: coiled for a leap](docs/jump.jpg) | ![Lamp-lit night: glazed, heading for a spinning wheel](docs/reel5.jpg) |
-| ![Stamped by a press](docs/stamp.jpg) | ![The cut slate shows the pots you fired](docs/cut.jpg) |
+| ![Stamped by a press](docs/stamp.jpg) | ![That's a wrap: all nine reels, graded, with the pots you fired](docs/wrap.jpg) |
 
 ## How to play
 
@@ -30,7 +37,11 @@ Every input is a shape **and** a shot. Pick the shape Slip should be in for the 
 | ▼ **Flat** | ↓ S J 2 | swipe down or **FLAT** | A pancake. Slides under cutting wires, bridges a one-frame gap, survives a press (and gets stamped for +100), skims slip puddles, and is how you press a pot onto a ware board. Soaks up nearly twice the heat from a hot plate, and gets flung off a spinning wheel. |
 | ▲ **Spring** | ↑ W K Space 3 | swipe up or **SPRING** | A coil pot that leaps. Two frames in the air, lands on the third. Clears gaps, plates and vent flames, but wires still catch you. While airborne, your next pick chooses the shape you land in. |
 
-**P** or **Esc** pauses, **M** mutes.
+**P** or **Esc** pauses (on a phone, tap the **II** button by the shutter), **M** mutes. The pause menu has
+the sound switch too, and lets you restart the take or go back to the title.
+
+On the title, tool rack and other slates, the same three buttons move and pick: **▲ up**, **▼ down**,
+**● pick** (the arrow keys and Enter work too), or just tap the row you want.
 
 ### The shutter
 
@@ -123,17 +134,124 @@ your **streak**: one more step for every 8 clean frames in a row, up to x5. Any 
 * Slip's eyes look at whatever is coming next, and its face reacts: a grin on a bonus, squeezed eyes when
   it's hurt, heavy lids when soggy or baking, a sweat bead near the top of the heat.
 
-### Reels
+### Ember beetles
 
-| Reel | Light | New on the bench |
+From the act I finale on, clay beetles with glowing backs walk up the bench toward you. A beetle moves one
+square every shot while you move one too, so it closes two squares a frame, and it reaches its square (a
+dashed orange ring on the bench) on the very frame you do. Touching it on the ground **burns** you: one
+pellet and 12 degrees of heat. **Leap** over it for +15, or time your leap so you **land right on top** of it
+for a squish worth +80.
+
+### Trimming arms
+
+From Act II, a wire loop tool on a post sweeps across the bench. It alternates every frame: **LOW** (it
+skims the bench, so leap over it, +25) and **HIGH** (lump height, so go flat under it, +30). The **H** and
+**L** pips on the post show the pose, the blue onion skin shows the next one, and the chalk on the bench
+draws a leap or a flat line for what the next frame wants.
+
+### Sponges
+
+From Act II a yellow studio sponge turns up now and then. Roll over it in any shape to lose 45 degrees,
+with no thermal shock.
+
+## The campaign
+
+| Act | Reels | Light | New on the bench |
+|---|---|---|---|
+| **I · The Studio** | 1 | Morning light | gaps, hot plates, cutting wires, slip puddles |
+| | 2 | Afternoon | presses, banding wheels, glaze jars |
+| | 3 **finale** | Golden hour | ember beetles, and the pugmill |
+| **II · Night Class** | 4 | Blue dusk | kiln vents, two-frame gaps, paired presses, trimming arms, sponges |
+| | 5 | Lamp-lit night | gap-then-plate, wire runs, puddle-then-gap, wheel runs |
+| | 6 **finale** | Midnight | beetle runs, and the pugmill again |
+| **III · Firing Day** | 7 | Firing dawn | trimmer runs, gap-then-beetle |
+| | 8 | Kiln-light | everything |
+| | 9 **finale** | Last light | everything, fastest, and the pugmill one last time |
+
+Each act's newest tricks turn up more often in that act. Every reel ends with a ware board and comes with
+its own commission. Finish reel 9 and the take is **a wrap**: you've beaten the campaign.
+
+Reaching a new act unlocks it on the title slate, so next time you can start a take there. Starting later
+gives you two tool picks for each act you skipped, so you aren't under-equipped.
+
+### Finales: the pugmill
+
+Every third reel, a clay-crusted pugmill (the machine potters use to mix and push out clay) grinds down the
+bench behind Slip. The bar at the bottom of the screen shows how far back it is.
+
+* It **creeps forward** a little every frame, a bit faster each act.
+* It **lunges** a whole square when the shutter fires on its own, and two when you get hurt.
+* It **falls back** a square every frame you pull off a bonus (a bridge, a stamp, a leap, a squish, a duck...).
+* If it catches you it **bites off two pellets** (glaze can take the bite) and backs off.
+
+Survive to the end of the reel to outrun it for `500 × act` (less 200 per bite). Escaping without a single
+bite unlocks a new clay colour.
+
+### Reel grades
+
+At the end of every reel you get a grade:
+
+| Grade | What it takes | Bonus |
 |---|---|---|
-| 1 | Morning light | gaps, hot plates, cutting wires, slip puddles |
-| 2 | Afternoon | presses, banding wheels, glaze jars |
-| 3 | Golden hour | kiln vents, two-frame gaps, paired presses |
-| 4 | Blue dusk | gap-then-plate, wire runs, puddle-then-gap, wheel runs |
-| 5+ | Lamp-lit night | everything, faster |
+| **S** | no hits, the job done, and the shutter fired on its own 4 times or fewer | `250 × reel` |
+| **A** | at most one hit and the job done | `120 × reel` |
+| **B** | three hits or fewer, or the job done | `40 × reel` |
+| **C** | anything else | none |
 
-Every reel ends with a ware board and comes with its own commission.
+### Studio tools
+
+After every reel the game pauses on a draft of three tools (four with the Bigger toolbox upgrade). Pick one
+with a tap, or move with ▲/▼ and take it with ●. It lasts for the rest of the take, and you never get the
+same tool twice.
+
+| Tool | What it does |
+|---|---|
+| Damp sponge | water drops cool you 12 degrees more |
+| Canvas apron | gaps and presses take one pellet, not two |
+| Rolling pin | bridges, slides under wires and skims pay double |
+| Spare clay | one more pellet now, and room for one more |
+| Kiln brick | the kiln warms you a quarter slower |
+| Steady hand | the shutter waits 0.15 seconds longer |
+| Stamp collector | getting stamped pays 250, not 100 |
+| Potter's thumb | pots pay half again |
+| Glaze brush | a fresh glaze coat now and at the start of every reel |
+| Coil spring | bone-dry clay no longer cracks when it leaps |
+| Metronome | your streak climbs every 6 clean frames, not 8 |
+| Wooden mallet | squishing a beetle pays triple, and beetles skip pancakes |
+| Oil can | the pugmill grinds forward half as fast |
+
+The tools you carry sit in a row under the job card.
+
+### Kiln coins and the tool rack
+
+Every take pays **kiln coins**: one per 500 points, 3 per job, 2 per pot, 8 per pugmill outrun, a few for
+S and A grades, and 30 for wrapping the campaign. Spend them at the **tool rack** on the title slate (or
+straight from the cut slate):
+
+| Upgrade | Levels | Cost | Effect |
+|---|---|---|---|
+| Bigger lump | 2 | 30, 80 | start every take with one more pellet |
+| Slow film stock | 2 | 25, 70 | the shutter waits 0.1 s longer per level |
+| Studio fan | 1 | 40 | start stone cold, and heat up 10% slower |
+| Glaze kit | 1 | 60 | start every take glazed |
+| Bigger toolbox | 1 | 90 | four tools in every draft |
+| Second opinion | 1 | 50 | redraw one tool draft per take |
+
+### Clay colours
+
+Slip comes in five clay bodies. Change it on the title slate once you've found more:
+**Terracotta** (from the start), **Porcelain** (reach Act II), **Stoneware** (fire 25 pots in all),
+**Raku black** (outrun a pugmill without a bite) and **Celadon** (wrap the campaign).
+
+### Overtime
+
+Once you've wrapped the campaign, **Overtime** on the title slate is an endless take: the reels keep coming,
+the light keeps cycling, every third reel is a finale, and it keeps its own best score.
+
+### Saving
+
+Everything saves in the browser on its own: coins, upgrades, unlocked acts and colours, best scores and the
+kiln log. Clearing the site's data starts you fresh.
 
 ## The look
 
@@ -176,7 +294,7 @@ npm start            # serves on http://localhost:8080 (Node 18+, no dependencie
 python3 -m http.server 8080
 ```
 
-Add `?seed=1234` to the URL to replay the same bench layout.
+Add `?seed=1234` to the URL to replay the same bench layout (and the same tool drafts).
 
 To play on a phone, host it with GitHub Pages: repository **Settings → Pages → Deploy from a branch →
 `main` / root**. The game will be at `https://<your-user>.github.io/<repo>/`.
@@ -188,20 +306,24 @@ npm test
 ```
 
 The rules are pure and deterministic, so the tests check each shape against each hazard, the heat and
-scoring rules, the puddle, wheel, ware board, glaze, quench and commission rules, that every reel gets a
-ware board with floor around it, that nothing after a puddle needs a leap, and run a simple bot across
-40 seeds to make sure the generator never builds an impossible stretch.
+scoring rules, the puddle, wheel, ware board, glaze, quench and commission rules, beetles, trimming arms,
+the pugmill, the campaign wrap and Overtime, grades, every studio tool and shop upgrade, starting at a
+later act, and wages. A simple bot plays 40 seeds to make sure the generator never builds an impossible
+stretch. A second suite drives the whole game flow (title, clapper, shutter, drafts, pause, the cut slate,
+the shop, unlocks, saving and loading an older save) with no browser at all.
 
 ## Layout
 
 ```
-index.html        page, touch buttons, styles
-src/rules.js      the game: shapes, hazards, heat, pots, glaze, commissions, level generation (no DOM)
-src/render.js     the camera: room, bench, Slip, effects, HUD, slates
+index.html        page, touch buttons, pause button, styles
+src/rules.js      the rules: shapes, hazards, heat, pots, glaze, commissions, beetles, trimmers, the
+                  pugmill, tools, grades, wages, level generation (no DOM)
+src/game.js       the game around them: title, acts, drafts, shop, pause, unlocks, saving, the shutter clock
+src/render.js     the camera: room, bench, Slip, hazards, the pugmill, effects, HUD, slates and menus
 src/textures.js   procedural fingerprints, crackle, grain, clay lighting, cast shadows, pots, and the
                   pre-drawn parallax layers
-src/audio.js      synthesized shutter, squish, sizzle, drip, glug, whirr, chime and shatter sounds
-src/main.js       input, the shutter clock, title / play / cut screens
+src/audio.js      synthesized sounds, plus a bassline that steps one note per frame you shoot
+src/main.js       keys, buttons, swipes and taps, and the frame loop
 test/             node:test suite for the rules
 tools/serve.mjs   tiny static server for local play
 ```

@@ -9,12 +9,18 @@ import {
   column,
   tierOf,
   HEAT_TIERS,
-  comboMult,
   reelOf,
   reelInfo,
-  MAX_MASS,
   wheelSpinning,
+  trimLow,
   potValue,
+  actOf,
+  ACTS,
+  streakOf,
+  streakStep,
+  PUG_MAX,
+  SHOTS_PER_REEL,
+  CAMPAIGN_REELS,
 } from './rules.js';
 import {
   makeCanvas,
@@ -63,8 +69,17 @@ const LIGHTS = [
   { sky: ['#f39a58', '#fde3a0'], tint: '#ffe2bd', shaft: 0.3, shaftCol: '#ffc77a', key: [0.8, -0.5], rim: '#ff8040', lamp: 0, night: 0 },
   { sky: ['#4b5c97', '#e3998a'], tint: '#c9c3da', shaft: 0.1, shaftCol: '#c8b6ff', key: [0.7, -0.6], rim: '#ff7a3a', lamp: 0.5, night: 0.4 },
   { sky: ['#0d1430', '#2a3566'], tint: '#5a5478', shaft: 0, shaftCol: '#ffffff', key: [0.05, -1], rim: '#ff6a2a', lamp: 1, night: 1 },
+  // midnight: the lamp is all there is
+  { sky: ['#05070f', '#141a33'], tint: '#4a4466', shaft: 0, shaftCol: '#ffffff', key: [-0.1, -1], rim: '#ff5a1a', lamp: 1, night: 1 },
+  // firing dawn: pink sky, the kiln roaring
+  { sky: ['#5a6aa8', '#f6b2a0'], tint: '#e9c6c6', shaft: 0.14, shaftCol: '#ffc2b0', key: [0.65, -0.7], rim: '#ff6a2a', lamp: 0.4, night: 0.3 },
+  // kiln-light: everything glows orange
+  { sky: ['#7a3a2a', '#f39a58'], tint: '#ffcfa0', shaft: 0.2, shaftCol: '#ff9a50', key: [-0.6, -0.7], rim: '#ff5020', lamp: 0.3, night: 0.15 },
+  // last light: long, low sun
+  { sky: ['#c25a48', '#ffd890'], tint: '#ffd6a8', shaft: 0.36, shaftCol: '#ffb860', key: [0.9, -0.38], rim: '#ff7030', lamp: 0.2, night: 0.1 },
 ];
-const lightFor = (reel) => LIGHTS[Math.min(reel, LIGHTS.length) - 1];
+// overtime cycles back through the day
+const lightFor = (reel) => LIGHTS[(reel - 1) % LIGHTS.length];
 
 function blendLight(a, b, t) {
   if (t >= 1) return b;
@@ -88,12 +103,15 @@ function toHex(rgbStr) {
     .join('');
 }
 
-const CLAY_RAMP = [
-  [0, '#c4643e'],
-  [40, '#a66a4a'],
-  [75, '#c8a887'],
-  [100, '#eee3d2'],
-];
+// Slip's colour from wet to fired, per clay body
+const RAMPS = {
+  terracotta: [[0, '#c4643e'], [40, '#a66a4a'], [75, '#c8a887'], [100, '#eee3d2']],
+  porcelain: [[0, '#d9d3cb'], [40, '#c9bfb3'], [75, '#ece6dc'], [100, '#ffffff']],
+  stoneware: [[0, '#857a70'], [40, '#94877a'], [75, '#bdb09d'], [100, '#e6dccb']],
+  raku: [[0, '#40342f'], [40, '#4f4038'], [75, '#857463'], [100, '#d9cbb5']],
+  celadon: [[0, '#6fa38c'], [40, '#83a189'], [75, '#b9c8ad'], [100, '#eaf0e0']],
+};
+const CLAY_RAMP = RAMPS.terracotta;
 
 // How Slip's body is stretched for each shape, and the in-between poses a
 // change of shape steps through (12 frames a second, with overshoot).
@@ -117,7 +135,10 @@ const LABELS = {
   [T.VENT]: 'vent: leap the flare',
   [T.PUDDLE]: 'slip: roll for clay, flat to skim',
   [T.WHEEL]: 'wheel: roll on when it spins',
+  [T.BEETLE]: 'beetle: leap it, or land on it',
+  [T.TRIM]: 'trimmer: leap LOW, flat under HIGH',
   glaze: 'glaze: a shield, but seals out water',
+  sponge: 'sponge: a big cool-down',
 };
 
 export class View {
@@ -142,9 +163,15 @@ export class View {
     this.reset(0);
   }
 
-  reset(now) {
-    this.camFrom = 0;
-    this.camTo = 0;
+  reset(now, s = null) {
+    const pos = s ? s.pos : 0;
+    this.camFrom = pos;
+    this.camTo = pos;
+    this.hits = [];
+    this.wipeT = now;
+    this.nudgeT = -10;
+    this.perkT = -10;
+    this.pugT = -10;
     this.shotT0 = -10;
     this.morph = null;
     this.prevH = 0;
@@ -155,8 +182,8 @@ export class View {
     this.hurtT = -10;
     this.shake = 0;
     this.banner = null;
-    this.lightFrom = LIGHTS[0];
-    this.lightTo = LIGHTS[0];
+    this.lightFrom = lightFor(s ? reelOf(s.step) : 1);
+    this.lightTo = this.lightFrom;
     this.lightT0 = now - 10;
     this.sprocket = 0;
     this.overT = null;
@@ -215,8 +242,15 @@ export class View {
         case 'squash':
         case 'crack':
         case 'flung':
+        case 'burn':
+        case 'trimmed':
+        case 'bite':
           mood('ouch');
           break;
+        case 'squish':
+        case 'vault':
+        case 'duck':
+        case 'escape':
         case 'stamp':
         case 'bridge':
         case 'under':
@@ -231,6 +265,7 @@ export class View {
           break;
         case 'drink':
         case 'soak':
+        case 'sponge':
           mood('gulp');
           break;
         case 'flare':
@@ -281,7 +316,7 @@ export class View {
           this.burst(wx, FY - 40, 8, 'steam', '#ffffff', now);
           break;
         case 'glaze':
-          this.pop(wx, FY - 100, e.pts ? `GLAZE +${e.pts}` : 'GLAZED', '#6fe0d0', now);
+          this.pop(wx, FY - (e.fresh ? 150 : 100), e.pts ? `GLAZE +${e.pts}` : e.fresh ? 'FRESH GLAZE' : 'GLAZED', '#6fe0d0', now);
           this.burst(wx, FY - 30, 10, 'splash', '#4fc0b8', now);
           break;
         case 'shatter':
@@ -364,9 +399,66 @@ export class View {
         case 'scrap':
           this.pop(wx, FY - 100, e.pts ? `SCRAP +${e.pts}` : 'MORE CLAY +1', '#ffd18a', now);
           break;
+        case 'burn':
+          this.hurt(now);
+          this.pop(wx, FY - 120, saved || 'BURNT -1', '#ff7a3a', now);
+          this.burst(wx, FY - 30, 12, 'ember', '#ffb347', now);
+          this.burst(wx, FY - 30, 8, 'crumb', clay, now);
+          break;
+        case 'squish':
+          this.shake = 5;
+          this.pop(wx, FY - 120, `SQUISHED +${e.pts}`, '#ffe27a', now);
+          this.burst(wx, FY - 8, 14, 'ember', '#ff8a3a', now);
+          this.burst(wx, FY - 8, 10, 'dust', '#d9c4a4', now);
+          break;
+        case 'hop':
+          this.pop(wx, FY - 200, `HOP +${e.pts}`, '#9fe8d8', now);
+          break;
+        case 'skitter':
+          this.pop(wx, FY - 90, 'SCUTTLED PAST', '#ffd18a', now);
+          break;
+        case 'vault':
+          this.pop(wx, FY - 200, `VAULT +${e.pts}`, '#9fe8d8', now);
+          break;
+        case 'duck':
+          this.pop(wx, FY - 90, `DUCKED +${e.pts}`, '#9fe8d8', now);
+          break;
+        case 'trimmed':
+          this.hurt(now);
+          this.pop(wx, FY - 120, saved || 'TRIMMED -1', '#ff5a4a', now);
+          this.burst(wx, FY - (e.air ? 120 : e.low ? 10 : 40), 12, 'crumb', clay, now);
+          break;
+        case 'bite':
+          this.hurt(now);
+          this.shake = 12;
+          this.pugT = now;
+          this.pop(wx, FY - 170, saved || 'PUGMILL BITE -2', '#ff5a4a', now);
+          this.burst(wx - 40, FY - 40, 22, 'crumb', clay, now);
+          break;
+        case 'escape':
+          this.banner = {
+            text: e.clean ? 'PUGMILL JAMMED!' : 'OUTRAN THE PUGMILL',
+            sub: `${e.clean ? 'not a single bite' : `${e.bites} bite${e.bites > 1 ? 's' : ''}`}  ·  +${e.pts}`,
+            t0: now,
+          };
+          this.burst(wx - 200, FY - 60, 30, 'spark', '#ffd36a', now);
+          break;
+        case 'grade':
+          this.reelGrade = { ...e, t0: now };
+          break;
+        case 'sponge':
+          this.pop(wx, FY - 100, `SPONGED -${e.cool}°`, '#7fd3ff', now);
+          this.burst(wx, FY - 10, 18, 'splash', '#9fe0f0', now);
+          this.burst(wx, FY - 50, 10, 'steam', '#ffffff', now);
+          break;
         case 'reel': {
           const info = reelInfo(e.reel);
-          this.banner = { text: `REEL ${e.reel}`, sub: `${info.name}  ·  job: ${e.job}`, t0: now + 0.6 };
+          const act = actOf(e.reel);
+          const actStart = e.reel <= CAMPAIGN_REELS && (e.reel - 1) % 3 === 0;
+          this.pendingBanner = {
+            text: actStart ? `${ACTS[act - 1].name.toUpperCase()}: ${ACTS[act - 1].title.toUpperCase()}` : e.finale ? `FINALE · REEL ${e.reel}` : `REEL ${e.reel}`,
+            sub: e.finale ? `${info.name}  ·  outrun the pugmill!` : `${info.name}  ·  job: ${e.job}`,
+          };
           this.leakT = now;
           this.lightFrom = this.light(now);
           this.lightTo = lightFor(e.reel);
@@ -434,7 +526,30 @@ export class View {
   }
 
   clayColor(s) {
-    return ramp(CLAY_RAMP, s.heat);
+    return ramp(this.ramp || CLAY_RAMP, s.heat);
+  }
+
+  // an iris wipe between slates
+  wipe(now) {
+    this.wipeT = now;
+  }
+
+  // a locked menu row shakes its head
+  nudge() {
+    this.nudgeT = this.lastNow ?? 0;
+  }
+
+  onPerk(s, id, now) {
+    this.perkT = now;
+    this.perkId = id;
+  }
+
+  hitAt(x, y) {
+    for (let i = this.hits.length - 1; i >= 0; i--) {
+      const h = this.hits[i];
+      if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) return h.id;
+    }
+    return null;
   }
 
   sx(wx, cam) {
@@ -451,6 +566,12 @@ export class View {
     const stop = Math.floor(now * 12);
     this.lastNow = now;
     this.heatNow = s.heat;
+    this.ramp = RAMPS[ui.skin] || CLAY_RAMP;
+    this.hits = [];
+    if (ui.mode === 'play' && this.pendingBanner) {
+      this.banner = { ...this.pendingBanner, t0: now + 0.1 };
+      this.pendingBanner = null;
+    }
     const cam = this.cam(now);
     const L = this.light(now);
     this.L = L;
@@ -471,8 +592,10 @@ export class View {
     this.drawRoom(g, cam, now, stop, L, heat);
     this.drawBench(g, s, cam, stop);
     this.drawTrack(g, s, cam, now, stop, 'back');
-    if (ui.mode !== 'title') this.drawPlayer(g, s, cam, now, stop, L);
+    const slate = ui.mode === 'title' || ui.mode === 'shop' || ui.mode === 'help';
+    if (!slate) this.drawPlayer(g, s, cam, now, stop, L);
     this.drawTrack(g, s, cam, now, stop, 'front');
+    if (!slate) this.drawPugmill(g, s, cam, now, stop);
     this.drawParticles(g, cam, now);
     this.drawGrade(g, L);
     this.drawLabels(g);
@@ -484,9 +607,28 @@ export class View {
     this.drawStrips(g, s, now, stop);
     if (ui.mode === 'play' || ui.mode === 'paused') this.drawHud(g, s, now, stop, ui);
     if (this.banner) this.drawBanner(g, now);
-    if (ui.mode === 'title') this.drawTitle(g, now, stop, ui);
-    if (ui.mode === 'over') this.drawOver(g, s, now, stop, ui);
-    if (ui.mode === 'paused') this.drawPaused(g);
+    switch (ui.mode) {
+      case 'title':
+        this.drawTitle(g, now, stop, ui);
+        break;
+      case 'over':
+        this.drawOver(g, s, now, stop, ui);
+        break;
+      case 'paused':
+        this.drawPaused(g, now, stop, ui);
+        break;
+      case 'draft':
+        this.drawDraft(g, s, now, stop, ui);
+        break;
+      case 'shop':
+        this.drawShop(g, now, stop, ui);
+        break;
+      case 'help':
+        this.drawHelp(g, now, stop, ui);
+        break;
+    }
+    this.drawToasts(g, now, ui.toasts || []);
+    this.drawWipe(g, now);
   }
 
   // ------------------------------------------------------------ room
@@ -806,12 +948,22 @@ export class View {
         if (col.tile === T.VENT) this.drawVentBase(g, cx, i, ph, stop);
         if (col.tile === T.PRESS) this.drawPressRig(g, cx, i, ph, nextPh, stop);
         if (col.tile === T.WIRE) this.drawWirePosts(g, cx, i);
+        if (col.tile === T.TRIM) this.drawTrimRig(g, cx, i, ph, nextPh);
+        if (col.tile === T.BEETLE && !col.dead) this.drawMeetMark(g, s, i, cx, stop);
         if (col.item) this.drawItem(g, s, col, cx, i, stop);
         if (isNext && s.alive) this.drawNextMarker(g, cx, stop);
       } else {
         if (col.tile === T.PRESS) this.drawPress(g, cx, i, ph, prevPh, nextPh, p, stop);
         if (col.tile === T.WIRE) this.drawWire(g, cx, i, stop);
         if (col.tile === T.VENT) this.drawFlame(g, cx, i, ph, nextPh, stop);
+        if (col.tile === T.TRIM) this.drawTrim(g, cx, i, ph, prevPh, nextPh, p);
+      }
+    }
+    // beetles walk in from further out than the bench draws, so they get their own pass
+    if (layer === 'back') {
+      for (let i = Math.max(1, first); i <= last; i++) {
+        const col = column(s, i);
+        if (col.tile === T.BEETLE) this.drawBeetle(g, s, col, i, cam, stop);
       }
     }
   }
@@ -820,7 +972,7 @@ export class View {
   // couple of takes, so new hazards explain themselves.
   drawLabel(g, s, col, cx, i) {
     let kind = col.tile;
-    if (kind === T.FLOOR) kind = col.item === 'glaze' ? 'glaze' : null;
+    if (kind === T.FLOOR) kind = col.item === 'glaze' || col.item === 'sponge' ? col.item : null;
     if (kind === T.GAP && column(s, i + 1).tile === T.GAP) kind = 'gap2';
     if (kind === T.GAP && column(s, i - 1).tile === T.GAP) return;
     if (!kind || !LABELS[kind]) return;
@@ -1304,6 +1456,8 @@ export class View {
       const ty = y - 22 + tw * 4;
       g.fillRect(tx - 4, ty - 0.75, 8, 1.5);
       g.fillRect(tx - 0.75, ty - 4, 1.5, 8);
+    } else if (col.item === 'sponge') {
+      this.drawSponge(g, cx, i, stop);
     } else if (col.item === 'scrap') {
       const y = FY - 10 - bob;
       contact(g, cx, FY - 1, 18, 0.3);
@@ -1312,6 +1466,304 @@ export class View {
         lump(g, this.tex, cx - 8 + k * 8, y - k * 4, 9, 7, c, i * 5 + k, stop >> 2, { wet: 0.5, light: this.L.key, amt: 0.12 });
       }
     }
+  }
+
+  // ------------------------------------------------------------ third-take hazards
+
+  // An ember beetle: walks up the bench two squares per shot (one of its own,
+  // one of Slip's) so it reaches its column on the very frame Slip does.
+  drawBeetle(g, s, col, i, cam, stop) {
+    if (col.dead) {
+      if (cam < i - 0.5) return; // still mid-shot: let the walk finish first
+      const cx = this.sx(i * CW, cam);
+      // squished flat into the canvas, embers going out
+      g.save();
+      lumpPath(g, cx, FY - 4, 34, 6, i * 3, 0, 0.18);
+      clayFill(g, this.tex, cx, FY - 4, 34, 6, '#5a2a22', { wet: 0.1, seed: i, light: this.L.key, texAlpha: 0.2 });
+      g.fillStyle = 'rgba(255,140,60,0.35)';
+      for (let k = 0; k < 4; k++) g.fillRect(cx - 24 + k * 14 + hash(i, k) * 6, FY - 6, 6, 1.5);
+      g.restore();
+      return;
+    }
+    const wx = (2 * i - cam) * CW;
+    const cx = this.sx(wx, cam);
+    if (cx < -80 || cx > W + 80) return;
+    const walk = (stop >> 1) % 2;
+    const y = FY - 15 - walk;
+    castShadow(g, cx, FY, 30, 22, this.L.key, 0.25);
+    contact(g, cx, FY - 1, 34, 0.35);
+    // legs, three a side, stepping on twos
+    g.strokeStyle = '#2a1410';
+    g.lineWidth = 3;
+    g.lineCap = 'round';
+    for (let k = 0; k < 3; k++) {
+      const lx = cx - 16 + k * 16;
+      const kick = (k + walk) % 2 ? 5 : -5;
+      g.beginPath();
+      g.moveTo(lx, y + 6);
+      g.quadraticCurveTo(lx + kick, y + 12, lx + kick * 1.4, FY - 1);
+      g.stroke();
+    }
+    // body: a dark clay shell with glowing cracks
+    lumpPath(g, cx + 4, y, 28, 16, i * 7, stop >> 1, 0.08);
+    clayFill(g, this.tex, cx + 4, y, 28, 16, '#6a2c22', { wet: 0.25, seed: i * 7, light: this.L.key, texAlpha: 0.25, rim: [hex(this.L.rim), 0.3, [-0.9, -0.2]] });
+    const glow = 0.55 + ((stop >> 1) % 3) * 0.15;
+    g.strokeStyle = `rgba(255,${150 + ((stop >> 1) % 3) * 30},60,${glow.toFixed(2)})`;
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(cx + 4, y - 15);
+    g.lineTo(cx + 2, y - 4);
+    g.lineTo(cx + 10, y + 4);
+    g.moveTo(cx + 2, y - 4);
+    g.lineTo(cx - 10, y + 2);
+    g.moveTo(cx + 14, y - 8);
+    g.lineTo(cx + 20, y + 2);
+    g.stroke();
+    // head, facing Slip
+    lump(g, this.tex, cx - 24, y + 2, 11, 9, '#4a1e18', i + 2, stop >> 1, { wet: 0.2, light: this.L.key });
+    g.fillStyle = '#fff4e0';
+    g.beginPath();
+    g.arc(cx - 29, y - 1, 3, 0, TAU);
+    g.arc(cx - 22, y - 2, 3, 0, TAU);
+    g.fill();
+    g.fillStyle = '#1a0a08';
+    g.fillRect(cx - 31, y - 1, 2, 2);
+    g.fillRect(cx - 24, y - 2, 2, 2);
+    g.strokeStyle = '#2a1410';
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(cx - 28, y - 6);
+    g.quadraticCurveTo(cx - 36, y - 18 - walk * 2, cx - 42, y - 16);
+    g.moveTo(cx - 22, y - 7);
+    g.quadraticCurveTo(cx - 26, y - 20 + walk * 2, cx - 32, y - 22);
+    g.stroke();
+    // embers drift off its back
+    if ((stop >> 1) % 4 === 0) {
+      g.fillStyle = 'rgba(255,170,70,0.85)';
+      g.fillRect(cx + 4 + hash(stop, i) * 10, y - 22 - hash(i, stop) * 10, 2, 2);
+    }
+  }
+
+  // where a beetle and Slip will meet: a chalk ring on the bench
+  drawMeetMark(g, s, i, cx, stop) {
+    if (i <= s.pos) return;
+    const near = i - s.pos;
+    g.save();
+    g.setLineDash([5, 5]);
+    g.strokeStyle = `rgba(255,150,90,${near <= 2 ? 0.8 : 0.45})`;
+    g.lineWidth = 2.5;
+    g.beginPath();
+    g.ellipse(cx, BENCH_BACK + 15, 30, 7, 0, 0, TAU);
+    g.stroke();
+    g.setLineDash([]);
+    g.restore();
+  }
+
+  // A trimming arm: a wire loop tool on a wooden post that sweeps LOW across
+  // the bench and HIGH at lump height on alternate frames.
+  drawTrimRig(g, cx, i, ph, nextPh) {
+    const px = cx + 40;
+    castShadow(g, px, FY, 10, 150, this.L.key, 0.26);
+    contact(g, px, FY, 16, 0.35);
+    g.beginPath();
+    g.rect(px - 7, FY - 160, 14, 160);
+    clayFill(g, this.tex, px, FY - 80, 7, 80, '#7a4b30', { wet: 0, texAlpha: 0.15, seed: i * 3, light: this.L.key });
+    lump(g, this.tex, px, FY - 164, 12, 9, '#9a6a42', i, 0, { wet: 0, light: this.L.key });
+    // pose pips: LOW / HIGH
+    g.font = `bold 11px ${MONO}`;
+    g.textAlign = 'center';
+    ['H', 'L'].forEach((t, k) => {
+      const on = (k === 0) !== trimLow(ph);
+      const y = FY - 138 + k * 22;
+      g.fillStyle = on ? '#ffe27a' : 'rgba(30,20,20,0.5)';
+      g.beginPath();
+      g.arc(px, y, on ? 8 : 6, 0, TAU);
+      g.fill();
+      g.fillStyle = on ? '#2a1a14' : 'rgba(255,240,220,0.5)';
+      g.fillText(t, px, y + 4);
+    });
+    g.textAlign = 'left';
+    // chalk on the bench: what the next pose wants
+    g.strokeStyle = 'rgba(255,248,230,0.55)';
+    g.lineWidth = 2.5;
+    g.beginPath();
+    if (trimLow(nextPh)) {
+      g.moveTo(cx - 26, BENCH_FRONT - 4);
+      g.quadraticCurveTo(cx, BENCH_BACK - 10, cx + 26, BENCH_FRONT - 4);
+    } else {
+      g.moveTo(cx - 24, BENCH_BACK + 14);
+      g.lineTo(cx + 24, BENCH_BACK + 14);
+    }
+    g.stroke();
+  }
+
+  trimPose(g, cx, low, ghost) {
+    const px = cx + 40;
+    g.save();
+    if (ghost) {
+      g.globalAlpha = 0.4;
+      g.setLineDash([6, 5]);
+      g.strokeStyle = '#7fd3ff';
+      g.lineWidth = 2;
+    }
+    const loopX = cx - 6;
+    const loopY = low ? FY - 16 : FY - 96;
+    const rx = low ? 44 : 26;
+    const ry = low ? 14 : 58;
+    if (!ghost) {
+      // the wooden handle from the post to the loop
+      g.strokeStyle = '#8a5a36';
+      g.lineWidth = 7;
+      g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(px, FY - (low ? 40 : 150));
+      g.lineTo(loopX + rx * 0.7, loopY - ry * 0.7);
+      g.stroke();
+      g.strokeStyle = 'rgba(255,220,180,0.35)';
+      g.lineWidth = 2;
+      g.stroke();
+      g.strokeStyle = 'rgba(70,72,84,0.95)';
+      g.lineWidth = 3;
+    }
+    g.beginPath();
+    g.ellipse(loopX, loopY, rx, ry, low ? 0 : 0.12, 0, TAU);
+    g.stroke();
+    if (!ghost) {
+      g.strokeStyle = 'rgba(255,255,255,0.7)';
+      g.lineWidth = 1.2;
+      g.beginPath();
+      g.ellipse(loopX, loopY, rx, ry, low ? 0 : 0.12, -2.4, -1.6);
+      g.stroke();
+    }
+    g.restore();
+  }
+
+  drawTrim(g, cx, i, ph, prevPh, nextPh, p) {
+    // stop-motion snap: the first stepped in-between still shows the old pose, smeared
+    const shown = p < 0.34 ? prevPh : ph;
+    if (p < 0.34 && prevPh !== ph) {
+      g.save();
+      g.globalAlpha = 0.35;
+      this.trimPose(g, cx, trimLow(ph), false);
+      g.restore();
+    }
+    this.trimPose(g, cx, trimLow(shown), false);
+    this.trimPose(g, cx, trimLow(nextPh), true);
+  }
+
+  // The pugmill: a clay-crusted mixing barrel with an auger mouth, grinding
+  // down the bench after Slip in a finale.
+  drawPugmill(g, s, cam, now, stop) {
+    let gap;
+    if (s.boss) {
+      // creep toward the rules' distance on twos, like everything else
+      const target = s.boss.gap;
+      if (this.pugGap === undefined || this.pugGap === null) this.pugGap = PUG_MAX + 2;
+      if ((stop & 1) === 0 && this.pugStop !== stop) {
+        this.pugGap += (target - this.pugGap) * 0.35;
+        this.pugStop = stop;
+      }
+      gap = this.pugGap;
+      this.pugLeftT = null;
+    } else if (this.pugGap !== null && this.pugGap !== undefined) {
+      // escaped: it falls back out of the picture
+      if (this.pugLeftT === null || this.pugLeftT === undefined) this.pugLeftT = now;
+      const k = Math.floor((now - this.pugLeftT) * 12);
+      gap = this.pugGap + k * 0.6;
+      if (k > 24) {
+        this.pugGap = null;
+        return;
+      }
+    } else return;
+    const bite = now - this.pugT < 0.4;
+    const mx = PX - 44 - gap * 20 + (bite ? 36 : 0);
+    const cy = FY - 74;
+    const shake = gap < 2 ? (hash(stop, 77) - 0.5) * 4 : 0;
+    g.save();
+    g.translate(shake, shake * 0.5);
+    castShadow(g, mx - 120, FY, 140, 60, this.L.key, 0.3);
+    // barrel
+    const bw = 260;
+    g.beginPath();
+    roundRectPath(g, mx - bw, cy - 62, bw, 124, 30);
+    clayFill(g, this.tex, mx - bw / 2, cy, bw / 2, 62, '#5f6a72', { wet: 0.3, seed: 41, light: this.L.key, texAlpha: 0.12, gloss: 0.4, rim: [hex(this.L.rim), 0.25, [0.9, -0.2]] });
+    // bands and rivets
+    g.fillStyle = 'rgba(30,34,40,0.6)';
+    for (let k = 0; k < 3; k++) g.fillRect(mx - 60 - k * 70, cy - 62, 10, 124);
+    g.fillStyle = 'rgba(220,230,235,0.6)';
+    for (let k = 0; k < 3; k++) for (let r = 0; r < 4; r++) g.fillRect(mx - 57 - k * 70, cy - 50 + r * 30, 4, 4);
+    // clay crusted all over it
+    for (let k = 0; k < 6; k++) {
+      lump(g, this.tex, mx - 30 - hash(k, 2) * 200, cy - 50 + hash(k, 3) * 100, 10 + hash(k, 4) * 12, 6 + hash(k, 5) * 6, '#a8603e', k + 50, stop >> 2, { wet: 0.4, light: this.L.key, amt: 0.15 });
+    }
+    // hopper on top, heaped with clay
+    g.beginPath();
+    g.moveTo(mx - 150, cy - 60);
+    g.lineTo(mx - 170, cy - 130);
+    g.lineTo(mx - 70, cy - 130);
+    g.lineTo(mx - 90, cy - 60);
+    g.closePath();
+    clayFill(g, this.tex, mx - 120, cy - 95, 50, 35, '#56616a', { wet: 0.2, seed: 43, light: this.L.key, texAlpha: 0.1 });
+    lump(g, this.tex, mx - 120, cy - 132, 48, 16, '#b8673f', 44, stop >> 1, { wet: 0.7, light: this.L.key, amt: 0.12 });
+    // the mouth: a square nozzle with the auger turning inside
+    g.beginPath();
+    roundRectPath(g, mx - 8, cy - 46, 40, 92, 8);
+    clayFill(g, this.tex, mx + 12, cy, 20, 46, '#48525a', { wet: 0.2, seed: 45, light: this.L.key, texAlpha: 0.1 });
+    g.fillStyle = '#120c0e';
+    g.beginPath();
+    roundRectPath(g, mx + 6, cy - 36, 22, 72, 6);
+    g.fill();
+    const turn = (stop >> 1) % 4;
+    g.strokeStyle = 'rgba(180,190,198,0.9)';
+    g.lineWidth = 3;
+    for (let k = 0; k < 4; k++) {
+      const yy = cy - 30 + ((k * 18 + turn * 4.5) % 72);
+      g.beginPath();
+      g.moveTo(mx + 8, yy);
+      g.lineTo(mx + 26, yy + 8);
+      g.stroke();
+    }
+    // a pilot light that blinks faster as it closes in
+    const rate = gap < 2 ? 1 : gap < 4 ? 2 : 4;
+    const on = (stop >> rate) % 2 === 0;
+    g.fillStyle = on ? '#ff4a3a' : '#5a1a14';
+    g.beginPath();
+    g.arc(mx - 30, cy - 40, 7, 0, TAU);
+    g.fill();
+    if (on) {
+      g.fillStyle = 'rgba(255,90,60,0.25)';
+      g.beginPath();
+      g.arc(mx - 30, cy - 40, 18, 0, TAU);
+      g.fill();
+    }
+    // the extruded log of clay it pushes out
+    const ext = 16 + ((stop >> 1) % 3) * 4 + (bite ? 30 : 0);
+    lump(g, this.tex, mx + 30 + ext / 2, cy + 20, ext / 2 + 6, 13, '#b8673f', 46, stop >> 1, { wet: 0.8, light: this.L.key, amt: 0.08 });
+    // steam from the seams
+    if ((stop >> 1) % 3 === 0) {
+      g.fillStyle = 'rgba(255,255,255,0.35)';
+      lumpPath(g, mx - 100 + hash(stop, 9) * 60, cy - 70 - hash(stop, 8) * 20, 12, 8, stop, 0, 0.2);
+      g.fill();
+    }
+    g.restore();
+  }
+
+  drawSponge(g, cx, i, stop) {
+    const bob = (stop >> 1) % 2;
+    const y = FY - 14 - bob;
+    castShadow(g, cx, FY, 18, 26, this.L.key, 0.22);
+    contact(g, cx, FY - 1, 22, 0.3);
+    g.beginPath();
+    roundRectPath(g, cx - 20, y - 12, 40, 24, 8);
+    clayFill(g, this.tex, cx, y, 20, 12, '#e8c860', { wet: 0.6, seed: i, light: this.L.key, texAlpha: 0.1 });
+    g.fillStyle = 'rgba(150,110,30,0.55)';
+    for (let k = 0; k < 9; k++) {
+      g.beginPath();
+      g.arc(cx - 15 + hash(i, k) * 30, y - 8 + hash(k, i) * 16, 1.5 + hash(k, k + i) * 2, 0, TAU);
+      g.fill();
+    }
+    g.fillStyle = 'rgba(140,210,255,0.8)';
+    g.fillRect(cx + 10, y + 12 + bob * 3, 3, 4);
   }
 
   // ------------------------------------------------------------ Slip
@@ -1442,7 +1894,8 @@ export class View {
   gazeAt(s) {
     if (s.inAir) return [0.4, 0.6];
     const c = column(s, s.pos + 1);
-    if (c.tile === T.WIRE || c.tile === T.PRESS) return [0.7, -0.6];
+    if (c.tile === T.WIRE || c.tile === T.PRESS || c.tile === T.TRIM) return [0.7, -0.6];
+    if (s.boss && s.boss.gap < 2.5) return [-0.8, 0.1]; // glancing back at the pugmill
     if (c.tile === T.GAP || c.tile === T.PUDDLE || c.item) return [0.7, 0.5];
     if (c.tile !== T.FLOOR) return [0.8, 0];
     return [0.35, 0];
@@ -1943,11 +2396,11 @@ export class View {
 
   drawHud(g, s, now, stop, ui) {
     g.fillStyle = 'rgba(20,12,16,0.45)';
-    roundRect(g, 16, 32, 190, s.clean > 0 ? 100 : 74, 10);
+    roundRect(g, 16, 32, Math.max(190, 60 + s.maxMass * 22 + (s.glaze ? 24 : 0)), s.clean > 0 ? 100 : 74, 10);
     // score in chunky clay numerals
     clayText(g, String(s.score).padStart(6, '0'), 30, 66, 34, '#fff1d6', 1, 'left');
     // mass: little pellets of clay
-    for (let k = 0; k < MAX_MASS; k++) {
+    for (let k = 0; k < s.maxMass; k++) {
       const x = 42 + k * 22;
       const filled = k < s.mass;
       if (filled) lump(g, this.tex, x, 88, 8, 7, this.clayColor(s), 200 + k, stop >> 2, { wet: 0.3, light: [0.5, -0.8] });
@@ -1961,23 +2414,25 @@ export class View {
     }
     // glaze coat: a little glossy shield after the pellets
     if (s.glaze) {
+      const gx = 42 + s.maxMass * 22 + 4;
       g.beginPath();
-      g.ellipse(184, 88, 9, 10, 0, 0, TAU);
-      clayFill(g, null, 184, 88, 9, 10, '#2f8f88', { wet: 1, gloss: 1, light: [0.5, -0.8] });
+      g.ellipse(gx, 88, 9, 10, 0, 0, TAU);
+      clayFill(g, null, gx, 88, 9, 10, '#2f8f88', { wet: 1, gloss: 1, light: [0.5, -0.8] });
     }
     if (s.soggy > 0) {
       g.font = `bold 13px ${CHALK}`;
       g.fillStyle = '#d7b8ff';
       g.fillText('soggy', 150, 120 + (stop % 2));
     }
-    const cm = comboMult(s.clean);
+    const cm = streakOf(s);
     if (cm > 1) {
       const pulse = (stop >> 1) % 2 ? 1 : 0.85;
       clayText(g, `STREAK x${cm}`, 30, 120, 17, '#9fe8d8', pulse, 'left');
     } else if (s.clean > 0) {
       g.fillStyle = 'rgba(255,240,220,0.55)';
       g.font = `bold 12px ${ROUND}`;
-      g.fillText(`clean frames ${s.clean % 8}/8`, 32, 118);
+      const st = streakStep(s);
+      g.fillText(`clean frames ${s.clean % st}/${st}`, 32, 118);
     }
 
     this.drawCones(g, s, stop);
@@ -1985,7 +2440,11 @@ export class View {
     this.drawJob(g, s, now, stop);
     this.drawShelf(g, s.pots, W - 166, 160, 146, 8);
 
-    if (s.step < 24 && ui.hints) {
+    this.drawReelTag(g, s, stop);
+    this.drawToolRow(g, s, now, stop);
+    if (s.boss) this.drawPugBar(g, s, stop);
+
+    if (ui.hints && ui.mode === 'play') {
       g.textAlign = 'center';
       g.font = `bold 14px ${ROUND}`;
       g.fillStyle = 'rgba(255,245,225,0.85)';
@@ -2163,13 +2622,205 @@ export class View {
     g.textAlign = 'left';
   }
 
+  // ------------------------------------------------------------ hud extras
+
+  drawReelTag(g, s, stop) {
+    const reel = reelOf(s.step);
+    const tag = s.mode === 'endless' ? `OVERTIME · REEL ${reel}` : `REEL ${reel} OF ${CAMPAIGN_REELS}`;
+    g.font = `bold 11px ${MONO}`;
+    g.textAlign = 'center';
+    g.fillStyle = s.boss ? ((stop >> 2) % 2 ? '#ff7a5a' : '#ffb08a') : 'rgba(255,241,214,0.75)';
+    g.fillText(s.boss ? `FINALE · ${tag}` : tag, W / 2, 120);
+    g.textAlign = 'left';
+  }
+
+  // the studio tools you're carrying, in a row under the job card (the bottom
+  // corners are under your thumbs on a phone)
+  drawToolRow(g, s, now, stop) {
+    const ids = Object.keys(s.perks);
+    if (!ids.length) return;
+    const y = (s.clean > 0 ? 142 : 116) + (s.commission ? 62 : 0);
+    ids.forEach((id, k) => {
+      const x = 32 + (k % 7) * 30;
+      const yy = y + Math.floor(k / 7) * 30;
+      const fresh = id === this.perkId && now - this.perkT < 2 && (stop >> 1) % 2 === 0;
+      g.fillStyle = fresh ? 'rgba(255,226,122,0.55)' : 'rgba(20,12,16,0.5)';
+      g.beginPath();
+      g.arc(x, yy, 14, 0, TAU);
+      g.fill();
+      this.drawPerkIcon(g, id, x, yy, 10);
+    });
+  }
+
+  drawPugBar(g, s, stop) {
+    const left = SHOTS_PER_REEL - (s.step % SHOTS_PER_REEL);
+    const x = W / 2 - 150;
+    const y = H - 58;
+    g.fillStyle = 'rgba(20,12,16,0.6)';
+    roundRect(g, x, y, 300, 30, 8);
+    g.font = `bold 12px ${MONO}`;
+    g.fillStyle = s.boss.gap < 2 && stop % 2 ? '#ffffff' : '#ff7a5a';
+    g.fillText('PUGMILL', x + 10, y + 19);
+    for (let k = 0; k < PUG_MAX; k++) {
+      const on = k < Math.ceil(s.boss.gap);
+      g.fillStyle = on ? (s.boss.gap < 2 ? '#ff5a4a' : s.boss.gap < 4 ? '#f0b44a' : '#9fe8d8') : 'rgba(255,255,255,0.12)';
+      g.fillRect(x + 76 + k * 14, y + 9, 10, 12);
+    }
+    g.textAlign = 'right';
+    g.fillStyle = '#efe6d6';
+    g.fillText(`${left} to go`, x + 290, y + 19);
+    g.textAlign = 'left';
+  }
+
+  // Little clay props for each studio tool.
+  drawPerkIcon(g, id, x, y, r) {
+    const L = [0.5, -0.8];
+    const tex = this.tex;
+    g.save();
+    switch (id) {
+      case 'sponge':
+        g.beginPath();
+        roundRectPath(g, x - r, y - r * 0.65, r * 2, r * 1.3, r * 0.4);
+        clayFill(g, tex, x, y, r, r * 0.65, '#e8c860', { wet: 0.5, light: L, texAlpha: 0.1 });
+        g.fillStyle = 'rgba(150,110,30,0.6)';
+        for (let k = 0; k < 5; k++) {
+          g.beginPath();
+          g.arc(x - r * 0.6 + hash(k, 1) * r * 1.2, y - r * 0.4 + hash(k, 2) * r * 0.8, r * 0.13, 0, TAU);
+          g.fill();
+        }
+        break;
+      case 'apron':
+        g.beginPath();
+        g.moveTo(x - r * 0.5, y - r);
+        g.lineTo(x + r * 0.5, y - r);
+        g.lineTo(x + r * 0.9, y + r);
+        g.lineTo(x - r * 0.9, y + r);
+        g.closePath();
+        clayFill(g, tex, x, y, r, r, '#c9b48e', { wet: 0, light: L, texAlpha: 0.15 });
+        g.strokeStyle = '#7a5a3a';
+        g.lineWidth = r * 0.15;
+        g.beginPath();
+        g.arc(x, y - r, r * 0.45, Math.PI, 0);
+        g.stroke();
+        break;
+      case 'pin':
+        g.beginPath();
+        roundRectPath(g, x - r * 0.7, y - r * 0.38, r * 1.4, r * 0.76, r * 0.3);
+        clayFill(g, tex, x, y, r * 0.7, r * 0.38, '#c89a64', { wet: 0, light: L, texAlpha: 0.12 });
+        g.fillStyle = '#8a5a36';
+        g.fillRect(x - r * 1.1, y - r * 0.14, r * 0.4, r * 0.28);
+        g.fillRect(x + r * 0.7, y - r * 0.14, r * 0.4, r * 0.28);
+        break;
+      case 'spare':
+        lump(g, tex, x, y, r * 0.9, r * 0.75, this.clayColor({ heat: 5 }), 9, 0, { wet: 0.6, light: L });
+        g.fillStyle = '#fff1d6';
+        g.font = `900 ${r}px ${ROUND}`;
+        g.textAlign = 'center';
+        g.fillText('+', x, y + r * 0.35);
+        break;
+      case 'brick':
+        g.beginPath();
+        g.rect(x - r, y - r * 0.55, r * 2, r * 1.1);
+        clayFill(g, tex, x, y, r, r * 0.55, '#d8b48a', { wet: 0, light: L, texAlpha: 0.2 });
+        g.fillStyle = 'rgba(90,60,40,0.5)';
+        g.fillRect(x - r * 0.6, y - r * 0.2, r * 0.3, r * 0.4);
+        g.fillRect(x + r * 0.3, y - r * 0.2, r * 0.3, r * 0.4);
+        break;
+      case 'steady':
+        g.beginPath();
+        g.arc(x, y, r * 0.9, 0, TAU);
+        clayFill(g, tex, x, y, r * 0.9, r * 0.9, '#efe6d6', { wet: 0.1, light: L, texAlpha: 0.1 });
+        g.strokeStyle = '#2a1a14';
+        g.lineWidth = r * 0.14;
+        g.beginPath();
+        g.moveTo(x, y);
+        g.lineTo(x, y - r * 0.6);
+        g.moveTo(x, y);
+        g.lineTo(x + r * 0.45, y + r * 0.1);
+        g.stroke();
+        break;
+      case 'stamp':
+        lump(g, tex, x, y - r * 0.45, r * 0.35, r * 0.5, '#8a5a36', 3, 0, { wet: 0, light: L });
+        g.beginPath();
+        g.rect(x - r * 0.8, y + r * 0.1, r * 1.6, r * 0.5);
+        clayFill(g, tex, x, y + r * 0.35, r * 0.8, r * 0.25, '#2f8f88', { wet: 0.2, light: L });
+        break;
+      case 'thumb':
+        lump(g, tex, x, y, r * 0.7, r * 0.95, '#e0a888', 5, 0, { wet: 0.3, light: L });
+        g.strokeStyle = 'rgba(120,60,40,0.55)';
+        g.lineWidth = 1;
+        for (let k = 1; k <= 3; k++) {
+          g.beginPath();
+          g.ellipse(x, y + r * 0.1, r * 0.17 * k, r * 0.22 * k, 0, Math.PI * 1.1, Math.PI * 1.9);
+          g.stroke();
+        }
+        break;
+      case 'glazer':
+        g.strokeStyle = '#8a5a36';
+        g.lineWidth = r * 0.3;
+        g.lineCap = 'round';
+        g.beginPath();
+        g.moveTo(x + r * 0.7, y - r * 0.8);
+        g.lineTo(x - r * 0.1, y + r * 0.1);
+        g.stroke();
+        lump(g, tex, x - r * 0.35, y + r * 0.45, r * 0.4, r * 0.5, '#2f8f88', 7, 0, { wet: 1, gloss: 1, light: L });
+        break;
+      case 'coil':
+        for (let k = 0; k < 3; k++) {
+          lump(g, tex, x, y + r * 0.55 - k * r * 0.55, r * (0.9 - k * 0.12), r * 0.3, this.clayColor({ heat: 20 }), k + 11, 0, { wet: 0.4, light: L });
+        }
+        break;
+      case 'metronome':
+        g.beginPath();
+        g.moveTo(x, y - r);
+        g.lineTo(x + r * 0.75, y + r);
+        g.lineTo(x - r * 0.75, y + r);
+        g.closePath();
+        clayFill(g, tex, x, y, r * 0.75, r, '#7a4b30', { wet: 0, light: L, texAlpha: 0.12 });
+        g.strokeStyle = '#efe6d6';
+        g.lineWidth = r * 0.12;
+        g.beginPath();
+        g.moveTo(x, y + r * 0.7);
+        g.lineTo(x + r * 0.4, y - r * 0.8);
+        g.stroke();
+        break;
+      case 'mallet':
+        g.strokeStyle = '#8a5a36';
+        g.lineWidth = r * 0.25;
+        g.beginPath();
+        g.moveTo(x - r * 0.6, y + r * 0.9);
+        g.lineTo(x + r * 0.2, y - r * 0.1);
+        g.stroke();
+        g.save();
+        g.translate(x + r * 0.3, y - r * 0.3);
+        g.rotate(-0.8);
+        g.beginPath();
+        g.rect(-r * 0.7, -r * 0.4, r * 1.4, r * 0.8);
+        clayFill(g, tex, 0, 0, r * 0.7, r * 0.4, '#b8875a', { wet: 0, light: L, texAlpha: 0.12 });
+        g.restore();
+        break;
+      case 'oilcan':
+        g.beginPath();
+        roundRectPath(g, x - r * 0.7, y - r * 0.3, r * 1.2, r * 1.1, r * 0.2);
+        clayFill(g, tex, x - r * 0.1, y + r * 0.25, r * 0.6, r * 0.55, '#7d8a92', { wet: 0.3, gloss: 0.5, light: L });
+        g.strokeStyle = '#5f6a72';
+        g.lineWidth = r * 0.16;
+        g.beginPath();
+        g.moveTo(x + r * 0.4, y - r * 0.1);
+        g.lineTo(x + r, y - r * 0.8);
+        g.stroke();
+        break;
+    }
+    g.restore();
+  }
+
   // ------------------------------------------------------------ slates
 
   slate(g, now, stop, x, y, w, h, clapT) {
     // a clay clapperboard. The clapper stick snaps shut in three stop frames.
     g.save();
     g.translate(x, y);
-    g.rotate(-0.012);
+    g.rotate(-0.008);
     g.fillStyle = 'rgba(0,0,0,0.35)';
     roundRect(g, 8, 12, w, h, 10);
     g.beginPath();
@@ -2203,133 +2854,433 @@ export class View {
     g.restore();
   }
 
-  drawTitle(g, now, stop, ui) {
-    g.fillStyle = 'rgba(15,10,14,0.35)';
+  dim(g, a = 0.4) {
+    g.fillStyle = `rgba(15,10,14,${a})`;
     g.fillRect(0, STRIP, W, H - STRIP * 2);
-    const x = 140;
-    const y = 74;
-    const w = 680;
-    const h = 380;
+  }
+
+  // A chalk menu: one row per item. Rows are tappable: each registers a hit box.
+  drawMenu(g, items, sel, ox, oy, x, y, w, rowH, now, stop, opts = {}) {
+    items.forEach((it, k) => {
+      const ry = y + k * rowH;
+      const on = k === sel;
+      const nudge = on && it.locked && now - this.nudgeT < 0.3 ? (stop % 2 ? 4 : -4) : 0;
+      g.save();
+      g.translate(nudge, 0);
+      if (on) {
+        g.fillStyle = 'rgba(240,168,96,0.2)';
+        roundRect(g, x, ry + 2, w, rowH - 4, 8);
+        g.strokeStyle = 'rgba(240,180,74,0.7)';
+        g.lineWidth = 2;
+        g.beginPath();
+        roundRectPath(g, x, ry + 2, w, rowH - 4, 8);
+        g.stroke();
+        // a chalk arrow that nudges on fours
+        const ax = x + 12 + ((stop >> 2) % 2) * 2;
+        const ay = ry + rowH / 2 + (it.sub && opts.subs !== false ? -6 : 0);
+        g.fillStyle = '#f0b44a';
+        g.beginPath();
+        g.moveTo(ax, ay - 7);
+        g.lineTo(ax + 11, ay);
+        g.lineTo(ax, ay + 7);
+        g.closePath();
+        g.fill();
+      }
+      g.globalAlpha = it.locked ? 0.45 : 1;
+      const tx = x + 34;
+      const hasSub = it.sub && opts.subs !== false;
+      g.font = `bold ${opts.size || 19}px ${ROUND}`;
+      g.fillStyle = on ? '#fff1d6' : '#efe6d6';
+      g.fillText(it.label, tx, ry + (hasSub ? rowH * 0.46 : rowH / 2 + 7));
+      if (it.levels) {
+        const lw = g.measureText(it.label).width;
+        for (let l = 0; l < it.levels; l++) {
+          g.fillStyle = l < it.level ? '#f0b44a' : 'rgba(255,240,220,0.25)';
+          g.beginPath();
+          g.arc(tx + lw + 16 + l * 14, ry + rowH * 0.46 - 6, 5, 0, TAU);
+          g.fill();
+        }
+      }
+      if (hasSub) {
+        g.font = `14px ${CHALK}`;
+        g.fillStyle = 'rgba(239,230,214,0.75)';
+        g.fillText(it.sub, tx, ry + rowH * 0.84);
+      }
+      if (it.right) {
+        g.textAlign = 'right';
+        g.font = `bold 14px ${MONO}`;
+        g.fillStyle = it.locked ? 'rgba(239,230,214,0.6)' : '#f0b44a';
+        g.fillText(it.right, x + w - 14, ry + rowH / 2 + 5);
+        g.textAlign = 'left';
+      }
+      if (it.locked && !it.right) this.drawLock(g, x + w - 26, ry + rowH / 2);
+      g.restore();
+      this.hits.push({ id: it.id, x: ox + x, y: oy + ry, w, h: rowH });
+    });
+  }
+
+  drawLock(g, x, y) {
+    g.strokeStyle = '#efe6d6';
+    g.lineWidth = 2.5;
+    g.beginPath();
+    g.arc(x, y - 4, 6, Math.PI, 0);
+    g.stroke();
+    g.fillStyle = '#efe6d6';
+    g.fillRect(x - 8, y - 4, 16, 12);
+    g.fillStyle = '#2c3230';
+    g.fillRect(x - 1, y, 2, 4);
+  }
+
+  footer(g, text, x, y, align = 'left') {
+    g.font = `bold 13px ${MONO}`;
+    g.fillStyle = '#f0b44a';
+    g.textAlign = align;
+    g.fillText(text, x, y);
+    g.textAlign = 'left';
+  }
+
+  drawTitle(g, now, stop, ui) {
+    this.dim(g, 0.35);
+    const x = 130;
+    const y = 66;
+    const w = 700;
+    const h = 432;
     this.slate(g, now, stop, x, y, w, h, ui.clapT ?? -10);
     g.save();
     g.translate(x, y);
-    g.rotate(-0.012);
     g.textAlign = 'center';
-    clayText(g, 'KILNFRAME', w / 2, 76, 58, '#f0a860', 1, 'center');
-    g.font = `18px ${CHALK}`;
+    clayText(g, 'KILNFRAME', w / 2, 56, 50, '#f0a860', 1, 'center');
+    g.font = `17px ${CHALK}`;
     g.fillStyle = '#efe6d6';
-    g.fillText('a stop-motion clay runner', w / 2, 106);
+    g.fillText('a stop-motion clay runner, in three acts', w / 2, 80);
     g.textAlign = 'left';
-    g.font = `14px ${CHALK}`;
-    g.fillStyle = 'rgba(239,230,214,0.92)';
-    const lines = [
-      'The world moves one frame each time you pick a shape. Dawdle and the shutter fires anyway.',
-      '',
-      '●  BALL     roll on, drink water, soak up slip, centre on a spinning wheel',
-      '▼  FLAT     slide under wires, bridge gaps, get stamped, fire a pot on the ware board',
-      '▲  SPRING   leap two frames over gaps, plates and flames',
-      '',
-      'The kiln is on. Heat multiplies your score, but bone-dry clay cracks when it changes shape.',
-      'Fire pots at the ware board before you are fired yourself. Glaze shields you from one hit.',
-      "Each reel chalks up a job. Finish it inside the reel for a bonus.",
-    ];
-    lines.forEach((l, i) => g.fillText(l, 40, 142 + i * 20));
+    const m = ui.menu;
+    this.drawMenu(g, m.items, ui.sel, x, y, 40, 90, w - 80, 41, now, stop);
+    // Slip, in the chosen clay, rolling beside its row
+    const ci = m.items.findIndex((i) => i.id === 'skin');
+    if (ci >= 0) {
+      const ly = 90 + ci * 41 + 20;
+      const wob = ((stop >> 2) % 2) * 0.06;
+      lump(g, this.tex, w - 150, ly, 17 * (1 + wob), 15 * (1 - wob), this.clayColor({ heat: 8 }), 17, stop >> 1, { wet: 0.7, light: [0.5, -0.8] });
+    }
     g.strokeStyle = 'rgba(239,230,214,0.35)';
     g.lineWidth = 1.5;
     g.beginPath();
-    g.moveTo(30, h - 62);
-    g.lineTo(w - 30, h - 62);
+    g.moveTo(30, h - 44);
+    g.lineTo(w - 30, h - 44);
     g.stroke();
-    g.font = `bold 14px ${MONO}`;
-    g.fillStyle = '#f0b44a';
-    g.fillText(`TAKE ${ui.take}    BEST ${String(ui.best).padStart(6, '0')}    KILN LOG ${ui.kiln || 0} POTS`, 44, h - 36);
+    this.footer(g, `TAKE ${ui.take}   BEST ${String(ui.best).padStart(6, '0')}   KILN LOG ${ui.kiln || 0} POTS`, 40, h - 18);
     g.textAlign = 'right';
     const blink = (stop >> 3) % 2 === 0;
     g.fillStyle = blink ? '#ffffff' : 'rgba(255,255,255,0.55)';
-    g.font = `bold 15px ${ROUND}`;
-    g.fillText(ui.touch ? 'tap a shape to roll' : 'press a shape key to roll', w - 44, h - 36);
+    g.font = `bold 14px ${ROUND}`;
+    g.fillText(ui.touch ? 'tap a row' : '↑ ↓ choose   → pick', w - 40, h - 18);
     g.restore();
     g.textAlign = 'left';
+  }
+
+  drawPaused(g, now, stop, ui) {
+    this.dim(g, 0.55);
+    const w = 400;
+    const x = (W - w) / 2;
+    const y = 130;
+    const m = ui.menu;
+    const h = 76 + m.items.length * 46;
+    g.fillStyle = 'rgba(30,26,28,0.92)';
+    roundRect(g, x, y, w, h, 12);
+    g.textAlign = 'center';
+    clayText(g, 'PAUSED', W / 2, y + 50, 36, '#f0b44a', 1, 'center');
+    g.textAlign = 'left';
+    this.drawMenu(g, m.items, ui.sel, 0, 0, x + 20, y + 66, w - 40, 46, now, stop, { subs: false, size: 18 });
   }
 
   drawOver(g, s, now, stop, ui) {
     const t = now - (this.overT ?? now);
     if (t < 0.7) return;
-    g.fillStyle = 'rgba(15,10,14,0.45)';
-    g.fillRect(0, STRIP, W, H - STRIP * 2);
-    const x = 190;
-    const y = 86;
-    const w = 580;
-    const h = 368;
+    this.dim(g, 0.45);
+    const x = 150;
+    const y = 62;
+    const w = 660;
+    const h = 444;
     this.slate(g, now, stop, x, y, w, h, (this.overT ?? now) + 0.7);
     g.save();
     g.translate(x, y);
-    g.rotate(-0.012);
     g.textAlign = 'center';
-    clayText(g, 'CUT!', w / 2, 66, 54, '#ff7a5a', 1, 'center');
-    g.font = `18px ${CHALK}`;
+    clayText(g, s.won ? "THAT'S A WRAP!" : 'CUT!', w / 2, 50, s.won ? 40 : 46, s.won ? '#9fe8d8' : '#ff7a5a', 1, 'center');
+    g.font = `17px ${CHALK}`;
     g.fillStyle = '#efe6d6';
-    g.fillText(
-      s.cause === 'fired' ? 'Slip was fired solid in the kiln.' : 'Slip crumbled. Not enough clay left.',
-      w / 2,
-      98,
-    );
-    clayText(g, String(s.score).padStart(6, '0'), w / 2, 152, 44, '#fff1d6', 1, 'center');
-    g.font = `bold 14px ${MONO}`;
+    const why =
+      s.cause === 'wrapped'
+        ? 'All nine reels are in the can. The studio applauds.'
+        : s.cause === 'fired'
+          ? 'Slip was fired solid in the kiln.'
+          : 'Slip crumbled. Not enough clay left.';
+    g.fillText(why, w / 2, 76);
+    clayText(g, String(s.score).padStart(6, '0'), w / 2, 116, 38, '#fff1d6', 1, 'center');
+    g.font = `bold 13px ${MONO}`;
     g.fillStyle = ui.newBest ? '#9fe8d8' : '#f0b44a';
-    g.fillText(ui.newBest ? '*  NEW BEST TAKE  *' : `BEST ${String(ui.best).padStart(6, '0')}`, w / 2, 178);
-    g.font = `15px ${CHALK}`;
+    const best = s.mode === 'endless' ? ui.save.bestEndless : ui.best;
+    g.fillText(ui.newBest ? '*  NEW BEST TAKE  *' : `BEST ${String(best).padStart(6, '0')}`, w / 2, 138);
+    g.font = `14px ${CHALK}`;
     g.fillStyle = 'rgba(239,230,214,0.9)';
-    g.fillText(
-      `${s.step} frames  ·  ${(s.step / 12).toFixed(1)}s of footage  ·  reel ${reelOf(s.step)}  ·  jobs done ${s.jobs}`,
-      w / 2,
-      206,
-    );
-    g.fillText(`stamps ${s.stamps}  ·  centred ${s.centred}  ·  best streak x${s.bestCombo}  ·  cracks ${s.cracks}`, w / 2, 228);
+    g.fillText(`reel ${Math.min(reelOf(s.step), s.won ? CAMPAIGN_REELS : 99)}  ·  ${s.step - s.start} frames  ·  jobs ${s.jobs}  ·  beetles squished ${s.squished}  ·  best streak x${s.bestCombo}`, w / 2, 160);
+    g.fillText(`pugmills outrun ${s.escapes}  ·  bites ${s.bites}  ·  stamps ${s.stamps}  ·  cracks ${s.cracks}  ·  tools ${Object.keys(s.perks).length}`, w / 2, 178);
+    // reel grades, stamped one per stop frame
+    if (s.grades.length) {
+      const n = s.grades.length;
+      const shown = Math.min(n, Math.floor((t - 0.8) * 10));
+      const gx = w / 2 - ((n - 1) * 34) / 2;
+      for (let k = 0; k < shown; k++) this.gradeChip(g, s.grades[k], gx + k * 34, 200, 12, true);
+    }
     // the pots fired this take, stood up on a plank one stop frame at a time
-    const shown = Math.min(s.pots.length, Math.floor((t - 0.9) * 8));
+    const py = 286;
     g.fillStyle = '#8b5e3f';
-    g.fillRect(70, 300, w - 140, 8);
+    g.fillRect(70, py, w - 140, 8);
     g.fillStyle = 'rgba(255,230,200,0.3)';
-    g.fillRect(70, 300, w - 140, 2);
+    g.fillRect(70, py, w - 140, 2);
     if (!s.pots.length) {
       g.font = `14px ${CHALK}`;
       g.fillStyle = 'rgba(239,230,214,0.6)';
-      g.fillText('no pots fired this take: press flat on a ware board while you are hot', w / 2, 290);
+      g.fillText('no pots fired: go flat on a ware board while you are hot', w / 2, py - 12);
     } else {
+      const shown = Math.min(s.pots.length, Math.floor((t - 0.9) * 8));
       const n = Math.min(s.pots.length, 14);
       const step = Math.min(30, (w - 180) / n);
       for (let k = 0; k < Math.min(shown, n); k++) {
         const p = s.pots[k];
         const px = w / 2 - ((n - 1) * step) / 2 + k * step;
         const col = p.glazed ? '#2f8f88' : p.tier === 2 ? '#e8cfb0' : '#c98d66';
-        firedPot(g, this.tex, px, 300, p.tier === 2 ? 44 : 34, 24, col, p.glazed, k + 21);
+        firedPot(g, this.tex, px, py, p.tier === 2 ? 36 : 28, 20, col, p.glazed, k + 21);
       }
-      g.font = `bold 12px ${MONO}`;
-      g.fillStyle = '#f0b44a';
-      const glazed = s.pots.filter((p) => p.glazed).length;
-      g.fillText(`${s.pots.length} POT${s.pots.length > 1 ? 'S' : ''} FIRED${glazed ? `  ·  ${glazed} GLAZED` : ''}`, w / 2, 326);
     }
-    if (t > 1.3) {
-      const blink = (stop >> 3) % 2 === 0;
-      g.fillStyle = blink ? '#ffffff' : 'rgba(255,255,255,0.55)';
-      g.font = `bold 15px ${ROUND}`;
-      g.fillText(`Take ${ui.take + 1}: ${ui.touch ? 'tap a shape' : 'press a shape key'}`, w / 2, h - 22);
-    }
+    // wages, counted up like a till
+    const counted = Math.min(ui.earned, Math.floor(Math.max(0, t - 1) * 40));
+    g.font = `bold 15px ${MONO}`;
+    g.fillStyle = '#ffe27a';
+    g.fillText(`+${counted} KILN COINS   ·   ${ui.coins} IN THE JAR`, w / 2, py + 26);
+    g.textAlign = 'left';
+    if (t > 1.3) this.drawMenu(g, ui.menu.items, ui.sel, x, y, 150, py + 34, w - 300, 40, now, stop, { subs: false, size: 18 });
     g.restore();
     g.textAlign = 'left';
   }
 
-  drawPaused(g) {
-    g.fillStyle = 'rgba(15,10,14,0.55)';
-    g.fillRect(0, STRIP, W, H - STRIP * 2);
+  gradeChip(g, gr, x, y, r, label = false) {
+    const col = { S: '#ffe27a', A: '#9fe8d8', B: '#efe6d6', C: '#9a8f86' }[gr.grade];
+    g.save();
+    g.translate(x, y);
+    g.rotate(-0.12);
+    g.strokeStyle = col;
+    g.lineWidth = 2.5;
+    g.beginPath();
+    g.arc(0, 0, r, 0, TAU);
+    g.stroke();
     g.textAlign = 'center';
-    clayText(g, 'PAUSED', W / 2, H / 2, 44, '#f0b44a', 1, 'center');
+    g.font = `900 ${Math.round(r * 1.2)}px ${ROUND}`;
+    g.fillStyle = col;
+    g.fillText(gr.grade, 0, r * 0.42);
+    g.restore();
+    if (!label) return;
+    g.font = `bold 9px ${MONO}`;
+    g.textAlign = 'center';
+    g.fillStyle = 'rgba(239,230,214,0.6)';
+    g.fillText(`R${gr.reel}`, x, y + r + 12);
+  }
+
+  // Pick a studio tool: cards side by side, under the grade for the reel just shot.
+  drawDraft(g, s, now, stop, ui) {
+    const fade = clamp((now - (ui.draftAt - 0.5)) / 0.4, 0, 1);
+    if (fade <= 0) return;
+    g.save();
+    g.globalAlpha = fade;
+    this.dim(g, 0.62);
+    const m = ui.menu;
+    const cards = m.items.filter((i) => i.perk);
+    const fresh = s.step === s.start;
+    g.textAlign = 'center';
+    const gr = this.reelGrade;
+    if (!fresh && gr) {
+      clayText(g, `REEL ${gr.reel} WRAPPED`, W / 2 - 40, 82, 32, '#fff1d6', 1, 'center');
+      this.gradeChip(g, gr, W / 2 + 150, 70, 22);
+      g.font = `bold 12px ${MONO}`;
+      g.fillStyle = '#ffe27a';
+      g.textAlign = 'center';
+      if (gr.pts) g.fillText(`GRADE BONUS +${gr.pts}`, W / 2 + 150, 112);
+    } else {
+      clayText(g, 'PACK YOUR TOOLBOX', W / 2, 82, 32, '#fff1d6', 1, 'center');
+    }
+    g.textAlign = 'center';
     g.font = `16px ${CHALK}`;
     g.fillStyle = '#efe6d6';
-    g.fillText('pick a shape to keep shooting', W / 2, H / 2 + 34);
+    const more = s.draftsOwed > 1 ? `  ·  ${s.draftsOwed} picks to go` : '';
+    g.fillText(`Pick a studio tool. It lasts the rest of the take.${more}`, W / 2, 132);
+    const n = cards.length;
+    const cw = n > 3 ? 190 : 210;
+    const gap = 18;
+    const total = n * cw + (n - 1) * gap;
+    const x0 = (W - total) / 2;
+    const cy = 152;
+    const ch = 226;
+    cards.forEach((it, k) => {
+      const on = m.items.indexOf(it) === ui.sel;
+      const cx = x0 + k * (cw + gap);
+      const lift = on ? -8 : 0;
+      g.save();
+      g.translate(cx, cy + lift);
+      g.rotate((k - (n - 1) / 2) * 0.012);
+      g.fillStyle = 'rgba(0,0,0,0.35)';
+      roundRect(g, 6, 8, cw, ch, 12);
+      g.beginPath();
+      roundRectPath(g, 0, 0, cw, ch, 12);
+      clayFill(g, this.tex, cw / 2, ch / 2, cw / 2, ch / 2, on ? '#e9dcc4' : '#d6c6aa', { wet: 0, texAlpha: 0.18, seed: k + 61, light: [0.5, -0.8] });
+      if (on) {
+        g.strokeStyle = '#f0b44a';
+        g.lineWidth = 4;
+        g.beginPath();
+        roundRectPath(g, 0, 0, cw, ch, 12);
+        g.stroke();
+      }
+      // the tool itself, on a little plinth
+      g.fillStyle = 'rgba(60,40,30,0.18)';
+      g.beginPath();
+      g.ellipse(cw / 2, 92, 44, 9, 0, 0, TAU);
+      g.fill();
+      const bob = on ? ((stop >> 2) % 2) * 3 : 0;
+      this.drawPerkIcon(g, it.perk, cw / 2, 60 - bob, 30);
+      g.textAlign = 'center';
+      g.font = `900 18px ${ROUND}`;
+      g.fillStyle = '#3a2418';
+      g.fillText(it.label, cw / 2, 128);
+      g.font = `15px ${CHALK}`;
+      g.fillStyle = '#4a3428';
+      wrap(g, it.sub, cw - 28).forEach((line, li) => g.fillText(line, cw / 2, 154 + li * 19));
+      g.restore();
+      this.hits.push({ id: it.id, x: cx, y: cy, w: cw, h: ch });
+    });
+    const re = m.items.find((i) => i.id === 'reroll');
+    g.textAlign = 'left';
+    if (re) {
+      const on = m.items.indexOf(re) === ui.sel;
+      this.drawMenu(g, [re], on ? 0 : -1, 0, 0, W / 2 - 220, cy + ch + 12, 440, 46, now, stop);
+    }
+    g.textAlign = 'center';
+    g.font = `bold 14px ${ROUND}`;
+    g.fillStyle = (stop >> 3) % 2 ? '#ffffff' : 'rgba(255,255,255,0.6)';
+    g.fillText(ui.touch ? 'tap a tool to take it' : '← → choose   ● or Enter take', W / 2, H - 40);
+    g.restore();
     g.textAlign = 'left';
   }
+
+  drawShop(g, now, stop, ui) {
+    this.dim(g, 0.45);
+    const x = 120;
+    const y = 64;
+    const w = 720;
+    const h = 440;
+    this.slate(g, now, stop, x, y, w, h, -10);
+    g.save();
+    g.translate(x, y);
+    clayText(g, 'TOOL RACK', 40, 50, 36, '#f0a860', 1, 'left');
+    g.font = `15px ${CHALK}`;
+    g.fillStyle = '#efe6d6';
+    g.fillText('upgrades that last for every take', 44, 72);
+    // the coin jar
+    g.textAlign = 'right';
+    clayText(g, `${ui.coins}`, w - 70, 52, 32, '#ffe27a', 1, 'right');
+    g.textAlign = 'left';
+    g.beginPath();
+    g.arc(w - 44, 41, 14, 0, TAU);
+    clayFill(g, this.tex, w - 44, 41, 14, 14, '#e0a93a', { wet: 0.3, gloss: 0.6, light: [0.5, -0.8] });
+    g.font = `bold 11px ${MONO}`;
+    g.fillStyle = '#f0b44a';
+    g.textAlign = 'right';
+    g.fillText('KILN COINS', w - 30, 72);
+    g.textAlign = 'left';
+    this.drawMenu(g, ui.menu.items, ui.sel, x, y, 30, 84, w - 60, 47, now, stop, { size: 18 });
+    g.textAlign = 'center';
+    g.font = `bold 13px ${ROUND}`;
+    g.fillStyle = 'rgba(255,255,255,0.7)';
+    g.fillText(ui.touch ? 'tap an upgrade to buy it' : '↑ ↓ choose   → buy   Esc done', w / 2, h - 12);
+    g.restore();
+    g.textAlign = 'left';
+  }
+
+  drawHelp(g, now, stop, ui) {
+    this.dim(g, 0.45);
+    const x = 100;
+    const y = 66;
+    const w = 760;
+    const h = 430;
+    this.slate(g, now, stop, x, y, w, h, -10);
+    const page = ui.help[ui.page];
+    g.save();
+    g.translate(x, y);
+    clayText(g, page.title, 40, 54, 30, '#f0a860', 1, 'left');
+    g.font = `16px ${CHALK}`;
+    g.fillStyle = '#efe6d6';
+    page.lines.forEach((l, i) => g.fillText(l, 44, 100 + i * 30));
+    for (let k = 0; k < ui.help.length; k++) {
+      g.fillStyle = k === ui.page ? '#f0b44a' : 'rgba(239,230,214,0.3)';
+      g.beginPath();
+      g.arc(w / 2 - (ui.help.length - 1) * 10 + k * 20, h - 46, k === ui.page ? 6 : 4, 0, TAU);
+      g.fill();
+    }
+    g.textAlign = 'center';
+    g.font = `bold 14px ${ROUND}`;
+    g.fillStyle = (stop >> 3) % 2 ? '#ffffff' : 'rgba(255,255,255,0.6)';
+    const lastPage = ui.page === ui.help.length - 1;
+    g.fillText(
+      ui.touch ? (lastPage ? 'tap to close' : 'tap for the next page') : lastPage ? '↓ or → to close' : '↓ next   ↑ back   → close',
+      w / 2,
+      h - 18,
+    );
+    g.restore();
+    g.textAlign = 'left';
+  }
+
+  drawToasts(g, now, toasts) {
+    toasts.forEach((t, k) => {
+      const age = now - t.t0;
+      const a = clamp(Math.min(age * 6, (3.2 - age) * 3), 0, 1);
+      if (a <= 0) return;
+      const y = 140 + k * 56 + (age < 0.25 ? (0.25 - age) * -80 : 0);
+      g.save();
+      g.globalAlpha = a;
+      g.font = `14px ${CHALK}`;
+      const bw = Math.max(320, g.measureText(t.sub).width + 40);
+      g.fillStyle = 'rgba(30,44,42,0.94)';
+      roundRect(g, W / 2 - bw / 2, y, bw, 48, 10);
+      g.strokeStyle = 'rgba(159,232,216,0.8)';
+      g.lineWidth = 2;
+      g.beginPath();
+      roundRectPath(g, W / 2 - bw / 2, y, bw, 48, 10);
+      g.stroke();
+      g.textAlign = 'center';
+      g.font = `900 17px ${ROUND}`;
+      g.fillStyle = '#9fe8d8';
+      g.fillText(t.text, W / 2, y + 21);
+      g.font = `14px ${CHALK}`;
+      g.fillStyle = '#efe6d6';
+      g.fillText(t.sub, W / 2, y + 40);
+      g.restore();
+    });
+    g.textAlign = 'left';
+  }
+
+  // an iris opening on the new slate, in stepped frames
+  drawWipe(g, now) {
+    const t = now - this.wipeT;
+    if (t < 0 || t > 0.42) return;
+    const k = Math.floor(t * 24) / 24 / 0.42;
+    const r = k * k * 620;
+    g.save();
+    g.fillStyle = '#0d080b';
+    g.beginPath();
+    g.rect(0, 0, W, H);
+    g.arc(W / 2, H / 2, Math.max(1, r), 0, TAU, true);
+    g.fill('evenodd');
+    g.restore();
+  }
+
 }
 
 // ------------------------------------------------------------------ utils
@@ -2342,6 +3293,30 @@ function colorArr(c) {
 
 function q24(t) {
   return Math.floor(t * 24) / 24;
+}
+
+// break a sentence into lines that fit `width`
+function wrap(g, text, width) {
+  const out = [];
+  let line = '';
+  for (const word of text.split(' ')) {
+    const t = line ? line + ' ' + word : word;
+    if (g.measureText(t).width > width && line) {
+      out.push(line);
+      line = word;
+    } else line = t;
+  }
+  if (line) out.push(line);
+  return out;
+}
+
+function roundRectPath(g, x, y, w, h, r) {
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
 }
 
 function roundRect(g, x, y, w, h, r) {

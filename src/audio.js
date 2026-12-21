@@ -170,12 +170,84 @@ export class Sound {
       case 'crumble':
         for (let i = 0; i < 6; i++) this._noise(t + i * 0.05, 0.06, 900 + i * 200, 3, 0.25);
         break;
+      // ---- third take
+      case 'menu':
+        this._tone(t, 0.05, 880, 990, 0.05, 'triangle');
+        break;
+      case 'page':
+        this._noise(t, 0.12, 2400, 0.8, 0.12);
+        break;
+      case 'nope':
+        this._tone(t, 0.09, 220, 200, 0.12, 'square');
+        this._tone(t + 0.1, 0.12, 180, 160, 0.12, 'square');
+        break;
+      case 'coin':
+        [988, 1319].forEach((f, i) => this._tone(t + i * 0.07, 0.22, f, f, 0.1, 'square'));
+        break;
+      case 'perk':
+        this._tone(t, 0.2, 90, 50, 0.3);
+        [523, 784, 1047, 1568].forEach((f, i) => this._tone(t + 0.05 + i * 0.06, 0.25, f, f, 0.08, 'triangle'));
+        break;
+      case 'burn':
+        this._noise(t, 0.4, 3500, 0.7, 0.22, 'highpass');
+        this._tone(t, 0.2, 400, 120, 0.15, 'sawtooth');
+        break;
+      case 'splat':
+        // a beetle going squish under a clay boot
+        this._tone(t, 0.18, 180, 60, 0.4);
+        this._noise(t, 0.2, 700, 1.5, 0.25, 'lowpass');
+        this._noise(t + 0.05, 0.3, 4000, 0.8, 0.1, 'highpass');
+        break;
+      case 'skitter':
+        for (let i = 0; i < 5; i++) this._noise(t + i * 0.03, 0.02, 3000 + i * 300, 6, 0.12);
+        break;
+      case 'trim':
+        this._noise(t, 0.16, 2600, 2, 0.22);
+        this._tone(t, 0.14, 1200, 600, 0.06, 'sawtooth');
+        break;
+      case 'chomp':
+        // the pugmill's auger catches up
+        this._tone(t, 0.35, 70, 35, 0.5, 'sawtooth');
+        this._noise(t, 0.4, 250, 1, 0.4, 'lowpass');
+        for (let i = 0; i < 4; i++) this._noise(t + 0.05 + i * 0.06, 0.05, 1200, 4, 0.2);
+        break;
+      case 'escape':
+        [392, 523, 659, 784, 1047].forEach((f, i) => this._tone(t + i * 0.08, 0.35, f, f, 0.11, 'triangle'));
+        this._noise(t, 0.6, 200, 0.6, 0.2, 'lowpass');
+        break;
+      case 'grade':
+        this._tone(t, 0.15, 120, 60, 0.35);
+        this._noise(t, 0.08, 1500, 2, 0.2);
+        break;
+      case 'wrap':
+        [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => this._tone(t + i * 0.12, 0.4, f, f, 0.12, 'triangle'));
+        break;
+    }
+  }
+
+  // A bassline that walks one note per frame, so the music runs at whatever
+  // pace you shoot. The finale adds the pugmill's grind underneath.
+  beat(s) {
+    if (!this.ctx || this.muted || !s) return;
+    const t = this.ctx.currentTime + 0.01;
+    const reel = Math.floor(s.step / 48) + 1;
+    const keys = [0, 5, 3, 7, 2, 10, 8, 0, 3];
+    const root = 55 * 2 ** (keys[(reel - 1) % keys.length] / 12);
+    const line = s.boss ? [0, 0, 1, 0, 0, 0, 1, 3, 0, 0, 1, 0, 6, 5, 3, 1] : [0, 0, 7, 5, 0, 0, 10, 7, 0, 3, 5, 7, 10, 7, 5, 3];
+    const n = root * 2 ** (line[s.step % 16] / 12);
+    this._tone(t, 0.2, n, n * 0.995, s.boss ? 0.11 : 0.07, 'triangle');
+    if (s.step % 4 === 0) this._tone(t, 0.12, 110, 45, 0.18);
+    if (s.step % 2 === 1) this._noise(t, 0.03, 8000, 1, 0.04, 'highpass');
+    if (s.boss) {
+      const close = Math.max(0, 1 - s.boss.gap / 7);
+      this._noise(t, 0.22, 90 + close * 120, 1.2, 0.08 + close * 0.25, 'lowpass');
     }
   }
 
   // Map one shot's events to sounds.
-  shot(events) {
+  shot(events, s) {
     this.play('shutter');
+    if (s?.alive) this.beat(s);
     for (const e of events) {
       switch (e.k) {
         case 'morph':
@@ -252,7 +324,38 @@ export class Sound {
           this.play('squelch');
           break;
         case 'over':
-          this.play(e.cause === 'fired' ? 'fired' : 'crumble');
+          this.play(e.cause === 'fired' ? 'fired' : e.cause === 'wrapped' ? 'wrap' : 'crumble');
+          break;
+        case 'burn':
+          this.play('burn');
+          break;
+        case 'squish':
+          this.play('splat');
+          break;
+        case 'skitter':
+          this.play('skitter');
+          break;
+        case 'hop':
+        case 'vault':
+        case 'duck':
+          this.play('point');
+          break;
+        case 'trimmed':
+          this.play('trim');
+          this.play('cut');
+          break;
+        case 'bite':
+          this.play('chomp');
+          break;
+        case 'escape':
+          this.play('escape');
+          break;
+        case 'grade':
+          this.play('grade');
+          break;
+        case 'sponge':
+          this.play('glug');
+          this.play('drip');
           break;
       }
     }

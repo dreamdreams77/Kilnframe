@@ -102,6 +102,38 @@
       .form:active {
         transform: scale(1.08, 0.84) translateY(4px);
       }
+      #pause {
+        position: absolute;
+        left: 56.5%;
+        top: 7.4%;
+        width: max(34px, 5.4%);
+        aspect-ratio: 1;
+        border-radius: 50%;
+        border: 2px solid rgba(243, 231, 211, 0.55);
+        background: rgba(20, 12, 16, 0.55);
+        color: var(--cream);
+        font: 900 13px/1 'Arial Rounded MT Bold', 'Nunito', system-ui, sans-serif;
+        letter-spacing: -1px;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        touch-action: none;
+      }
+      body[data-mode='play'] #pause {
+        display: flex;
+      }
+      .turn {
+        display: none;
+        margin: 0;
+        font-size: 13px;
+        opacity: 0.65;
+      }
+      @media (orientation: portrait) and (pointer: coarse) {
+        .turn {
+          display: block;
+        }
+      }
       .meta {
         display: flex;
         gap: 14px;
@@ -155,7 +187,9 @@
   <body>
     <div class="stage">
       <canvas id="game" width="960" height="540" aria-label="Kilnframe game"></canvas>
+      <button id="pause" type="button" aria-label="Pause">II</button>
     </div>
+    <p class="turn">Turn your phone sideways for a bigger picture.</p>
     <div class="controls">
       <button class="form flat" data-form="flat" aria-label="Flat">▼ FLAT<small>↓ / S</small></button>
       <button class="form ball" data-form="ball" aria-label="Ball">● BALL<small>→ / D</small></button>

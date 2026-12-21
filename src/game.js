@@ -1,0 +1,559 @@
+// The game around the rules: title menu, acts, tool drafts, the shop, pause,
+// saved progress, and the shutter clock. No DOM here, so the whole flow can be
+// driven from tests; main.js only turns keys, taps and frames into calls.
+
+import {
+  newRun,
+  shoot,
+  shutterFor,
+  perkOffer,
+  takePerk,
+  perkInfo,
+  UPGRADES,
+  upgradeCost,
+  wagesFor,
+  ACTS,
+  actOf,
+} from './rules.js';
+
+export const SKINS = [
+  { id: 'terracotta', name: 'Terracotta', need: 'yours from the start' },
+  { id: 'porcelain', name: 'Porcelain', need: 'reach Act II' },
+  { id: 'stoneware', name: 'Stoneware', need: 'fire 25 pots in all' },
+  { id: 'raku', name: 'Raku black', need: 'outrun a pugmill without a bite' },
+  { id: 'celadon', name: 'Celadon', need: 'wrap the campaign' },
+];
+
+export function skinUnlocked(save, id) {
+  switch (id) {
+    case 'porcelain':
+      return save.act >= 2;
+    case 'stoneware':
+      return save.kiln >= 25;
+    case 'raku':
+      return save.cleanEscape;
+    case 'celadon':
+      return save.won;
+    default:
+      return true;
+  }
+}
+
+export const HELP = [
+  {
+    title: 'Three shapes, one frame at a time',
+    lines: [
+      'Nothing on the bench moves until you pick a shape. Each pick is a shot:',
+      'the world steps one frame and Slip enters the next square in that shape.',
+      'Wait too long and the shutter fires anyway, with the shape you had.',
+      '',
+      '●  BALL     rolls on, drinks water, soaks up slip, centres on a spinning wheel',
+      '▼  FLAT     slides under wires, bridges a gap, gets stamped, fires pots',
+      '▲  SPRING   leaps: two frames in the air, lands on the third',
+    ],
+  },
+  {
+    title: 'The kiln is always on',
+    lines: [
+      'Heat hardens Slip, and harder clay scores more: x1 soft, x2 leather-hard,',
+      'x3 bone-dry. But bone-dry clay cracks when it changes shape or leaps,',
+      'and at 100 degrees Slip is fired solid and the take is over.',
+      '',
+      'Water drops and sponges cool you down. Near the end of every reel a ware',
+      'board comes by: go flat on it while you are hot to fire a pot for big',
+      'points, and shed heat with it. Glaze takes one hit for you.',
+    ],
+  },
+  {
+    title: 'Things that bite back',
+    lines: [
+      'Ember beetles walk up the bench toward you, two squares a shot. Leap',
+      'them, or time it so you land right on top for a squish.',
+      'Trimming arms sweep LOW then HIGH. Leap a low sweep, go flat under a high.',
+      'Read the pips and the blue onion skin: they show the next pose.',
+      '',
+      'Every third reel is a finale. The pugmill chases you. It lunges when you',
+      'get hurt or let the shutter fire, and backs off when you pull off a bonus.',
+    ],
+  },
+  {
+    title: 'A take, a campaign, a studio',
+    lines: [
+      'Three acts of three reels. Each reel sets a job and grades you S to C.',
+      'After each reel, pick a studio tool: it bends one rule for the rest of the take.',
+      'Wrap reel 9 and the campaign is done; Overtime (endless) opens up.',
+      '',
+      'Every take pays kiln coins. Spend them at the tool rack on upgrades',
+      'that last. Reaching a new act lets you start there next time.',
+      'New clay colours unlock as you go.',
+    ],
+  },
+];
+
+const DEFAULT_SAVE = {
+  v: 3,
+  coins: 0,
+  upg: {},
+  act: 1, // furthest act reached
+  won: false,
+  skin: 'terracotta',
+  best: 0,
+  bestEndless: 0,
+  kiln: 0, // pots fired across every take
+  take: 1,
+  cleanEscape: false,
+  seenHelp: false,
+};
+
+export class Game {
+  constructor({ store, view, sound, seed = null, clock = () => 0 }) {
+    this.store = store;
+    this.view = view;
+    this.sound = sound;
+    this.seed = seed;
+    this.clock = clock;
+    this.save = this.load();
+    this.mode = 'title';
+    this.sel = this.defaultTitleSel();
+    this.run = newRun(seed ?? undefined);
+    this.wait = 0;
+    this.waiting = true;
+    this.ticked = 0;
+    this.clapT = -10;
+    this.newBest = false;
+    this.toasts = [];
+    this.lastStart = { mode: 'campaign', startReel: 1 };
+    this.offers = [];
+    this.rerollNonce = 0;
+    this.draftAt = 0;
+    this.overAt = 0;
+    this.page = 0;
+    this.earned = 0;
+    this.muted = !!store.get('muted', false);
+    sound.setMuted(this.muted);
+  }
+
+  // ------------------------------------------------------------ save
+
+  load() {
+    const saved = this.store.get('save', null);
+    const s = { ...DEFAULT_SAVE, upg: {} };
+    if (saved && typeof saved === 'object') Object.assign(s, saved, { upg: { ...(saved.upg || {}) } });
+    else {
+      // carry over what the second take kept
+      s.best = this.store.get('best', 0);
+      s.kiln = this.store.get('kiln', 0);
+      s.take = this.store.get('take', 1);
+    }
+    if (!skinUnlocked(s, s.skin)) s.skin = 'terracotta';
+    return s;
+  }
+
+  persist() {
+    this.store.set('save', this.save);
+  }
+
+  toast(text, sub = '') {
+    this.toasts.push({ text, sub, t0: this.clock() });
+    if (this.toasts.length > 3) this.toasts.shift();
+  }
+
+  // unlock checks that can fire mid-take, so they're kept even if you quit
+  checkUnlocks() {
+    for (const sk of SKINS) {
+      const key = 'skin_' + sk.id;
+      if (skinUnlocked(this.save, sk.id) && !this.save[key] && sk.id !== 'terracotta') {
+        this.save[key] = true;
+        this.toast(`New clay: ${sk.name}`, 'change it on the title slate');
+      }
+    }
+    this.persist();
+  }
+
+  // ------------------------------------------------------------ menus
+
+  defaultTitleSel() {
+    return Math.min(this.save.act, ACTS.length) - 1;
+  }
+
+  menu() {
+    const sv = this.save;
+    // while the clapper snaps, the title slate is what's on screen
+    switch (this.mode === 'clapping' ? 'title' : this.mode) {
+      case 'title': {
+        const items = ACTS.map((a, i) => ({
+          id: 'act' + (i + 1),
+          label: `${a.name}  ·  ${a.title}`,
+          sub: sv.act > i ? `reels ${a.start} to ${a.start + 2}` : `reach reel ${a.start} to start here`,
+          locked: sv.act <= i,
+        }));
+        items.push({
+          id: 'endless',
+          label: 'Overtime  ·  endless',
+          sub: sv.won ? `best ${sv.bestEndless}` : 'wrap the campaign to open',
+          locked: !sv.won,
+        });
+        items.push({ id: 'shop', label: 'Tool rack', sub: 'spend kiln coins on upgrades', right: `${sv.coins} coins` });
+        const sk = SKINS.find((k) => k.id === sv.skin);
+        const owned = SKINS.filter((k) => skinUnlocked(sv, k.id)).length;
+        items.push({ id: 'skin', label: `Clay: ${sk.name}`, sub: `${owned} of ${SKINS.length} colours found`, right: 'change' });
+        items.push({ id: 'help', label: 'How to play', sub: sv.seenHelp ? '' : 'start here if you are new' });
+        return { title: 'KILNFRAME', items };
+      }
+      case 'paused':
+        return {
+          title: 'PAUSED',
+          items: [
+            { id: 'resume', label: 'Keep shooting' },
+            { id: 'sound', label: this.muted ? 'Sound: off' : 'Sound: on' },
+            { id: 'restart', label: 'Restart this take' },
+            { id: 'quit', label: 'Back to the title' },
+          ],
+        };
+      case 'over':
+        return {
+          title: this.run.won ? "THAT'S A WRAP!" : 'CUT!',
+          items: [
+            { id: 'again', label: this.run.won ? 'Shoot it again' : 'Another take' },
+            { id: 'shop', label: 'Tool rack', right: `${sv.coins} coins` },
+            { id: 'quit', label: 'Title' },
+          ],
+        };
+      case 'shop': {
+        const items = UPGRADES.map((u) => {
+          const lvl = sv.upg[u.id] || 0;
+          const cost = upgradeCost(u.id, lvl);
+          return {
+            id: 'buy_' + u.id,
+            label: u.name,
+            sub: u.text,
+            level: lvl,
+            levels: u.costs.length,
+            right: cost === null ? 'owned' : `${cost} coins`,
+            locked: cost === null || cost > sv.coins,
+          };
+        });
+        items.push({ id: 'back', label: 'Done' });
+        return { title: 'TOOL RACK', items, coins: sv.coins };
+      }
+      case 'draft': {
+        const items = this.offers.map((id) => ({ id: 'perk_' + id, label: perkInfo(id).name, sub: perkInfo(id).text, perk: id }));
+        if (this.run.rerolls > 0) items.push({ id: 'reroll', label: 'Second opinion', sub: 'draw a fresh set of tools (once a take)' });
+        return { title: 'PICK A TOOL', items };
+      }
+      default:
+        return null;
+    }
+  }
+
+  // what the three shape buttons say in each mode
+  buttons() {
+    if (this.mode === 'play' || this.mode === 'clapping') return { flat: ['▼ FLAT', '↓ / S'], ball: ['● BALL', '→ / D'], spring: ['▲ SPRING', '↑ / SPACE'] };
+    if (this.mode === 'help') return { flat: ['▶ NEXT', ''], ball: ['● DONE', ''], spring: ['◀ BACK', ''] };
+    if (this.mode === 'draft') return { flat: ['▶ NEXT', ''], ball: ['● TAKE', ''], spring: ['◀ PREV', ''] };
+    return { flat: ['▼ DOWN', ''], ball: ['● PICK', ''], spring: ['▲ UP', ''] };
+  }
+
+  // ------------------------------------------------------------ input
+
+  press(form) {
+    this.sound.wake();
+    const t = this.clock();
+    switch (this.mode) {
+      case 'play':
+        this.waiting = false;
+        this.takeShot(form);
+        return;
+      case 'clapping':
+        return;
+      case 'help':
+        if (form === 'ball' || (form === 'flat' && this.page === HELP.length - 1)) return this.choose('back');
+        this.page = (this.page + (form === 'flat' ? 1 : HELP.length - 1)) % HELP.length;
+        this.sound.play('page');
+        return;
+      case 'over':
+        if (t - this.overAt < 1.3) return;
+        break;
+      case 'draft':
+        if (t < this.draftAt) return;
+        break;
+    }
+    const m = this.menu();
+    if (!m) return;
+    if (form === 'ball') return this.choose(m.items[this.sel].id);
+    const n = m.items.length;
+    this.sel = (this.sel + (form === 'flat' ? 1 : n - 1)) % n;
+    this.sound.play('menu');
+  }
+
+  // Escape / P / the pause button
+  back() {
+    switch (this.mode) {
+      case 'play':
+        this.mode = 'paused';
+        this.sel = 0;
+        this.sound.play('menu');
+        return;
+      case 'paused':
+        return this.choose('resume');
+      case 'shop':
+      case 'help':
+        return this.choose('back');
+    }
+  }
+
+  // a tap on a menu row, or a pick from the keys
+  choose(id) {
+    const sv = this.save;
+    const t = this.clock();
+    if (this.mode === 'clapping') return;
+    if (this.mode === 'draft' && t < this.draftAt) return;
+    if (this.mode === 'over' && t - this.overAt < 1.3) return;
+    const m = this.menu();
+    const item = m?.items.find((i) => i.id === id);
+    if (m && item) this.sel = m.items.indexOf(item);
+    if (item?.locked) {
+      this.sound.play('nope');
+      this.view.nudge?.();
+      return;
+    }
+    if (id.startsWith('act') || id === 'endless') {
+      const start = id === 'endless' ? { mode: 'endless', startReel: 1 } : { mode: 'campaign', startReel: ACTS[Number(id[3]) - 1].start };
+      return this.clap(start);
+    }
+    if (id.startsWith('buy_')) {
+      const uid = id.slice(4);
+      const lvl = sv.upg[uid] || 0;
+      const cost = upgradeCost(uid, lvl);
+      if (cost === null || cost > sv.coins) return this.sound.play('nope');
+      sv.coins -= cost;
+      sv.upg[uid] = lvl + 1;
+      this.persist();
+      this.sound.play('coin');
+      this.toast(`Bought: ${UPGRADES.find((u) => u.id === uid).name}`, 'it lasts for every take from now on');
+      return;
+    }
+    if (id.startsWith('perk_')) {
+      takePerk(this.run, id.slice(5));
+      this.sound.play('perk');
+      this.view.onPerk?.(this.run, id.slice(5), t);
+      this.rerollNonce = 0;
+      return this.nextDraftOrPlay();
+    }
+    switch (id) {
+      case 'reroll':
+        this.run.rerolls--;
+        this.rerollNonce++;
+        this.offers = perkOffer(this.run, this.rerollNonce);
+        this.sel = 0;
+        this.sound.play('page');
+        return;
+      case 'shop':
+        this.from = this.mode;
+        this.mode = 'shop';
+        this.sel = 0;
+        this.view.wipe?.(t);
+        this.sound.play('menu');
+        return;
+      case 'skin': {
+        const owned = SKINS.filter((k) => skinUnlocked(sv, k.id));
+        const i = owned.findIndex((k) => k.id === sv.skin);
+        sv.skin = owned[(i + 1) % owned.length].id;
+        this.persist();
+        this.sound.play(owned.length > 1 ? 'squish' : 'nope');
+        return;
+      }
+      case 'help':
+        this.mode = 'help';
+        this.page = 0;
+        this.view.wipe?.(t);
+        sv.seenHelp = true;
+        this.persist();
+        return;
+      case 'back':
+        if (this.mode === 'shop' && this.from === 'over') {
+          this.mode = 'over';
+          this.sel = 1;
+        } else {
+          this.mode = 'title';
+          this.sel = this.defaultTitleSel();
+        }
+        this.view.wipe?.(t);
+        this.sound.play('menu');
+        return;
+      case 'sound':
+        return this.toggleMute();
+      case 'resume':
+        this.mode = 'play';
+        this.waiting = true;
+        return;
+      case 'restart':
+        return this.clap(this.lastStart);
+      case 'again':
+        sv.take += 1;
+        this.persist();
+        return this.clap(this.lastStart);
+      case 'quit':
+        this.mode = 'title';
+        this.sel = this.defaultTitleSel();
+        this.view.wipe?.(t);
+        return;
+    }
+  }
+
+  toggleMute() {
+    this.muted = !this.muted;
+    this.sound.setMuted(this.muted);
+    this.store.set('muted', this.muted);
+    this.onMute?.(this.muted);
+  }
+
+  // the clapperboard snaps, then the take starts
+  clap(start) {
+    this.lastStart = start;
+    this.clapT = this.clock();
+    this.sound.play('clap');
+    this.mode = 'clapping';
+    this.clapUntil = this.clapT + 0.38;
+  }
+
+  startTake() {
+    const { mode, startReel } = this.lastStart;
+    this.run = newRun(this.seed ?? undefined, { mode, startReel, upg: this.save.upg });
+    this.wait = 0;
+    this.waiting = true;
+    this.newBest = false;
+    this.earned = 0;
+    this.view.reset(this.clock(), this.run);
+    if (this.run.draftsOwed > 0) this.openDraft(0.2);
+    else this.mode = 'play';
+  }
+
+  openDraft(delay) {
+    this.mode = 'draft';
+    this.offers = perkOffer(this.run, this.rerollNonce);
+    this.sel = 0;
+    this.draftAt = this.clock() + delay;
+    if (!this.offers.length) this.nextDraftOrPlay();
+  }
+
+  nextDraftOrPlay() {
+    if (this.run.draftsOwed > 0 && perkOffer(this.run).length) return this.openDraft(0.15);
+    this.run.draftsOwed = 0;
+    this.mode = 'play';
+    this.waiting = true;
+    this.wait = 0;
+  }
+
+  // ------------------------------------------------------------ shots
+
+  takeShot(choice) {
+    const s = this.run;
+    const t = this.clock();
+    const T = shutterFor(s);
+    const quick = choice ? 1 - this.wait / T : 0;
+    const ev = shoot(s, choice, quick);
+    this.view.onShot(s, ev, t);
+    this.sound.shot(ev, s);
+    this.wait = 0;
+    this.ticked = 0;
+    let unlocks = false;
+    for (const e of ev) {
+      if (e.k === 'bank') {
+        this.save.kiln += 1;
+        unlocks = true;
+      }
+      if (e.k === 'escape' && e.clean) {
+        this.save.cleanEscape = true;
+        unlocks = true;
+      }
+      if (e.k === 'reel' && s.mode === 'campaign') {
+        const act = actOf(e.reel);
+        if (act > this.save.act) {
+          this.save.act = act;
+          this.toast(`${ACTS[act - 1].name} unlocked`, 'you can start a take from here now');
+          unlocks = true;
+        }
+      }
+    }
+    if (unlocks) this.checkUnlocks();
+    if (!s.alive) return this.finish();
+    if (ev.some((e) => e.k === 'reel') && s.draftsOwed > 0) this.openDraft(0.9);
+  }
+
+  finish() {
+    const s = this.run;
+    const sv = this.save;
+    this.mode = 'over';
+    this.overAt = this.clock();
+    this.sel = 0;
+    this.earned = wagesFor(s);
+    sv.coins += this.earned;
+    const key = s.mode === 'endless' ? 'bestEndless' : 'best';
+    if (s.score > sv[key]) {
+      sv[key] = s.score;
+      this.newBest = true;
+    }
+    if (s.won && !sv.won) {
+      sv.won = true;
+      this.toast('Overtime unlocked', 'an endless take, from the title slate');
+    }
+    this.checkUnlocks();
+  }
+
+  // ------------------------------------------------------------ clock
+
+  tick(dt) {
+    const t = this.clock();
+    if (this.mode === 'clapping' && t >= this.clapUntil) this.startTake();
+    let frac = 0;
+    if (this.mode === 'play' && !this.waiting) {
+      const T = shutterFor(this.run);
+      this.wait += dt;
+      frac = this.wait / T;
+      // the camera ticks as the shutter is about to fire on its own
+      const marks = [0.55, 0.75, 0.9];
+      while (this.ticked < marks.length && frac >= marks[this.ticked]) {
+        this.sound.play('tick');
+        this.ticked++;
+      }
+      if (this.wait >= T) this.takeShot(null);
+    }
+    this.frac = frac;
+    this.toasts = this.toasts.filter((x) => t - x.t0 < 3.2);
+  }
+
+  // everything the renderer needs to draw the frame
+  ui(touch) {
+    const s = this.run;
+    const mode = this.mode === 'clapping' ? 'title' : this.mode;
+    return {
+      mode,
+      shutter: this.frac || 0,
+      waiting: this.waiting,
+      best: this.save.best,
+      take: this.save.take,
+      kiln: this.save.kiln,
+      coins: this.save.coins,
+      earned: this.earned,
+      newBest: this.newBest,
+      clapT: this.clapT,
+      skin: this.save.skin,
+      menu: this.menu(),
+      sel: this.sel,
+      page: this.page,
+      help: HELP,
+      toasts: this.toasts,
+      draftAt: this.draftAt,
+      overAt: this.overAt,
+      save: this.save,
+      touch,
+      hints:
+        s.step - s.start < 24
+          ? touch
+            ? 'swipe up to leap, down to flatten, tap to roll'
+            : '→ ball   ↓ flat   ↑ / space spring   ·   M mute   P pause'
+          : null,
+    };
+  }
+}
