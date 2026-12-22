@@ -31,6 +31,7 @@ import { SCENES, COUNT_SECS, SHOT_GAP, sceneSecs, sceneRun, demoPick } from './d
 
 // how long the title can sit untouched before the opening film plays again
 export const ATTRACT_SECS = 40;
+export const BONUS_SECS = 13;
 
 export { HELP, LETTERS };
 
@@ -40,6 +41,7 @@ export function themeFor(mode, run) {
     case 'over':
       return null;
     case 'ending':
+    case 'bonus':
       return 'ending';
     case 'play':
     case 'paused':
@@ -50,8 +52,10 @@ export function themeFor(mode, run) {
       if (run.boss) return 'pugmill';
       if (run.director) return 'director';
       if (run.kiln) return 'kiln';
-      const r = ((reelOf(run.step) - 1) % 9) + 1;
-      return r <= 3 ? 'act1' : r <= 6 ? 'act2' : 'act3';
+      if (run.caster) return 'caster';
+      if (run.gallery) return 'gallery';
+      const r = ((reelOf(run.step) - 1) % 15) + 1;
+      return r <= 3 ? 'act1' : r <= 6 ? 'act2' : r <= 9 ? 'act3' : r <= 12 ? 'act4' : 'act5';
     }
     default:
       return 'title';
@@ -73,9 +77,11 @@ export const TILE_NAMES = {
   [T.TRIM]: 'Trimmer',
   [T.POLE]: 'Drying post',
   [T.SLOT]: 'Brick slot',
+  [T.VAT]: 'Glaze vat',
+  [T.SPOT]: 'Spotlight',
 };
 
-export const letterFor = (reel) => (reel === ACTS[1].start ? 'act2' : reel === ACTS[2].start ? 'act3' : null);
+export const letterFor = (reel) => ['act2', 'act3', 'act4', 'act5'][ACTS.slice(1).findIndex((a) => a.start === reel)] || null;
 
 export const PALETTES = [
   { id: 'standard', name: 'Standard' },
@@ -131,6 +137,11 @@ export const GOALS = [
   { id: 'score50k', text: 'Score 50,000 in one take', coins: 10, take: (s) => s.score >= 50000 },
   { id: 'act2', text: 'Reach Act II', coins: 10, save: (sv) => sv.act >= 2 },
   { id: 'act3', text: 'Reach Act III', coins: 15, save: (sv) => sv.act >= 3 },
+  { id: 'act4', text: 'Reach Act IV', coins: 20, save: (sv) => sv.act >= 4 },
+  { id: 'act5', text: 'Reach Act V', coins: 25, save: (sv) => sv.act >= 5 },
+  { id: 'cast', text: 'Get through the slip-caster with no wrong shape', coins: 20, take: (s) => s.perfectCasts >= 1 },
+  { id: 'show', text: 'Catch every pot on opening night', coins: 25, take: (s) => s.showsSaved >= 1 },
+  { id: 'poses', text: 'Strike all four shapes in the spotlights', coins: 10, take: (s) => ['ball', 'flat', 'spring', 'coil'].every((f) => (s.posed || []).includes(f)) },
   { id: 'wrap', text: 'Wrap the campaign', coins: 30, save: (sv) => sv.won },
   { id: 'kiln50', text: 'Fire 50 pots in all', coins: 20, save: (sv) => sv.kiln >= 50 },
   { id: 'daily', text: 'Finish a daily take', coins: 5, end: (s) => s.daily },
@@ -150,7 +161,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const niceDate = (d) => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${Number(d.slice(8, 10))}`;
 
 const DEFAULT_SAVE = {
-  v: 3,
+  v: 4,
   coins: 0,
   upg: {},
   act: 1, // furthest act reached
@@ -175,6 +186,8 @@ const DEFAULT_SAVE = {
   leader: true, // the opening film at launch
   ghosts: { best: '', daily: { date: '', code: '' } },
   letters: {}, // letters read
+  bonus: false, // the bonus scene, unlocked by wrapping all five acts
+  bonusSeen: false, // it plays after the credits once; later, from the notebook
 };
 
 export class Game {
@@ -302,11 +315,16 @@ export class Game {
       s.take = this.store.get('take', 1);
     }
     if (!skinUnlocked(s, s.skin)) s.skin = 'terracotta';
+    // a campaign wrapped before Acts IV and V existed opens Act IV, and keeps Overtime
+    if (saved && typeof saved === 'object' && (Number(saved.v) || 0) < 4) {
+      if (saved.won) s.act = Math.max(Number(s.act) || 1, 4);
+      s.v = 4;
+    }
     // anything a hand-edited or damaged save got wrong falls back to the default
     if (!SHUTTERS.some((x) => x.v === s.slow)) s.slow = 1;
     if (!PALETTES.some((p) => p.id === s.palette)) s.palette = 'standard';
     if (s.motion !== 'full' && s.motion !== 'reduced') s.motion = null;
-    for (const k of ['music', 'vibrate', 'won', 'rehearsed', 'seenHelp', 'cleanEscape', 'leader']) s[k] = !!s[k];
+    for (const k of ['music', 'vibrate', 'won', 'rehearsed', 'seenHelp', 'cleanEscape', 'leader', 'bonus', 'bonusSeen']) s[k] = !!s[k];
     for (const k of ['coins', 'best', 'bestEndless', 'kiln', 'take', 'act']) if (!Number.isFinite(s[k])) s[k] = DEFAULT_SAVE[k];
     if (typeof s.letters !== 'object' || !s.letters) s.letters = {};
     if (typeof s.bench !== 'string') s.bench = STARTER_BENCH;
@@ -524,7 +542,7 @@ export class Game {
     if (this.mode === 'help') return { flat: ['▶ NEXT', ''], ball: ['● DONE', ''], spring: ['◀ BACK', ''], coil: back };
     if (this.mode === 'notebook') return { flat: ['▶ PAGE', ''], ball: ['● DONE', ''], spring: ['◀ PAGE', ''], coil: back };
     if (this.mode === 'editor') return { flat: ['◀ LEFT', '← / S'], ball: ['● TILE', 'Enter'], spring: ['RIGHT ▶', '→ / W'], coil: back };
-    if (this.mode === 'ending' || this.mode === 'intro' || this.mode === 'letter' || this.mode === 'leader') return { flat: ['● SKIP', ''], ball: ['● SKIP', ''], spring: ['● SKIP', ''], coil: ['● SKIP', ''] };
+    if (this.mode === 'ending' || this.mode === 'intro' || this.mode === 'letter' || this.mode === 'leader' || this.mode === 'bonus') return { flat: ['● SKIP', ''], ball: ['● SKIP', ''], spring: ['● SKIP', ''], coil: ['● SKIP', ''] };
     if (this.mode === 'flipbook') return { flat: ['◀ STEP', ''], ball: [this.flipPlay ? '● PAUSE' : '● PLAY', ''], spring: ['STEP ▶', ''], coil: back };
     if (this.mode === 'draft') return { flat: ['▶ NEXT', ''], ball: ['● TAKE', ''], spring: ['◀ PREV', ''], coil: ['', ''] };
     if (this.mode === 'title') return { flat: ['▼ DOWN', ''], ball: ['● PICK', ''], spring: ['▲ UP', ''], coil: ['⚙ OPTIONS', ''] };
@@ -556,9 +574,12 @@ export class Game {
       case 'clapping':
         return;
       case 'notebook':
-        if (form === 'ball') return this.choose('back');
-        this.page = (this.page + 1) % 2;
+        if (form === 'ball') return this.choose(this.page === 2 && this.save.bonus ? 'bonus' : 'back');
+        this.page = (this.page + (form === 'spring' ? 2 : 1)) % 3;
         this.sound.play('page');
+        return;
+      case 'bonus':
+        if (t - this.bonusAt > 1.2) this.endBonus();
         return;
       case 'ending':
         if (t - this.endAt > 1.5) this.toOver();
@@ -641,6 +662,8 @@ export class Game {
         return this.choose('back');
       case 'ending':
         return this.toOver();
+      case 'bonus':
+        return this.endBonus();
       case 'intro':
         return this.endIntro();
       case 'flipbook':
@@ -765,6 +788,9 @@ export class Game {
         this.view.wipe?.(t);
         this.sound.play('menu');
         return;
+      case 'bonus':
+        if (!sv.bonus) return this.sound.play('nope');
+        return this.startBonus('notebook');
       case 'ghostcode':
         this.codeBox = { mode: 'share', what: 'ghost', code: ghostCode(this.rec) };
         return;
@@ -887,6 +913,7 @@ export class Game {
     this.raced = null;
     this.letter = null;
     this.pendingLetter = null;
+    this.bonusSeenThisTake = false;
     this.codeBox = null;
     // write this take down as a ghost (not the rehearsal)
     const kind = mode === 'custom' ? 'x' : daily || this.lastStart.plain ? 'd' : mode === 'campaign' ? 'c' : null;
@@ -1055,6 +1082,10 @@ export class Game {
       sv[key] = s.score;
       this.newBest = true;
     }
+    if (s.won && s.mode === 'campaign' && !sv.bonus) {
+      sv.bonus = true;
+      this.toast('Bonus scene unlocked', 'watch it again in the notebook');
+    }
     if (s.won && s.mode === 'campaign' && !sv.won) {
       sv.won = true;
       this.toast('Overtime unlocked', 'an endless take, from the title slate');
@@ -1097,6 +1128,34 @@ export class Game {
   }
 
   toOver() {
+    // the first time all five acts are wrapped, the bonus scene plays after the credits
+    if (this.mode === 'ending' && this.run.won && this.run.mode === 'campaign' && !this.bonusSeenThisTake && !this.save.bonusSeen) {
+      this.bonusSeenThisTake = true;
+      this.save.bonusSeen = true;
+      this.persist();
+      return this.startBonus('over');
+    }
+    this.mode = 'over';
+    this.overAt = this.clock();
+    this.view.wipe?.(this.overAt);
+  }
+
+  // ------------------------------------------------------------ the bonus scene
+
+  startBonus(then) {
+    this.bonusThen = then;
+    this.bonusAt = this.clock();
+    this.mode = 'bonus';
+    this.view.wipe?.(this.bonusAt);
+  }
+
+  endBonus() {
+    if (this.bonusThen === 'notebook') {
+      this.mode = 'notebook';
+      this.page = 2;
+      this.view.wipe?.(this.clock());
+      return;
+    }
     this.mode = 'over';
     this.overAt = this.clock();
     this.view.wipe?.(this.overAt);
@@ -1244,7 +1303,8 @@ export class Game {
     // the title left alone plays the opening film again
     else if (this.mode === 'title' && this.save.leader && !this.calm && !this.codeBox && t - this.idleAt > ATTRACT_SECS) this.startLeader(true);
     let frac = 0;
-    if (this.mode === 'ending' && t - this.endAt > 16) this.toOver();
+    if (this.mode === 'ending' && t - this.endAt > 18) this.toOver();
+    if (this.mode === 'bonus' && t - this.bonusAt > BONUS_SECS) this.endBonus();
     if (this.mode === 'intro') {
       // the sounds of the pinch, timed to the pictures
       const cues = [
@@ -1314,6 +1374,8 @@ export class Game {
       palette: this.save.palette,
       calm: this.calm,
       endAt: this.endAt,
+      bonusAt: this.bonusAt,
+      bonus: this.save.bonus,
       goals: GOALS.map((g) => ({ text: g.text, coins: g.coins, done: !!this.save.goals[g.id] })),
       goalCoins: this.goalCoins || 0,
       toasts: this.toasts,

@@ -192,7 +192,15 @@ canvas.addEventListener('pointerup', (e) => {
     return;
   }
   if (game.mode === 'notebook') {
-    game.press(Math.abs(dx) > 40 ? 'flat' : 'ball');
+    const p = toCanvas(e);
+    const hit = view.hitAt(p.x, p.y);
+    if (Math.abs(dx) > 40) game.press(dx > 0 ? 'spring' : 'flat');
+    else if (hit) game.choose(hit);
+    else game.press('coil'); // a tap anywhere else closes it
+    return;
+  }
+  if (game.mode === 'bonus') {
+    game.press('ball');
     return;
   }
   if (game.mode === 'ending' || game.mode === 'intro' || game.mode === 'letter' || game.mode === 'leader') {
@@ -411,7 +419,7 @@ function frame() {
     if (game.run.step > game.run.start) flip.capture(canvas);
   }
   const s = game.run;
-  const tension = s.boss ? Math.max(0, 1 - s.boss.gap / 7) : s.kiln ? 0.4 : 0;
+  const tension = s.boss ? Math.max(0, 1 - s.boss.gap / 7) : s.kiln || s.caster || s.gallery ? 0.4 : 0;
   sound.score(ui.theme, tension, game.mode === 'paused');
   requestAnimationFrame(frame);
 }

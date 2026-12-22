@@ -56,7 +56,7 @@ test('a bench ghost carries its bench, and races on it', () => {
 });
 
 test('junk is not a ghost', () => {
-  for (const bad of ['', 'hello', 'KF1-FFF', 'KG1-c1.1..B.', 'KG1-q1.1..B.0', 'KG1-c1.1..BZ.0', 'KG1-x1.1.QQ.B.0', 'KG1-c1.1..B8.0']) {
+  for (const bad of ['', 'hello', 'KF1-FFF', 'KG1-c1.1..B.', 'KG1-q1.1..B.0', 'KG1-c1.1..BZ.0', 'KG1-x1.1.XX.B.0', 'KG1-c1.1..B8.0']) {
     assert.equal(parseGhost(bad), null, bad);
   }
 });

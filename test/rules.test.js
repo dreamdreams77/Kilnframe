@@ -1,6 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ACTS,
+  actOf,
+  castBonus,
+  mouldAt,
+  hasGallery,
   COIL_HEAT,
   FORMS,
   newRun,
@@ -172,14 +177,25 @@ function bot(s) {
     const c = ahead(n);
     if (c.tile === T.WHEEL && wheelSpinning(phase(n))) return 'ball';
     if (c.tile === T.POLE || c.tile === T.SLOT) return 'coil';
+    if (c.mould && s.caster) return c.mould;
     return 'flat';
   }
   const c1 = ahead(1);
   const c2 = ahead(2);
   const c3 = ahead(3);
   const safeLeap = () =>
-    c2.tile !== T.WIRE && c2.tile !== T.TRIM && c2.tile !== T.POLE && c3.tile !== T.GAP && c3.tile !== T.TRIM && s.soggy === 0;
+    c2.tile !== T.WIRE &&
+    c2.tile !== T.TRIM &&
+    c2.tile !== T.POLE &&
+    c3.tile !== T.GAP &&
+    c3.tile !== T.TRIM &&
+    !(s.caster && ((c1.mould && c1.mould !== 'spring') || (c2.mould && c2.mould !== 'spring') || c3.mould === 'spring')) &&
+    !(s.gallery && (c1.fall || c2.fall)) &&
+    s.soggy === 0;
+  if (s.caster && c1.mould) return c1.mould;
+  if (s.gallery && c1.fall) return 'flat';
   if (c1.tile === T.POLE || c1.tile === T.SLOT) return 'coil';
+  if (c1.tile === T.VAT) return 'flat';
   if (c1.tile === T.GAP && c2.tile === T.GAP) return 'spring';
   if (c1.tile === T.BEETLE && !c1.dead) return 'spring';
   if (c1.tile === T.TRIM) return trimLow(phase(1)) ? 'spring' : 'flat';
@@ -659,11 +675,13 @@ test('humid air cools more; a draught cools the kiln but cheapens pots', () => {
   assert.ok(pot('heatwave') > pot(null));
 });
 
-test('the finales go pugmill, director, then the great kiln', () => {
+test('the finales go pugmill, director, great kiln, slip-caster, falling gallery, then round again', () => {
   assert.equal(finaleKind(3), 'pugmill');
   assert.equal(finaleKind(6), 'director');
   assert.equal(finaleKind(9), 'kiln');
-  assert.equal(finaleKind(12), 'pugmill');
+  assert.equal(finaleKind(12), 'caster');
+  assert.equal(finaleKind(15), 'gallery');
+  assert.equal(finaleKind(18), 'pugmill');
   assert.equal(finaleKind(5), null);
   const s = newRun(3, { startReel: 6 });
   assert.ok(s.director && !s.boss);
@@ -705,7 +723,7 @@ test('a full house at the end of a director reel is a standing ovation', () => {
 test('cue cards only sit on plain floor in director reels, never on the runway', () => {
   for (let seed = 1; seed <= 20; seed++) {
     const s = newRun(seed, { mode: 'endless' });
-    column(s, SHOTS_PER_REEL * 16);
+    column(s, SHOTS_PER_REEL * 22);
     let cues = 0;
     s.cols.forEach((c, i) => {
       if (!c.cue) return;
@@ -805,8 +823,8 @@ test('the kiln finale brings extra ware boards and pays for the great firing', (
   shoot(r, 'flat');
   const f = r.last.find((e) => e.k === 'firing');
   assert.ok(f && f.success && f.pts > 0);
-  assert.equal(r.won, true);
   assert.equal(r.firings, 1);
+  assert.ok(r.last.some((e) => e.k === 'reel' && e.reel === 10), 'Act IV follows');
 });
 
 test('the rehearsal costs nothing and winds the film back to the lesson', () => {
@@ -850,7 +868,7 @@ test('bench codes round-trip, and junk is refused', () => {
   assert.equal(parseBench('KF1-R9'), null, 'a press only has four poses');
   assert.equal(parseBench('KF1-Wd'), null, 'nothing sits on a wire');
   assert.equal(parseBench('KF1-' + 'F'.repeat(80)), null, 'too long');
-  assert.equal(EDIT_TILES.length, 13);
+  assert.equal(EDIT_TILES.length, 15);
   assert.deepEqual(parseBench('KF1-FOFL'), [{ tile: T.FLOOR, item: null, phase0: 0 }, { tile: T.POLE, item: null, phase0: 0 }, { tile: T.FLOOR, item: null, phase0: 0 }, { tile: T.SLOT, item: null, phase0: 0 }]);
 });
 
@@ -991,12 +1009,14 @@ test("every reel's job can be done on the bench it comes with", async () => {
     squish2: (c) => c.tile === T.BEETLE,
     trim3: (c) => c.tile === T.TRIM,
     wrap2: (c) => c.tile === T.POLE,
+    dip2: (c) => c.tile === T.VAT,
+    pose3: (c) => c.tile === T.SPOT,
   };
-  for (let seed = 1; seed <= 120; seed++) {
-    for (const startReel of [1, 4, 7]) {
+  for (let seed = 1; seed <= 80; seed++) {
+    for (const startReel of [1, 4, 7, 10, 13]) {
       const s = newRun(seed, { startReel });
-      column(s, 9 * SHOTS_PER_REEL + 2);
-      for (let reel = startReel; reel <= 9; reel++) {
+      column(s, 15 * SHOTS_PER_REEL + 2);
+      for (let reel = startReel; reel <= 15; reel++) {
         const job = jobFor(s, reel);
         if (!count[job.id]) continue;
         let n = 0;
@@ -1018,4 +1038,147 @@ test('the great kiln still gets enough ware boards', () => {
     const boards = s.cols.slice(8 * SHOTS_PER_REEL, 9 * SHOTS_PER_REEL).filter((c) => c.tile === T.BOARD).length;
     assert.ok(boards >= KILN_NEED + 1, `seed ${seed}: ${boards} boards`);
   }
+});
+
+// ------------------------------------------------------------------ ninth take: Acts IV and V
+
+test('five acts of three reels, and the campaign now wraps after reel 15', () => {
+  assert.equal(ACTS.length, 5);
+  assert.equal(CAMPAIGN_REELS, 15);
+  assert.deepEqual(ACTS.map((a) => a.start), [1, 4, 7, 10, 13]);
+  assert.equal(actOf(12), 4);
+  assert.equal(actOf(15), 5);
+  const s = newRun(4, { startReel: 15 });
+  assert.ok(s.gallery);
+  s.cols = Array.from({ length: 15 * SHOTS_PER_REEL + 10 }, () => ({ tile: T.FLOOR, item: null, phase0: 0 }));
+  s.step = s.pos = 15 * SHOTS_PER_REEL - 1;
+  shoot(s, 'ball');
+  assert.equal(s.won, true);
+  assert.equal(s.cause, 'wrapped');
+});
+
+test('a dipping vat: a ball comes out glazed, flat floats, a coil sinks, a leap clears it', () => {
+  const a = rigged([T.VAT]);
+  a.heat = 40;
+  shoot(a, 'ball');
+  assert.equal(a.glaze, true);
+  assert.ok(a.last.some((e) => e.k === 'dip'));
+  const b = rigged([T.VAT]);
+  shoot(b, 'flat');
+  assert.ok(b.last.some((e) => e.k === 'float'));
+  assert.equal(b.mass, 4);
+  const c = rigged([T.VAT]);
+  shoot(c, 'coil');
+  assert.equal(c.mass, 3);
+  assert.ok(c.last.some((e) => e.k === 'sunk'));
+  const d = rigged([T.FLOOR, T.VAT, T.FLOOR]);
+  shoot(d, 'spring');
+  shoot(d, null);
+  assert.equal(d.mass, 4);
+});
+
+test('a spotlight pays well for a pose you have not struck in the last three', () => {
+  const s = rigged([T.SPOT, T.SPOT, T.SPOT, T.SPOT]);
+  shoot(s, 'ball');
+  assert.ok(s.last.some((e) => e.k === 'pose' && e.fresh && e.pts === 60));
+  shoot(s, 'flat');
+  assert.ok(s.last.some((e) => e.k === 'pose' && e.fresh));
+  shoot(s, 'flat');
+  assert.ok(s.last.some((e) => e.k === 'pose' && !e.fresh && e.pts === 15));
+  shoot(s, 'coil');
+  assert.ok(s.last.some((e) => e.k === 'pose' && e.fresh));
+});
+
+test("the slip-caster: be the shape in the mould, or lose a pellet; a clean reel pays big", () => {
+  const s = rigged([{ tile: T.FLOOR, mould: 'coil' }, { tile: T.FLOOR, mould: 'ball' }]);
+  s.caster = { cast: 0, missed: 0 };
+  shoot(s, 'coil');
+  assert.ok(s.last.some((e) => e.k === 'cast'));
+  shoot(s, 'flat');
+  assert.ok(s.last.some((e) => e.k === 'moulded' && e.want === 'ball'));
+  assert.equal(s.mass, 3);
+  // a whole reel with no misses
+  const r = newRun(5, { startReel: 12 });
+  assert.ok(r.caster);
+  r.cols = Array.from({ length: 12 * SHOTS_PER_REEL + 10 }, () => ({ tile: T.FLOOR, item: null, phase0: 0 }));
+  r.step = r.pos = 12 * SHOTS_PER_REEL - 1;
+  shoot(r, 'ball');
+  const e = r.last.find((x) => x.k === 'castEnd');
+  assert.ok(e && e.pts === castBonus(12, 0) && e.pts > 0);
+  assert.equal(r.perfectCasts, 1);
+});
+
+test("the slip-caster's moulds come every fourth frame, in a shape that can get through the bench there", () => {
+  for (let seed = 1; seed <= 60; seed++) {
+    const s = newRun(seed, { startReel: 10 });
+    column(s, 12 * SHOTS_PER_REEL + 4);
+    let moulds = 0;
+    for (let i = 11 * SHOTS_PER_REEL; i < 12 * SHOTS_PER_REEL; i++) {
+      const c = s.cols[i];
+      if (!c.mould) continue;
+      moulds++;
+      assert.ok(mouldAt(i), `seed ${seed} col ${i}`);
+      if (c.mould === 'spring') {
+        for (const k of [i - 1, i + 1, i + 2]) assert.equal(s.cols[k].tile, T.FLOOR, `a leap mould at ${i} needs plain bench around it`);
+      }
+      if (c.tile === T.WIRE) assert.notEqual(c.mould, 'ball');
+      if (c.tile === T.POLE) assert.equal(c.mould, 'coil');
+    }
+    assert.ok(moulds >= 9, `seed ${seed} has ${moulds} moulds`);
+    // and none outside its reel
+    assert.ok(!s.cols.slice(0, 11 * SHOTS_PER_REEL).some((c) => c.mould));
+  }
+});
+
+test('the falling gallery: flat catches a pot, a coil slips aside, anything else gets hit', () => {
+  const s = rigged([{ tile: T.FLOOR, fall: true }, { tile: T.FLOOR, fall: true }, { tile: T.FLOOR, fall: true }]);
+  s.gallery = { saved: 0, smashed: 0 };
+  shoot(s, 'flat');
+  assert.ok(s.last.some((e) => e.k === 'catch'));
+  shoot(s, 'coil');
+  assert.ok(s.last.some((e) => e.k === 'dodge'));
+  assert.equal(s.mass, 4);
+  shoot(s, 'ball');
+  assert.ok(s.last.some((e) => e.k === 'smashed'));
+  assert.equal(s.mass, 3);
+  assert.deepEqual(s.gallery, { saved: 1, smashed: 2 });
+});
+
+test('falling pots only land on plain bench in the gallery reels', () => {
+  for (let seed = 1; seed <= 30; seed++) {
+    const s = newRun(seed, { startReel: 13 });
+    column(s, 16 * SHOTS_PER_REEL);
+    let falls = 0;
+    s.cols.forEach((c, i) => {
+      if (!c.fall) return;
+      falls++;
+      assert.ok(hasGallery(reelOf(i)));
+      assert.equal(c.tile, T.FLOOR);
+      assert.equal(c.item, null);
+    });
+    assert.ok(falls >= 6, `seed ${seed} has ${falls} falls`);
+  }
+});
+
+test('Acts IV and V can be survived by a simple bot, from their own starts', () => {
+  for (const startReel of [10, 13]) {
+    for (let seed = 1; seed <= 20; seed++) {
+      const s = newRun(seed, { startReel });
+      s.draftsOwed = 0;
+      let n = 0;
+      while (s.alive && n < 140) {
+        shoot(s, bot(s), 0.5);
+        n++;
+      }
+      assert.ok(n >= 96 || s.cause !== 'crumbled', `act from reel ${startReel}, seed ${seed}: crumbled at shot ${n}`);
+    }
+  }
+});
+
+test('old bench codes still read, and the new tiles have codes', () => {
+  assert.deepEqual(
+    parseBench('KF1-FQZ').map((c) => c.tile),
+    [T.FLOOR, T.VAT, T.SPOT],
+  );
+  assert.ok(parseBench('KF1-FFWFFGFFUFFFR2FFFEFFFFH1FFFB'));
 });

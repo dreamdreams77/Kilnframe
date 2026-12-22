@@ -122,3 +122,30 @@ test('the whole opening film draws, frame by frame, then hands over to the clay 
   assert.ok(frames > 200);
   view.draw(game.run, now, game.ui(true));
 });
+
+test('the bench editor fits every tile, the vat and the spotlight included', () => {
+  const r = rig({ letters: READ, act: 5, won: true });
+  r.game.choose('editor');
+  r.wait(0.5);
+  tappable(r, 'editor');
+  assert.ok(r.game.menu().items.some((it) => it.id === 'tile_spot'));
+});
+
+test('a five-act title, the bonus page and the whole bonus scene draw', () => {
+  const READ5 = { ...READ, act4: true, act5: true };
+  const r = rig({ letters: READ5, act: 5, won: true, bonus: true, bonusSeen: true });
+  tappable(r, 'five-act title');
+  r.game.choose('notebook');
+  r.game.press('flat');
+  r.game.press('flat');
+  r.draw();
+  const watch = r.view.hits.find((x) => x.id === 'bonus');
+  assert.ok(watch && watch.x >= 0 && watch.x + watch.w <= W && watch.y + watch.h <= H - 22, 'the bonus card can be tapped');
+  r.game.choose('bonus');
+  assert.equal(r.game.mode, 'bonus');
+  for (let i = 0; i < 300 && r.game.mode === 'bonus'; i++) {
+    r.wait(0.05);
+    r.draw();
+  }
+  assert.equal(r.game.mode, 'notebook');
+});

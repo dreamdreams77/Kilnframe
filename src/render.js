@@ -39,6 +39,7 @@ import {
   castShadow,
   firedPot,
   wallLayer,
+  themedWall,
   foreLayer,
   midLayer,
   MID_W,
@@ -83,7 +84,21 @@ const LIGHTS = [
   { sky: ['#7a3a2a', '#f39a58'], tint: '#ffcfa0', shaft: 0.2, shaftCol: '#ff9a50', key: [-0.6, -0.7], rim: '#ff5020', lamp: 0.3, night: 0.15 },
   // last light: long, low sun
   { sky: ['#c25a48', '#ffd890'], tint: '#ffd6a8', shaft: 0.36, shaftCol: '#ffb860', key: [0.9, -0.38], rim: '#ff7030', lamp: 0.2, night: 0.1 },
+  // Act IV, the glaze room: a grey morning after the firing, then cool tube light
+  { sky: ['#9fb3bd', '#e6ecea'], tint: '#e8f2ee', shaft: 0.12, shaftCol: '#e8fff8', key: [0.5, -0.8], rim: '#8fd0c4', lamp: 0, night: 0 },
+  { sky: ['#7fa6b0', '#d9efe8'], tint: '#d8ece6', shaft: 0.08, shaftCol: '#dffff4', key: [0.2, -0.95], rim: '#6fd0bc', lamp: 0.2, night: 0.05 },
+  // the slip-caster: flat white plaster light
+  { sky: ['#c9d3d6', '#f4f2ec'], tint: '#f2f2ee', shaft: 0.05, shaftCol: '#ffffff', key: [-0.2, -1], rim: '#b0c8d8', lamp: 0.1, night: 0 },
+  // Act V, the gallery: an evening hanging the show, doors open, then opening night
+  { sky: ['#d9825a', '#f7d39a'], tint: '#ffe6c8', shaft: 0.26, shaftCol: '#ffd08a', key: [0.85, -0.45], rim: '#ffb070', lamp: 0.3, night: 0.05 },
+  { sky: ['#2a2f5a', '#a8708a'], tint: '#e2cbbf', shaft: 0.04, shaftCol: '#ffe0b0', key: [0.0, -1], rim: '#ffc080', lamp: 0.8, night: 0.5 },
+  { sky: ['#0b0f24', '#1f2448'], tint: '#d8c0a8', shaft: 0, shaftCol: '#ffe0b0', key: [-0.15, -1], rim: '#ffd090', lamp: 1, night: 1 },
 ];
+// which room the bench is in: the studio for the first three acts, then the glaze room, then the gallery
+const roomOf = (reel) => {
+  const r = ((reel - 1) % 15) + 1;
+  return r <= 9 ? 'studio' : r <= 12 ? 'glaze' : 'gallery';
+};
 // overtime cycles back through the day
 const lightFor = (reel) => LIGHTS[(reel - 1) % LIGHTS.length];
 
@@ -160,6 +175,8 @@ const LABELS = {
   [T.TRIM]: 'trimmer: leap LOW, flat under HIGH',
   [T.POLE]: 'drying post: COIL to wrap round it',
   [T.SLOT]: 'brick slot: COIL threads it, or leap',
+  [T.VAT]: 'glaze vat: BALL dips for a coat, FLAT floats',
+  [T.SPOT]: 'spotlight: strike a new pose',
   glaze: 'glaze: a shield, but seals out water',
   sponge: 'sponge: a big cool-down',
 };
@@ -177,6 +194,8 @@ export class View {
     const wall = wallLayer(this.tex);
     this.wall = makeCanvas(WALL_W / 2, wall.height / 2);
     this.wall.getContext('2d').drawImage(wall, 0, 0, WALL_W / 2, wall.height / 2);
+    this.wallBase = wall;
+    this.walls = { studio: this.wall };
     this.wallH = wall.height;
     this.fore = foreLayer();
     const mid = midLayer(this.tex);
@@ -394,6 +413,51 @@ export class View {
         case 'morph':
           this.morph = { key: `${e.from === 'spring' ? 'ball' : e.from}>${e.to}`, t0: now, to: e.to };
           break;
+        case 'dip':
+          this.pop(wx, FY - 120, `DIPPED +${e.pts}`, '#5fd0c6', now);
+          this.burst(wx, FY - 10, 10, 'shard', '#5fd0c6', now);
+          break;
+        case 'float':
+          this.pop(wx, FY - 90, `FLOATED +${e.pts}`, '#9fe8d8', now);
+          break;
+        case 'sunk':
+          this.hurt(now);
+          this.pop(wx, FY - 100, saved || 'SUNK -1', SIG.danger, now);
+          break;
+        case 'pose':
+          this.pop(wx, FY - 200, e.fresh ? `NEW POSE +${e.pts}` : `POSE +${e.pts}`, '#ffe27a', now);
+          if (e.fresh) this.burst(wx, FY - 120, 12, 'spark', '#ffe27a', now);
+          break;
+        case 'cast':
+          this.pop(wx, FY - 230, `CAST +${e.pts}`, '#f3e7d3', now);
+          this.burst(wx, FY - 60, 10, 'dust', '#efeae0', now);
+          break;
+        case 'moulded':
+          this.hurt(now);
+          this.pop(wx, FY - 150, saved || `WRONG SHAPE -1`, SIG.danger, now);
+          this.burst(wx, FY - 40, 14, 'dust', '#efeae0', now);
+          this.shake = 6;
+          break;
+        case 'catch':
+          this.pop(wx, FY - 150, `CAUGHT +${e.pts}`, '#9fe8d8', now);
+          this.burst(wx, FY - 30, 10, 'spark', '#ffe27a', now);
+          break;
+        case 'dodge':
+          this.pop(wx, FY - 120, 'SLIPPED ASIDE', '#efe6d6', now);
+          this.burst(wx + 30, FY - 6, 14, 'shard', '#e9b53c', now);
+          break;
+        case 'smashed':
+          this.hurt(now);
+          this.pop(wx, FY - 150, saved || 'CRASH -1', SIG.danger, now);
+          this.burst(wx, FY - 50, 16, 'shard', '#e9b53c', now);
+          this.shake = 7;
+          break;
+        case 'castEnd':
+          this.banner = { t0: now, text: e.missed ? 'THE CASTING' : 'A PERFECT CASTING', sub: `${e.cast} cast  ·  ${e.missed} missed${e.pts ? `  ·  +${e.pts}` : ''}` };
+          break;
+        case 'showEnd':
+          this.banner = { t0: now, text: e.smashed ? 'THE SHOW GOES ON' : 'THE SHOW IS SAVED', sub: `${e.saved} caught  ·  ${e.smashed} broken${e.pts ? `  ·  +${e.pts}` : ''}` };
+          break;
         case 'wrap':
           this.pop(wx, FY - 230, `WRAPPED +${e.pts}`, '#d7b8ff', now);
           this.burst(wx, FY - 60, 8, 'dust', '#d9c4a4', now);
@@ -599,7 +663,11 @@ export class View {
                   ? `${info.name}  ·  the director is watching: hit your cues`
                   : e.finale === 'kiln'
                     ? `${info.name}  ·  the great kiln: fire ${KILN_NEED} pots, go flat when it blasts`
-                    : e.cond
+                    : e.finale === 'caster'
+                      ? `${info.name}  ·  every fourth frame a mould comes down: be the shape cut in it`
+                      : e.finale === 'gallery'
+                        ? `${info.name}  ·  the shelves are giving way: go flat to catch the pots`
+                        : e.cond
                       ? `${info.name}  ·  ${conditionInfo(e.cond).name}: ${conditionInfo(e.cond).text}`
                       : `${info.name}  ·  job: ${e.job}`,
           };
@@ -701,6 +769,17 @@ export class View {
     return PX + wx - cam * CW;
   }
 
+  // the back wall dressed for each room, made the first time it's needed
+  wallFor(room) {
+    if (!this.walls[room]) {
+      const full = themedWall(this.wallBase, this.tex, room);
+      const c = makeCanvas(WALL_W / 2, full.height / 2);
+      c.getContext('2d').drawImage(full, 0, 0, WALL_W / 2, full.height / 2);
+      this.walls[room] = c;
+    }
+    return this.walls[room];
+  }
+
   // ------------------------------------------------------------ frame
 
   draw(s, now, ui) {
@@ -748,7 +827,7 @@ export class View {
     this.drawRoom(g, cam, now, stop, L, heat);
     this.drawBench(g, s, cam);
     this.drawTrack(g, s, cam, now, stop, 'back');
-    const slate = ['title', 'shop', 'help', 'notebook', 'editor', 'intro', 'flipbook', 'ghosts', 'letter'].includes(ui.mode) || (ui.mode === 'options' && ui.optFrom !== 'paused');
+    const slate = ['title', 'shop', 'help', 'notebook', 'editor', 'intro', 'flipbook', 'ghosts', 'letter', 'bonus'].includes(ui.mode) || (ui.mode === 'options' && ui.optFrom !== 'paused');
     this.ghostNow = ui.mode === 'play' || ui.mode === 'paused' ? ui.ghost : null;
     if (!slate) this.drawPlayer(g, s, cam, now, stop, L);
     if (!slate) this.drawGhost(g, s, now, stop);
@@ -814,6 +893,9 @@ export class View {
       case 'leader':
         this.drawLeader(g, now, stop, ui);
         break;
+      case 'bonus':
+        this.drawBonus(g, now, stop, ui);
+        break;
     }
     this.drawToasts(g, now, ui.toasts || []);
     this.drawWipe(g, now);
@@ -851,8 +933,10 @@ export class View {
     // back wall, slow parallax
     const wallY = STRIP + 4;
     const wx = -((cam * CW * 0.32) % WALL_W);
-    g.drawImage(this.wall, wx, wallY, WALL_W, this.wallH);
-    g.drawImage(this.wall, wx + WALL_W, wallY, WALL_W, this.wallH);
+    const room = this.run && !this.editing ? roomOf(reelOf(this.run.step)) : 'studio';
+    const wall = this.wallFor(room);
+    g.drawImage(wall, wx, wallY, WALL_W, this.wallH);
+    g.drawImage(wall, wx + WALL_W, wallY, WALL_W, this.wallH);
 
     // kiln glow grows with Slip's heat: the room gets hotter as you do
     const glow = 0.12 + (heat / 100) * 0.6;
@@ -861,6 +945,11 @@ export class View {
         const kx = wx + rep * WALL_W + k.x + k.w / 2;
         if (kx < -300 || kx > W + 300) continue;
         const ky = wallY + k.y + 105;
+        // the gallery's kiln is covered over: only the cat stays
+        if (room === 'gallery') {
+          if (this.run) this.drawCat(g, kx, wallY + k.y, this.run, now, stop);
+          continue;
+        }
         const flick = 0.85 + hash(stop, 9) * 0.3;
         g.save();
         g.globalCompositeOperation = 'lighter';
@@ -1146,6 +1235,9 @@ export class View {
         if (col.tile === T.WIRE) this.drawWirePosts(g, cx, i);
         if (col.tile === T.TRIM) this.drawTrimRig(g, cx, i, ph, nextPh);
         if (col.tile === T.POLE) this.drawPole(g, cx, i);
+        if (col.tile === T.VAT) this.drawVat(g, cx, i, stop);
+        if (col.tile === T.SPOT) this.drawSpot(g, cx, i, stop, i === s.pos);
+        if (col.fall && s.gallery && i >= s.pos) this.drawFallShadow(g, cx, i - s.pos, stop);
         if (col.tile === T.SLOT) this.drawSlotPiers(g, cx, i);
         if (col.tile === T.BEETLE && !col.dead) this.drawMeetMark(g, s, i, cx);
         if (col.cue) this.drawCue(g, s, col, cx, i, stop);
@@ -1157,6 +1249,8 @@ export class View {
         if (col.tile === T.VENT) this.drawFlame(g, cx, i, ph, nextPh, stop);
         if (col.tile === T.TRIM) this.drawTrim(g, cx, i, ph, prevPh, nextPh, p);
         if (col.tile === T.SLOT) this.drawSlot(g, cx, i);
+        if (col.mould && s.caster && i >= s.pos - 1 && i <= s.pos + 6) this.drawMould(g, s, col, cx, i, p, stop);
+        if (col.fall && s.gallery && i > s.pos && i <= s.pos + 2) this.drawFallingPot(g, cx, i - s.pos, i, p);
       }
       g.restore();
     }
@@ -1454,6 +1548,144 @@ export class View {
       // toggle handle on top
       lump(g, this.tex, x, FY - 76, 9, 7, '#b88a5a', i + side, 0, { wet: 0, light: this.L.key });
     }
+  }
+
+  // a dipping vat sunk into the bench, brimming with glaze
+  drawVat(g, cx, i, stop) {
+    const y = BENCH_BACK + 12;
+    const col = ['#2f8f88', '#4b6cb7', '#c25b8a', '#e9b53c'][i % 4];
+    g.fillStyle = '#5b4a40';
+    g.beginPath();
+    g.ellipse(cx, y, 46, 13, 0, 0, TAU);
+    g.fill();
+    g.fillStyle = col;
+    g.beginPath();
+    g.ellipse(cx, y + 1, 40, 10, 0, 0, TAU);
+    g.fill();
+    // the window caught in the glaze, and a slow bubble on fours
+    g.fillStyle = 'rgba(255,255,255,0.35)';
+    g.fillRect(cx - 18, y - 4, 16, 2);
+    const k = (stop >> 2) % 4;
+    g.strokeStyle = 'rgba(255,255,255,0.5)';
+    g.lineWidth = 1.2;
+    g.beginPath();
+    g.arc(cx + 10 - k * 4, y + 2, 2 + k, 0, TAU);
+    g.stroke();
+    // a ladle hooked on the rim
+    g.strokeStyle = '#8a6a50';
+    g.lineWidth = 3;
+    g.beginPath();
+    g.moveTo(cx + 36, y - 2);
+    g.lineTo(cx + 48, y - 26);
+    g.stroke();
+  }
+
+  // a gallery spotlight: a cone from above and a pool of light on the bench
+  drawSpot(g, cx, i, stop, on) {
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    const gr = g.createLinearGradient(0, STRIP, 0, FY);
+    gr.addColorStop(0, 'rgba(255,236,180,0.02)');
+    gr.addColorStop(1, `rgba(255,236,180,${on ? 0.28 : 0.16})`);
+    g.fillStyle = gr;
+    g.beginPath();
+    g.moveTo(cx - 10, STRIP);
+    g.lineTo(cx + 10, STRIP);
+    g.lineTo(cx + 50, FY);
+    g.lineTo(cx - 50, FY);
+    g.closePath();
+    g.fill();
+    g.fillStyle = `rgba(255,240,200,${on ? 0.5 : 0.3})`;
+    g.beginPath();
+    g.ellipse(cx, FY - 2, 50, 9, 0, 0, TAU);
+    g.fill();
+    g.restore();
+    // a star chalked in the pool
+    g.fillStyle = 'rgba(255,248,230,0.6)';
+    g.font = `bold 14px ${ROUND}`;
+    g.textAlign = 'center';
+    g.fillText('★', cx, FY + 4);
+    g.textAlign = 'left';
+  }
+
+  // The slip-caster's plaster mould: a slab hanging over the bench with a
+  // shape cut through it. It lowers the frame before it comes down.
+  drawMould(g, s, col, cx, i, p, stop) {
+    const ahead = i - s.pos;
+    const down = ahead <= 0 ? 1 : ahead === 1 ? 0.45 : 0;
+    const top = STRIP + 6;
+    const plateH = 70;
+    const y = top + down * 150;
+    g.save();
+    g.globalAlpha = ahead <= 0 ? 0.55 : 1;
+    // cables
+    g.strokeStyle = 'rgba(60,60,70,0.7)';
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(cx - 34, STRIP);
+    g.lineTo(cx - 34, y);
+    g.moveTo(cx + 34, STRIP);
+    g.lineTo(cx + 34, y);
+    g.stroke();
+    // the plaster slab
+    g.fillStyle = '#efeae0';
+    roundRect(g, cx - 44, y, 88, plateH, 6);
+    g.fillStyle = 'rgba(0,0,0,0.12)';
+    g.fillRect(cx - 44, y + plateH - 8, 88, 8);
+    // the cut-out shape
+    g.fillStyle = '#3a3330';
+    const my = y + plateH / 2;
+    g.beginPath();
+    if (col.mould === 'ball') g.arc(cx, my, 18, 0, TAU);
+    else if (col.mould === 'flat') g.ellipse(cx, my + 8, 34, 9, 0, 0, TAU);
+    else if (col.mould === 'coil') g.ellipse(cx, my + 12, 40, 6, 0, 0, TAU);
+    else {
+      // a spring: a tall stack of rings
+      for (let k = 0; k < 3; k++) g.ellipse(cx, my + 16 - k * 14, 14, 6, 0, 0, TAU);
+    }
+    g.fill();
+    // its name chalked on the slab, for anyone who can't read the shape
+    g.fillStyle = '#5a5048';
+    g.font = `bold 10px ${MONO}`;
+    g.textAlign = 'center';
+    g.fillText(col.mould === 'spring' ? 'LEAP' : col.mould.toUpperCase(), cx, y + 12);
+    g.textAlign = 'left';
+    g.restore();
+    // the frame before it drops: a warning on the bench
+    if (ahead === 1 && !this.dark) {
+      g.fillStyle = (stop >> 1) % 2 ? SIG.warn : 'rgba(255,255,255,0.4)';
+      g.font = `bold 12px ${MONO}`;
+      g.textAlign = 'center';
+      g.fillText('MOULD', cx, BENCH_FRONT + 20);
+      g.textAlign = 'left';
+    }
+  }
+
+  // the gallery: a shadow grows on the bench where a pot is about to land
+  drawFallShadow(g, cx, ahead, stop) {
+    if (ahead > 4) return;
+    const size = [1, 0.8, 0.55, 0.35, 0.2][ahead];
+    g.fillStyle = `rgba(20,10,10,${(0.2 + size * 0.35).toFixed(2)})`;
+    g.beginPath();
+    g.ellipse(cx, FY - 1, 34 * size + 6, 7 * size + 2, 0, 0, TAU);
+    g.fill();
+    if (ahead === 1 && !this.dark) {
+      g.fillStyle = (stop >> 1) % 2 ? SIG.warn : 'rgba(255,255,255,0.4)';
+      g.font = `bold 12px ${MONO}`;
+      g.textAlign = 'center';
+      g.fillText('CATCH', cx, BENCH_FRONT + 20);
+      g.textAlign = 'left';
+    }
+  }
+
+  // and the pot itself, tumbling down on twos
+  drawFallingPot(g, cx, ahead, i, p) {
+    const y = ahead === 2 ? STRIP + 40 : STRIP + 150 + (p < 1 ? p : 1) * 40;
+    g.save();
+    g.translate(cx, y);
+    g.rotate((ahead === 2 ? 0.4 : 1.1) * (i % 2 ? 1 : -1));
+    firedPot(g, this.tex, 0, 16, 30, 22, ['#2f8f88', '#e9b53c', '#4b6cb7', '#c25b8a'][i % 4], true, i);
+    g.restore();
   }
 
   // a drying-rack post: a tall dowel with a shelf of bisque cups on top
@@ -2826,6 +3058,7 @@ export class View {
     this.drawCondition(g, s);
     if (s.director) this.drawApplause(g, s, stop);
     if (s.kiln) this.drawFiringBar(g, s);
+    if (s.caster || s.gallery) this.drawBossBar(g, s);
     if (s.mode === 'rehearsal') this.drawTip(g, s, now, stop);
     this.drawToolRow(g, s, now, stop);
     if (s.boss) this.drawPugBar(g, s, stop);
@@ -3289,7 +3522,7 @@ export class View {
     g.translate(x, y);
     if (ui.page === 1) {
       clayText(g, 'LETTERS FROM M.', 36, 50, 32, '#f0a860', 1, 'left');
-      this.footer(g, `${ui.letters.length} OF 4 FOUND`, w - 36, 46, 'right');
+      this.footer(g, `${ui.letters.length} OF 6 FOUND`, w - 36, 46, 'right');
       if (!ui.letters.length) {
         g.font = `17px ${CHALK}`;
         g.fillStyle = '#efe6d6';
@@ -3297,28 +3530,65 @@ export class View {
       }
       ui.letters.forEach((lt, k) => {
         const cx = 36 + (k % 2) * (w / 2 - 12);
-        const cy = 76 + Math.floor(k / 2) * 162;
+        const cy = 70 + Math.floor(k / 2) * 110;
         g.fillStyle = 'rgba(246,236,216,0.92)';
-        g.fillRect(cx, cy, w / 2 - 48, 150);
+        g.fillRect(cx, cy, w / 2 - 48, 102);
         g.fillStyle = '#3a2a22';
-        g.font = `12.5px ${CHALK}`;
-        lt.lines.forEach((line, j) => g.fillText(line, cx + 12, cy + 22 + j * 22, w / 2 - 72));
+        g.font = `11px ${CHALK}`;
+        lt.lines.forEach((line, j) => g.fillText(line, cx + 10, cy + 17 + j * 17, w / 2 - 66));
       });
       g.textAlign = 'center';
       g.font = `bold 14px ${ROUND}`;
       g.fillStyle = (stop >> 3) % 2 ? '#ffffff' : 'rgba(255,255,255,0.6)';
-      g.fillText(ui.touch ? 'tap to close, swipe for the goals' : '● close   ▲ ▼ turn the page', w / 2, h - 16);
+      g.fillText(ui.touch ? 'tap to close, swipe to turn the page' : '● close   ▲ ▼ turn the page', w / 2, h - 16);
       g.restore();
       g.textAlign = 'left';
+      return;
+    }
+    if (ui.page === 2) {
+      clayText(g, 'BONUS SCENE', 36, 50, 32, '#f0a860', 1, 'left');
+      // a little picture of it: a window at night, a sill, two lumps
+      const px = w / 2 - 170;
+      const py = 80;
+      g.fillStyle = '#141a33';
+      g.fillRect(px, py, 340, 200);
+      g.fillStyle = '#e9e4cf';
+      g.beginPath();
+      g.arc(px + 270, py + 50, 18, 0, TAU);
+      g.fill();
+      g.fillStyle = '#6b4630';
+      g.fillRect(px - 10, py + 168, 360, 18);
+      if (ui.bonus) {
+        lump(g, this.tex, px + 140, py + 150, 24, 20, '#2f8f88', 5, 0, { wet: 1, gloss: 1, light: [0.4, -0.8] });
+        lump(g, this.tex, px + 200, py + 154, 16, 14, this.clayColor({ heat: 4 }), 9, stop >> 2, { wet: 0.8, light: [0.4, -0.8] });
+      } else {
+        this.drawLock(g, px + 170, py + 110);
+      }
+      g.textAlign = 'center';
+      g.font = `17px ${CHALK}`;
+      g.fillStyle = '#efe6d6';
+      g.fillText(ui.bonus ? 'After the credits, back at M.’s window.' : 'Wrap all five acts to unlock it.', w / 2, py + 236);
+      if (ui.bonus) {
+        g.fillStyle = 'rgba(240,168,96,0.25)';
+        roundRect(g, w / 2 - 110, py + 256, 220, 44, 10);
+        clayText(g, 'WATCH IT', w / 2, py + 286, 20, '#fff1d6', 1, 'center');
+        this.hits.push({ id: 'bonus', x: x + w / 2 - 110, y: y + py + 256, w: 220, h: 44 });
+      }
+      g.font = `bold 14px ${ROUND}`;
+      g.fillStyle = (stop >> 3) % 2 ? '#ffffff' : 'rgba(255,255,255,0.6)';
+      g.fillText(ui.touch ? (ui.bonus ? 'tap WATCH IT, swipe to turn the page, tap elsewhere to close' : 'swipe to turn the page, tap to close') : ui.bonus ? '● watch   ▲ ▼ turn the page   ◆ close' : '● close   ▲ ▼ turn the page', w / 2, h - 16);
+      g.textAlign = 'left';
+      g.restore();
       return;
     }
     clayText(g, 'STUDIO NOTEBOOK', 36, 50, 32, '#f0a860', 1, 'left');
     const done = ui.goals.filter((q) => q.done).length;
     this.footer(g, `${done} OF ${ui.goals.length} DONE`, w - 36, 46, 'right');
     const half = Math.ceil(ui.goals.length / 2);
+    const step = Math.min(27, Math.floor((h - 112) / half));
     ui.goals.forEach((q, k) => {
       const cx = k < half ? 36 : w / 2 + 12;
-      const cy = 80 + (k % half) * 27;
+      const cy = 80 + (k % half) * step;
       g.strokeStyle = q.done ? '#9fe8d8' : 'rgba(239,230,214,0.45)';
       g.lineWidth = 2;
       g.strokeRect(cx, cy, 16, 16);
@@ -3465,6 +3735,26 @@ export class View {
     }
   }
 
+  // the slip-caster's and the gallery's tallies, where the kiln's bar goes
+  drawBossBar(g, s) {
+    const x = W / 2 - 150;
+    const y = H - 58;
+    g.fillStyle = 'rgba(20,12,16,0.6)';
+    roundRect(g, x, y, 300, 30, 8);
+    g.font = `bold 12px ${MONO}`;
+    const [name, good, bad, goodName, badName] = s.caster
+      ? ['SLIP-CASTER', s.caster.cast, s.caster.missed, 'cast', 'missed']
+      : ['THE SHOW', s.gallery.saved, s.gallery.smashed, 'caught', 'broken'];
+    g.fillStyle = '#d8e8ff';
+    g.fillText(name, x + 10, y + 19);
+    g.fillStyle = SIG.safe;
+    g.fillText(`${good} ${goodName}`, x + 132, y + 19);
+    g.textAlign = 'right';
+    g.fillStyle = bad ? SIG.danger : 'rgba(239,230,214,0.6)';
+    g.fillText(bad ? `${bad} ${badName}` : 'clean so far', x + 290, y + 19);
+    g.textAlign = 'left';
+  }
+
   drawFiringBar(g, s) {
     const k = s.kiln;
     const x = W / 2 - 150;
@@ -3558,6 +3848,9 @@ export class View {
         ['the pugmill  ·  as itself', 16, '#efe6d6'],
         ['the director  ·  as the director', 16, '#efe6d6'],
         ['the great kiln  ·  as the great kiln', 16, '#efe6d6'],
+        ['the slip-caster  ·  in plaster', 16, '#efe6d6'],
+        ['the gallery shelves  ·  briefly', 16, '#efe6d6'],
+        ['M.  ·  off camera', 16, '#efe6d6'],
         ['ember beetles  ·  various', 16, '#efe6d6'],
         ['the studio cat  ·  asleep, mostly', 16, '#efe6d6'],
         ['', 12],
@@ -3644,10 +3937,28 @@ export class View {
     const items = ui.menu.items;
     const rows = { tile: 0, item: 1, tool: 1, act: 2 };
     const xs = [14, 14, 14];
+    // a row with many tiles tightens its type, then its buttons, until it fits the screen
+    const fit = [13, 13, 13];
+    const squeeze = [1, 1, 1];
+    const widthOf = (it, px) => {
+      g.font = `bold ${px}px ${ROUND}`;
+      return Math.max(px >= 12 ? 56 : 40, g.measureText(it.label).width + (px >= 12 ? 18 : 12));
+    };
+    for (let r = 0; r < 3; r++) {
+      const row = items.filter((it) => rows[it.group] === r);
+      let total = 0;
+      for (let px = 13; px >= 9; px--) {
+        total = 14;
+        for (const it of row) total += widthOf(it, px) + 6;
+        fit[r] = px;
+        if (total <= W - 8) break;
+      }
+      if (total > W - 8) squeeze[r] = (W - 8 - 14 - 6 * row.length) / (total - 14 - 6 * row.length);
+    }
     for (const it of items) {
       const r = rows[it.group];
-      g.font = `bold 13px ${ROUND}`;
-      const w = Math.max(56, g.measureText(it.label).width + 18);
+      const px = fit[r];
+      const w = widthOf(it, px) * squeeze[r];
       const y = STRIP + 28 + r * 44;
       // the tools sit apart from the items on the second row
       if (it.group === 'tool' && xs[1] < 440) xs[1] = 440;
@@ -4199,7 +4510,7 @@ export class View {
     clayText(g, 'KILNFRAME', w / 2, 56, 50, '#f0a860', 1, 'center');
     g.font = `17px ${CHALK}`;
     g.fillStyle = '#efe6d6';
-    g.fillText('a stop-motion clay runner, in three acts', w / 2, 80);
+    g.fillText('a stop-motion clay runner, in five acts', w / 2, 80);
     g.textAlign = 'left';
     // two columns: where to start on the left, the studio on the right
     const m = ui.menu;
@@ -4366,6 +4677,144 @@ export class View {
     g.textAlign = 'left';
   }
 
+  // The bonus scene, after the credits: M.'s window at night. Slip, fired and
+  // glazed, sits on the sill. The studio cat strolls in, noses a fresh lump of
+  // clay into view, and the lump opens its eyes. Everything moves on twos.
+  drawBonus(g, now, stop, ui) {
+    const t = Math.floor((now - ui.bonusAt) * 12) / 12;
+    const top = STRIP;
+    const sillY = 400;
+    // the room: dark, a lamp glow, a window with the moon in it
+    g.fillStyle = '#17121a';
+    g.fillRect(0, top, W, H - top * 2);
+    let gr = g.createRadialGradient(170, 200, 20, 170, 200, 420);
+    gr.addColorStop(0, 'rgba(255,196,120,0.32)');
+    gr.addColorStop(1, 'rgba(255,196,120,0)');
+    g.fillStyle = gr;
+    g.fillRect(0, top, W, H - top * 2);
+    const wx = 380;
+    const wy = 70;
+    g.fillStyle = '#0f1530';
+    g.fillRect(wx, wy, 380, 300);
+    const r = makeRng(77);
+    for (let i = 0; i < 40; i++) {
+      g.fillStyle = `rgba(255,248,220,${(hash(i, stop >> 3) > 0.85 ? 0.3 : 0.85).toFixed(2)})`;
+      g.fillRect(wx + r() * 380, wy + r() * 300, 1.6, 1.6);
+    }
+    g.fillStyle = '#e9e4cf';
+    g.beginPath();
+    g.arc(wx + 290, wy + 80, 30, 0, TAU);
+    g.fill();
+    g.fillStyle = '#0f1530';
+    g.beginPath();
+    g.arc(wx + 302, wy + 72, 26, 0, TAU);
+    g.fill();
+    g.fillStyle = '#4a3428';
+    g.fillRect(wx - 14, wy - 14, 408, 14);
+    g.fillRect(wx - 14, wy, 14, 300);
+    g.fillRect(wx + 380, wy, 14, 300);
+    g.fillRect(wx + 185, wy, 10, 300);
+    g.fillRect(wx, wy + 145, 380, 10);
+    // the sill
+    g.fillStyle = '#6b4630';
+    g.fillRect(60, sillY, W - 120, 22);
+    g.fillStyle = 'rgba(255,220,170,0.25)';
+    g.fillRect(60, sillY, W - 120, 3);
+    // Slip, fired and glazed, sitting by the window
+    const sx = 330;
+    const R = 34;
+    lumpPath(g, sx, sillY - R * 0.95, R * 1.05, R * 0.95, 17, 0, 0.045);
+    clayFill(g, this.tex, sx, sillY - R * 0.95, R * 1.05, R * 0.95, mix(this.clayColor({ heat: 90 }), '#2f8f88', 0.75), { wet: 1, gloss: 1, light: [0.6, -0.7], texAlpha: 0.08 });
+    this.gaze = t > 5 ? [0.8, 0.2] : t > 3 ? [0.9, -0.2] : [0.3, 0];
+    this.mood = t > 7.5 && t < 8.6 ? 'grin' : 'idle';
+    this.drawFace(g, { heat: 0 }, sx + R * 0.4, sillY - R * 1.1, R, 'ball', t > 7.5 && t < 8.3 ? 0 : stop);
+    if (t > 7.5 && t < 8.3) {
+      // a wink: one eye shut
+      g.strokeStyle = '#2a1714';
+      g.lineWidth = 2.5;
+      g.beginPath();
+      g.moveTo(sx + R * 0.4 - 12, sillY - R * 1.12);
+      g.lineTo(sx + R * 0.4 - 3, sillY - R * 1.12);
+      g.stroke();
+    }
+    // the cat strolls in along the sill, stepped on twos
+    const catX = t < 1.5 ? W + 80 : t < 3 ? W + 80 - ((t - 1.5) / 1.5) * 380 : W - 300;
+    const walk = t > 1.5 && t < 3 ? (stop >> 1) % 2 : 0;
+    this.drawSillCat(g, catX, sillY, walk, t > 3 && t < 4.5, t > 8.6 && t < 9.4);
+    // a fresh lump of clay, nosed into view
+    if (t > 4.5) {
+      const lx = t < 6 ? catX - 40 - ((t - 4.5) / 1.5) * 150 : catX - 190;
+      const hop = t > 8.6 && t < 9.4 ? [0, 24, 40, 24, 0][Math.min(4, Math.floor((t - 8.6) * 6))] : 0;
+      const roll = t < 6 ? Math.floor(t * 12) : 0;
+      const lr = 24;
+      lumpPath(g, lx, sillY - lr * 0.9 - hop, lr * 1.05, lr * 0.9, 31, roll, 0.06);
+      clayFill(g, this.tex, lx, sillY - lr * 0.9 - hop, lr * 1.05, lr * 0.9, this.clayColor({ heat: 4 }), { wet: 0.8, light: [0.6, -0.7], texAlpha: 0.2 });
+      if (t > 6.5) {
+        this.mood = t > 6.5 && t < 6.75 ? 'ouch' : t > 8.6 ? 'whee' : 'idle';
+        this.gaze = t < 7.5 ? [-0.8, -0.3] : [-0.9, 0];
+        this.drawFace(g, { heat: 0 }, lx - lr * 0.3, sillY - lr * 1.0 - hop, lr * 1.1, 'ball', stop);
+      }
+    }
+    this.mood = 'idle';
+    // the last card
+    if (t > 10) {
+      g.fillStyle = `rgba(10,6,8,${Math.min(0.75, (t - 10) * 0.6).toFixed(2)})`;
+      g.fillRect(0, top, W, H - top * 2);
+      g.textAlign = 'center';
+      g.font = `20px ${CHALK}`;
+      g.fillStyle = '#efe6d6';
+      g.fillText('...and the studio had a new lump.', W / 2, 230);
+      clayText(g, 'THE END?', W / 2, 300, 46, '#f0a860', 1, 'center');
+      g.textAlign = 'left';
+    }
+    this.drawScratches(g, stop, 0.4);
+    g.font = `bold 13px ${ROUND}`;
+    g.textAlign = 'right';
+    g.fillStyle = 'rgba(255,255,255,0.6)';
+    g.fillText(ui.touch ? 'tap to skip' : 'any key to skip', W - 24, top + 22);
+    g.textAlign = 'left';
+  }
+
+  // the studio cat, drawn plain: body, head, ears and a tail that flicks
+  drawSillCat(g, x, y, walk, sniff, startled) {
+    g.save();
+    g.fillStyle = '#2b2326';
+    // tail
+    g.strokeStyle = '#2b2326';
+    g.lineWidth = 7;
+    g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(x + 52, y - 26);
+    g.quadraticCurveTo(x + 90, y - 40 - (startled ? 30 : 0), x + 82, y - 78 - (startled ? 20 : 0));
+    g.stroke();
+    // body and legs
+    g.beginPath();
+    g.ellipse(x + 20, y - 30, 46, 22, 0, 0, TAU);
+    g.fill();
+    for (const [lx, k] of [[-14, 0], [2, 1], [36, 0], [52, 1]]) g.fillRect(x + lx, y - 16 - (walk === k ? 4 : 0), 8, 16 + (walk === k ? 4 : 0));
+    // head, lowered when it sniffs
+    const hx = x - 28;
+    const hy = y - (sniff ? 30 : 54) - (startled ? 8 : 0);
+    g.beginPath();
+    g.arc(hx, hy, 18, 0, TAU);
+    g.fill();
+    for (const s of [-1, 1]) {
+      g.beginPath();
+      g.moveTo(hx + s * 6, hy - 12);
+      g.lineTo(hx + s * 16, hy - (startled ? 34 : 28));
+      g.lineTo(hx + s * 17, hy - 6);
+      g.closePath();
+      g.fill();
+    }
+    g.fillStyle = '#e8c35a';
+    for (const s of [-1, 1]) {
+      g.beginPath();
+      g.ellipse(hx - 6 + s * 6, hy - 2, 3, startled ? 4.5 : 3.5, 0, 0, TAU);
+      g.fill();
+    }
+    g.restore();
+  }
+
   // scratches, a hair and dust on the film, different every stop frame
   drawScratches(g, stop, amount) {
     if (this.calm) return;
@@ -4472,7 +4921,7 @@ export class View {
         : s.cause === 'cleared'
           ? 'You cleared a bench you built yourself.'
           : s.cause === 'wrapped'
-        ? 'All nine reels are in the can. The studio applauds.'
+        ? 'All fifteen reels are in the can. The gallery applauds.'
         : s.cause === 'fired'
           ? 'Slip was fired solid in the kiln.'
           : 'Slip crumbled. Not enough clay left.';

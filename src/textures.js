@@ -429,6 +429,132 @@ function pot(g, tex, x, base, h, w, color, r, kind) {
   g.fill();
 }
 
+// Acts IV and V dress the same wall as a different room: the glaze room
+// (tiled walls, buckets of glaze, test tiles strung up to dry) and the
+// gallery (whitewashed, framed work, plinths and picture lights).
+export function themedWall(base, tex, theme) {
+  const c = makeCanvas(base.width, base.height);
+  const g = c.getContext('2d');
+  g.drawImage(base, 0, 0);
+  const r = makeRng(theme === 'glaze' ? 301 : 503);
+  const k = KILNS[0];
+  const inKiln = (x, w) => x + w > k.x - 10 && x < k.x + k.w + 10;
+  if (theme === 'glaze') {
+    // a wash of cool tile-green over the plaster (not the windows)
+    g.globalCompositeOperation = 'source-atop';
+    g.fillStyle = 'rgba(120,170,160,0.22)';
+    g.fillRect(0, 0, WALL_W, WALL_H);
+    g.globalCompositeOperation = 'source-over';
+    // glazed wall tiles below the sills
+    for (let y = 290; y < WALL_H; y += 22) {
+      for (let x = (y / 22) % 2 ? 0 : 11; x < WALL_W; x += 22) {
+        if (inKiln(x, 22)) continue;
+        g.fillStyle = r() < 0.5 ? '#bfd9d2' : '#a8cbc2';
+        g.fillRect(x + 1, y + 1, 20, 20);
+        g.fillStyle = 'rgba(255,255,255,0.35)';
+        g.fillRect(x + 3, y + 3, 7, 3);
+      }
+    }
+    // buckets of glaze along the bottom, each with its colour slopped over the rim
+    for (let x = 30; x < WALL_W - 60; x += 70 + r() * 50) {
+      if (inKiln(x, 60)) continue;
+      const col = hex(r.pick(GLAZES));
+      const bw = 44;
+      const by = WALL_H - 64;
+      g.fillStyle = '#d7d2c8';
+      g.beginPath();
+      g.moveTo(x, by);
+      g.lineTo(x + bw, by);
+      g.lineTo(x + bw - 5, by + 58);
+      g.lineTo(x + 5, by + 58);
+      g.closePath();
+      g.fill();
+      g.fillStyle = rgb(shade(col, 0));
+      g.fillRect(x - 2, by - 4, bw + 4, 8);
+      for (let d = 0; d < 3; d++) {
+        const dx = x + 6 + r() * (bw - 12);
+        g.fillRect(dx, by, 4, 8 + r() * 18);
+      }
+      g.fillStyle = 'rgba(60,50,40,0.5)';
+      g.font = 'bold 9px monospace';
+      g.fillText('G' + (1 + Math.floor(r() * 40)), x + 12, by + 34);
+    }
+    // a line of test tiles strung up to dry across the top
+    g.strokeStyle = 'rgba(80,60,40,0.6)';
+    g.lineWidth = 1.5;
+    g.beginPath();
+    g.moveTo(0, 14);
+    for (let x = 0; x <= WALL_W; x += 60) g.quadraticCurveTo(x + 30, 26, x + 60, 14);
+    g.stroke();
+    for (let x = 18; x < WALL_W; x += 34) {
+      const col = hex(GLAZES[Math.floor(r() * GLAZES.length)]);
+      g.fillStyle = '#e8dcc8';
+      g.fillRect(x - 9, 20, 18, 22);
+      g.fillStyle = rgb(col);
+      g.fillRect(x - 9, 20, 18, 14);
+      g.fillStyle = 'rgba(255,255,255,0.4)';
+      g.fillRect(x - 6, 22, 5, 2);
+    }
+  } else {
+    // whitewash over everything but the windows
+    g.globalCompositeOperation = 'source-atop';
+    g.fillStyle = 'rgba(244,240,232,0.62)';
+    g.fillRect(0, 0, WALL_W, WALL_H);
+    g.globalCompositeOperation = 'source-over';
+    // framed work hung in a line, each lit from above
+    const frames = [
+      { x: 40, y: 30, w: 170, h: 110 },
+      { x: 620, y: 26, w: 110, h: 80 },
+      { x: 1040, y: 24, w: 240, h: 70 },
+      { x: 1620, y: 30, w: 250, h: 80 },
+    ];
+    for (const f of frames) {
+      const gl = g.createRadialGradient(f.x + f.w / 2, f.y - 10, 4, f.x + f.w / 2, f.y + f.h / 2, f.w);
+      gl.addColorStop(0, 'rgba(255,236,190,0.55)');
+      gl.addColorStop(1, 'rgba(255,236,190,0)');
+      g.fillStyle = gl;
+      g.fillRect(f.x - f.w / 2, f.y - 20, f.w * 2, f.h + 60);
+      g.fillStyle = '#2b2422';
+      g.fillRect(f.x - 6, f.y - 6, f.w + 12, f.h + 12);
+      g.fillStyle = '#f1ebe0';
+      g.fillRect(f.x, f.y, f.w, f.h);
+      // the work: a few clay-coloured shapes
+      for (let i = 0; i < 4; i++) {
+        g.fillStyle = rgb(hex(r.pick(['#c4643e', '#2f8f88', '#e9b53c', '#4b6cb7', '#7a4b30'])), 0.85);
+        lumpPath(g, f.x + 12 + r() * (f.w - 24), f.y + 12 + r() * (f.h - 24), 8 + r() * f.w * 0.15, 6 + r() * f.h * 0.2, i + f.x, 0, 0.2);
+        g.fill();
+      }
+      // the little lamp over it
+      g.fillStyle = '#3a3330';
+      g.fillRect(f.x + f.w / 2 - 14, f.y - 16, 28, 6);
+    }
+    // a banner over the kiln, now a plinth for the show
+    g.fillStyle = '#7a1f2a';
+    g.fillRect(k.x - 20, k.y - 70, k.w + 40, 40);
+    g.fillStyle = '#f3e7d3';
+    g.font = 'bold 22px sans-serif';
+    g.textAlign = 'center';
+    g.fillText('OPENING NIGHT', k.x + k.w / 2, k.y - 42);
+    g.textAlign = 'left';
+    g.fillStyle = '#efe9df';
+    g.fillRect(k.x - 8, k.y - 16, k.w + 16, k.h + 16);
+    g.fillStyle = 'rgba(0,0,0,0.08)';
+    g.fillRect(k.x + k.w - 20, k.y - 16, 28, k.h + 16);
+    // white plinths along the bottom, each with one piece on it
+    for (let x = 60; x < WALL_W - 80; x += 150 + r() * 70) {
+      if (inKiln(x, 70)) continue;
+      const pw = 54;
+      const ph = 70 + r() * 30;
+      g.fillStyle = '#f4f0e8';
+      g.fillRect(x, WALL_H - ph, pw, ph);
+      g.fillStyle = 'rgba(0,0,0,0.1)';
+      g.fillRect(x + pw - 10, WALL_H - ph, 10, ph);
+      pot(g, tex, x + pw / 2, WALL_H - ph, 30 + r() * 28, 22 + r() * 18, hex(r.pick(GLAZES)), r, 'glazed');
+    }
+  }
+  return c;
+}
+
 // The studio's back wall, one long repeating strip. Windows are left
 // transparent so the sky (which changes with each reel) shows through.
 export function wallLayer(tex) {

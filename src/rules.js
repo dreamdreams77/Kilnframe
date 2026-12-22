@@ -34,7 +34,7 @@
 //                  a bonus.
 //
 // Third-take additions:
-//   campaign     - nine reels in three acts. Every third reel is a finale where
+//   campaign     - fifteen reels in five acts. Every third reel is a finale where
 //                  the pugmill chases Slip down the bench. Finish reel nine and
 //                  the take is a wrap. Overtime (endless) unlocks after that.
 //   ember beetle - walks up the bench toward you, one frame per shot. Leap it,
@@ -82,6 +82,18 @@
 //   ghosts      - a take can be written down as a ghost: the bench it was on,
 //                 the shape it held each frame and its score as it went.
 
+// Ninth-take additions:
+//   Act IV      - the glaze room. Dipping vats sunk in the bench: roll in as a
+//                 ball for a glaze coat, float across flat for points, leap
+//                 them; a coil sinks. Its finale is the slip-caster: a plaster
+//                 mould comes down every fourth frame with a shape cut in it,
+//                 shown a frame early, and Slip has to be that shape.
+//   Act V       - opening night in the gallery. Spotlights on the bench pay
+//                 for a pose you haven't struck in the last few. Its finale is
+//                 the falling gallery: pots topple off the shelves onto marked
+//                 frames. Flat catches one, a coil slips aside, anything else
+//                 gets hit. The campaign now wraps after Act V.
+
 import { makeRng, clamp, hash } from './rng.js';
 
 export const T = {
@@ -98,6 +110,8 @@ export const T = {
   TRIM: 'trim', // trimming arm: LOW / HIGH sweeps on alternate frames
   POLE: 'pole', // drying-rack post: only a coil gets past, by wrapping round it
   SLOT: 'slot', // a narrow slot between two bricks: thread it as a coil, or leap it
+  VAT: 'vat', // a dipping vat of glaze: ball dips for a coat, flat floats, a coil sinks
+  SPOT: 'spot', // a gallery spotlight: strike a pose you haven't struck lately
 };
 
 export const FORMS = ['ball', 'flat', 'spring', 'coil'];
@@ -130,6 +144,12 @@ export const REELS = [
   { name: 'Firing dawn', unlock: ['trimRun', 'beetleGap', 'slotPole'] },
   { name: 'Kiln-light', unlock: [] },
   { name: 'Last light', unlock: [] },
+  { name: 'The morning after', unlock: ['vat'] },
+  { name: 'Glaze room', unlock: ['vatRun', 'vatPole'] },
+  { name: 'The slip-caster', unlock: [] },
+  { name: 'Hanging the show', unlock: ['spot'] },
+  { name: 'Doors open', unlock: ['spotRun', 'spotVat'] },
+  { name: 'Opening night', unlock: [] },
 ];
 export const CAMPAIGN_REELS = REELS.length;
 
@@ -137,12 +157,24 @@ export const ACTS = [
   { name: 'Act I', title: 'The Studio', start: 1 },
   { name: 'Act II', title: 'Night Class', start: 4 },
   { name: 'Act III', title: 'Firing Day', start: 7 },
+  { name: 'Act IV', title: 'The Glaze Room', start: 10 },
+  { name: 'Act V', title: 'Opening Night', start: 13 },
 ];
 export const actOf = (reel) => Math.min(ACTS.length, Math.ceil(reel / 3));
 // every third reel is a finale: the pugmill (act I), the director (act II),
-// then both at once (act III). Overtime goes round the same three.
+// the great kiln (act III), the slip-caster (act IV) and the falling gallery
+// (act V). Overtime goes round the same five.
 export const isFinale = (reel) => reel % 3 === 0;
-export const finaleKind = (reel) => (!isFinale(reel) ? null : reel % 9 === 3 ? 'pugmill' : reel % 9 === 6 ? 'director' : 'kiln');
+export const FINALES = ['pugmill', 'director', 'kiln', 'caster', 'gallery'];
+export const finaleKind = (reel) => (!isFinale(reel) ? null : FINALES[(reel / 3 - 1) % FINALES.length]);
+export const hasCaster = (reel) => finaleKind(reel) === 'caster';
+export const hasGallery = (reel) => finaleKind(reel) === 'gallery';
+// the slip-caster's moulds come down every fourth frame
+export const mouldAt = (i) => i % 4 === 0 && i % SHOTS_PER_REEL !== 0;
+export const castPay = (reel) => 60 * actOf(reel);
+export const castBonus = (reel, missed) => (missed === 0 ? 1200 * actOf(reel) : 0);
+export const catchPay = (reel) => 70 * actOf(reel);
+export const showBonus = (reel, smashed) => (smashed === 0 ? 1200 * actOf(reel) : 0);
 export const hasPugmill = (reel) => finaleKind(reel) === 'pugmill';
 export const hasDirector = (reel) => finaleKind(reel) === 'director';
 export const hasKiln = (reel) => finaleKind(reel) === 'kiln';
@@ -232,6 +264,8 @@ export const COMMISSIONS = [
   { id: 'trim3', text: 'Get past three trimming arms', need: 3, ev: 'trimPass', from: 5 },
   { id: 'wrap2', text: 'Wrap round two drying posts', need: 2, ev: 'wrap', from: 2 },
   { id: 'stretch2', text: 'Stretch a coil over two gaps', need: 2, ev: 'stretch', from: 3 },
+  { id: 'dip2', text: 'Dip into two glaze vats', need: 2, ev: 'dip', from: 10 },
+  { id: 'pose3', text: 'Strike three new poses in the spotlights', need: 3, ev: 'pose', from: 13 },
 ];
 const FIRST_JOBS = ['bridge2', 'under3', 'skim2'];
 export const commissionReward = (reel) => 200 + 100 * reel;
@@ -259,6 +293,8 @@ const JOB_PAT = {
   trim3: 'trim',
   wrap2: 'pole',
   stretch2: 'gap1',
+  dip2: 'vat',
+  pose3: 'spotRun',
 };
 // whether column i counts toward a job: a press has to be coming down as Slip
 // gets there, and a wheel spinning
@@ -283,6 +319,10 @@ function jobCol(cols, i, id) {
       return c.tile === T.POLE;
     case 'stretch2':
       return c.tile === T.GAP && cols[i - 1]?.tile !== T.GAP;
+    case 'dip2':
+      return c.tile === T.VAT;
+    case 'pose3':
+      return c.tile === T.SPOT;
   }
   return false;
 }
@@ -339,6 +379,13 @@ const PATTERNS = {
   slot: () => [{ tile: T.SLOT }, floorCol()],
   poleRun: () => [{ tile: T.POLE }, floorCol(), { tile: T.POLE }, floorCol()],
   slotPole: () => [{ tile: T.SLOT }, floorCol(), { tile: T.POLE }, floorCol()],
+  // a vat is rolled into, floated across or leapt: the frame after is always plain
+  vat: () => [{ tile: T.VAT }, floorCol()],
+  vatRun: () => [{ tile: T.VAT }, floorCol(), { tile: T.VAT }, floorCol()],
+  vatPole: () => [{ tile: T.VAT }, floorCol(), { tile: T.POLE }, floorCol()],
+  spot: () => [{ tile: T.SPOT }, floorCol()],
+  spotRun: () => [{ tile: T.SPOT }, floorCol(), { tile: T.SPOT }, floorCol(), { tile: T.SPOT }, floorCol()],
+  spotVat: () => [{ tile: T.SPOT }, floorCol(), { tile: T.VAT }, floorCol()],
   trimRun: (r) => [
     { tile: T.TRIM, phase0: r.int(TRIM_CYCLE) },
     floorCol(),
@@ -378,12 +425,68 @@ function placeCues(state, from) {
   }
 }
 
+// The slip-caster's moulds: one every fourth frame of its reel, cut in a shape
+// that can get through whatever is on the bench there. Like the cues, they use
+// their own hash so they never shift the layout.
+const SAFE_SHAPES = {
+  [T.FLOOR]: ['ball', 'flat', 'spring', 'coil'],
+  [T.GAP]: ['coil', 'spring'],
+  [T.WIRE]: ['flat', 'coil'],
+  [T.PRESS]: ['flat'],
+  [T.PLATE]: ['ball', 'flat', 'coil'],
+  [T.VENT]: ['ball', 'flat'],
+  [T.PUDDLE]: ['flat', 'coil'],
+  [T.WHEEL]: ['ball'],
+  [T.BOARD]: ['flat', 'ball'],
+  [T.BEETLE]: ['spring'],
+  [T.TRIM]: [],
+  [T.POLE]: ['coil'],
+  [T.SLOT]: ['coil', 'spring'],
+  [T.VAT]: ['ball', 'flat', 'spring'],
+  [T.SPOT]: ['ball', 'flat', 'spring', 'coil'],
+};
+function placeMoulds(state, from) {
+  const cols = state.cols;
+  // it looks two frames ahead, so the last two frames wait for the next pass
+  for (let i = Math.max(from - 2, 1); i < cols.length - 2; i++) {
+    const c = cols[i];
+    if (c.mouldDone) continue;
+    c.mouldDone = true;
+    if (!hasCaster(reelOf(i)) || !mouldAt(i) || i < (state.start || 0) + RUNWAY) continue;
+    let ok = SAFE_SHAPES[c.tile] || [];
+    // a leap has to take off from the frame before, and a wide gap only leaps or stretches
+    if (c.tile === T.GAP && (cols[i - 1]?.tile === T.GAP || cols[i + 1]?.tile === T.GAP)) ok = ok.filter((f) => f !== 'flat');
+    if (c.tile === T.TRIM) ok = [];
+    // a leap takes off from plain bench and needs plain bench under it and to land on
+    const plain = (k) => cols[k] && cols[k].tile === T.FLOOR;
+    if (!plain(i - 1) || !plain(i + 1) || !plain(i + 2)) ok = ok.filter((f) => f !== 'spring');
+    if (c.item === 'drop' && ok.length > 1) ok = ok.filter((f) => f !== 'spring');
+    if (!ok.length) continue;
+    c.mould = ok[Math.floor(hash(state.seed, i, 21) * ok.length)];
+  }
+}
+// The falling gallery: a pot topples onto a plain frame every few frames.
+function placeFalls(state, from) {
+  const cols = state.cols;
+  for (let i = Math.max(from, 1); i < cols.length; i++) {
+    const c = cols[i];
+    if (c.fallDone) continue;
+    c.fallDone = true;
+    if (!hasGallery(reelOf(i)) || c.tile !== T.FLOOR || c.item || i < (state.start || 0) + RUNWAY) continue;
+    if (i - (state.lastFall || -99) < 3 || hash(state.seed, i, 23) > 0.6) continue;
+    c.fall = true;
+    state.lastFall = i;
+  }
+}
+
 export function generate(state, upTo) {
   const r = state.rng;
   const cols = state.cols;
   const from = cols.length;
   generateCols(state, r, cols, upTo);
   placeCues(state, from);
+  placeMoulds(state, from);
+  placeFalls(state, from);
 }
 
 function generateCols(state, r, cols, upTo) {
@@ -631,6 +734,14 @@ export function newRun(seed = (Math.random() * 2 ** 32) >>> 0, opts = {}) {
     grades: [], // { reel, grade, pts }
     kiln: null, // { pots, blasts } during the great firing
     firings: 0,
+    caster: null, // { cast, missed } while the slip-caster's moulds come down
+    gallery: null, // { saved, smashed } while the gallery shelves topple
+    casts: 0,
+    catches: 0,
+    perfectCasts: 0,
+    showsSaved: 0,
+    spots: [],
+    posed: [],
     // tool drafts owed: one after every reel, two per act you skip ahead, one from the apprentice
     draftsOwed: 2 * (actOf(startReel) - 1) + (upg.apprentice ? 1 : 0),
     draftNo: 0,
@@ -646,6 +757,8 @@ export function newRun(seed = (Math.random() * 2 ** 32) >>> 0, opts = {}) {
   if (hasPugmill(startReel)) s.boss = { gap: PUG_START, bites: 0 };
   if (hasDirector(startReel)) s.director = { applause: APPLAUSE_START, hits: 0, misses: 0 };
   if (hasKiln(startReel)) s.kiln = { pots: 0, blasts: 0 };
+  if (hasCaster(startReel)) s.caster = { cast: 0, missed: 0 };
+  if (hasGallery(startReel)) s.gallery = { saved: 0, smashed: 0 };
   // scripted benches: the rehearsal, or a bench from the editor
   if (s.mode === 'rehearsal' || s.mode === 'custom') {
     const body = s.mode === 'rehearsal' ? REHEARSAL : opts.bench || [];
@@ -654,7 +767,7 @@ export function newRun(seed = (Math.random() * 2 ** 32) >>> 0, opts = {}) {
     s.finish = start + s.script.length + 2;
     s.commission = null;
     s.cond = null;
-    s.boss = s.director = s.kiln = null;
+    s.boss = s.director = s.kiln = s.caster = s.gallery = null;
     s.draftsOwed = 0;
     s.heat = s.mode === 'rehearsal' ? 20 : s.heat;
   }
@@ -668,7 +781,7 @@ export const column = (s, i) => {
 };
 
 // Bonus events: anything that shows off. They push the pugmill back.
-export const SHOWY = new Set(['bridge', 'under', 'stamp', 'close', 'clear', 'center', 'skim', 'squish', 'vault', 'duck', 'quench', 'bank', 'hop', 'cue', 'brace', 'wrap', 'thread', 'stretch', 'slither']);
+export const SHOWY = new Set(['bridge', 'under', 'stamp', 'close', 'clear', 'center', 'skim', 'squish', 'vault', 'duck', 'quench', 'bank', 'hop', 'cue', 'brace', 'wrap', 'thread', 'stretch', 'slither', 'dip', 'float', 'pose', 'cast', 'catch']);
 
 // How many gap columns in a row this one is part of.
 function gapRun(s, i) {
@@ -759,7 +872,7 @@ export function shoot(s, choice, quick = 0) {
     } else if (col.tile === T.VENT && ph === 2) {
       s.heat += 10;
       ev.push({ k: 'singe' });
-    } else if (col.tile === T.GAP || col.tile === T.SLOT) {
+    } else if (col.tile === T.GAP || col.tile === T.SLOT || col.tile === T.VAT) {
       pay('clear', 15);
     } else if (col.tile === T.POLE) {
       lose(1, 'bonk', { air: true });
@@ -890,6 +1003,22 @@ export function shoot(s, choice, quick = 0) {
         if (f === 'coil') pay('thread', 40);
         else lose(1, 'bonk', { air: false, slot: true });
         break;
+      case T.VAT:
+        if (f === 'ball') {
+          // dunked in glaze: a fresh coat, and a little cooler
+          s.heat -= 12;
+          if (s.glaze) pay('dip', 40);
+          else {
+            s.glaze = true;
+            pay('dip', 20);
+            ev.push({ k: 'glaze', dipped: true });
+          }
+        } else if (f === 'flat') {
+          pay('float', 25);
+        } else {
+          lose(1, 'sunk');
+        }
+        break;
       case T.BOARD:
         if (f === 'flat') {
           const t = tierOf(s.heat);
@@ -967,6 +1096,48 @@ export function shoot(s, choice, quick = 0) {
         lose(1, 'booed');
         d.applause = 2;
       }
+    }
+  }
+
+  // a gallery spotlight: a pose you haven't struck in the last three pays well
+  if (col.tile === T.SPOT) {
+    const pose = s.inAir ? 'spring' : s.form;
+    const sp = (s.spots ||= []);
+    const fresh = !sp.includes(pose);
+    s.posed ||= [];
+    if (!s.posed.includes(pose)) s.posed.push(pose);
+    pay('pose', fresh ? 60 : 15, { pose, fresh });
+    sp.push(pose);
+    if (sp.length > 3) sp.shift();
+  }
+
+  // the slip-caster's mould comes down: be the shape cut in it
+  if (s.caster && col.mould) {
+    const pose = s.inAir ? 'spring' : s.form;
+    if (pose === col.mould) {
+      s.caster.cast++;
+      s.casts++;
+      pay('cast', castPay(reel), { pose });
+    } else {
+      s.caster.missed++;
+      lose(1, 'moulded', { want: col.mould, pose });
+    }
+  }
+
+  // the falling gallery: flat catches the pot, a coil slips aside
+  if (s.gallery && col.fall && !col.caught) {
+    const pose = s.inAir ? 'spring' : s.form;
+    col.caught = true;
+    if (pose === 'flat') {
+      s.gallery.saved++;
+      s.catches++;
+      pay('catch', catchPay(reel));
+    } else if (pose === 'coil') {
+      ev.push({ k: 'dodge' });
+      s.gallery.smashed++;
+    } else {
+      s.gallery.smashed++;
+      lose(1, 'smashed');
     }
   }
 
@@ -1168,6 +1339,8 @@ const TILE_CODE = {
   [T.TRIM]: 'T',
   [T.POLE]: 'O',
   [T.SLOT]: 'L',
+  [T.VAT]: 'Q',
+  [T.SPOT]: 'Z',
 };
 const CODE_TILE = Object.fromEntries(Object.entries(TILE_CODE).map(([t, c]) => [c, t]));
 const ITEM_CODE = { drop: 'd', scrap: 's', glaze: 'g', sponge: 'p' };
@@ -1245,6 +1418,20 @@ function endReel(s, reel, ev) {
     ev.push({ k: 'ovation', pts, applause: d.applause, standing, hits: d.hits, misses: d.misses });
     s.director = null;
   }
+  if (s.caster) {
+    const pts = castBonus(reel, s.caster.missed);
+    s.score += pts;
+    if (s.caster.missed === 0) s.perfectCasts++;
+    ev.push({ k: 'castEnd', pts, cast: s.caster.cast, missed: s.caster.missed });
+    s.caster = null;
+  }
+  if (s.gallery) {
+    const pts = showBonus(reel, s.gallery.smashed);
+    s.score += pts;
+    if (s.gallery.smashed === 0) s.showsSaved++;
+    ev.push({ k: 'showEnd', pts, saved: s.gallery.saved, smashed: s.gallery.smashed });
+    s.gallery = null;
+  }
   if (s.mode === 'campaign' && reel >= CAMPAIGN_REELS) {
     s.won = true;
     s.alive = false;
@@ -1258,6 +1445,8 @@ function endReel(s, reel, ev) {
   if (hasPugmill(next)) s.boss = { gap: PUG_START, bites: 0 };
   if (hasDirector(next)) s.director = { applause: APPLAUSE_START, hits: 0, misses: 0 };
   if (hasKiln(next)) s.kiln = { pots: 0, blasts: 0 };
+  if (hasCaster(next)) s.caster = { cast: 0, missed: 0 };
+  if (hasGallery(next)) s.gallery = { saved: 0, smashed: 0 };
   s.cond = conditionFor(s.seed, next);
   s.cushionUsed = false;
   if (s.perks.glazer && !s.glaze) {

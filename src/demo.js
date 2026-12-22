@@ -11,6 +11,8 @@ export const SCENES = [
   { caption: 'Outrun the pugmill', reel: 3, shots: 9 },
   { caption: 'Play to the Director', reel: 6, shots: 9 },
   { caption: 'Fire pots into the great kiln', reel: 9, shots: 9 },
+  { caption: 'Be the shape in the mould', reel: 12, shots: 9 },
+  { caption: 'Save the show', reel: 15, shots: 9 },
 ];
 export const sceneSecs = (sc) => sc.shots * SHOT_GAP + 0.6;
 export const LEADER_SECS = COUNT_SECS + SCENES.reduce((a, sc) => a + sceneSecs(sc), 0);
@@ -49,9 +51,13 @@ export function demoPick(s) {
     const c = ahead(s.air + 1);
     if (c.tile === T.WHEEL && wheelSpinning(phase(s.air + 1))) return 'ball';
     if (c.tile === T.POLE || c.tile === T.SLOT) return 'coil';
+    if (c.mould && s.caster) return c.mould;
     return c.tile === T.BEETLE ? 'ball' : 'flat';
   }
   if (c1.cue && s.director) return c1.cue === 'spring' ? 'spring' : c1.cue;
+  if (c1.mould && s.caster) return c1.mould;
+  if (c1.fall && s.gallery) return 'flat';
+  if (c1.tile === T.VAT) return s.glaze ? 'flat' : 'ball';
   if (c1.tile === T.POLE || c1.tile === T.SLOT) return 'coil';
   if (c1.tile === T.GAP && c2.tile === T.GAP) return 'spring';
   if (c1.tile === T.BEETLE && !c1.dead) return 'spring';

@@ -42,9 +42,9 @@ export const HELP = [
   {
     title: 'A take, a campaign, a studio',
     lines: [
-      'Three acts of three reels. Each reel sets a job and grades you S to C.',
+      'Five acts of three reels. Each reel sets a job and grades you S to C.',
       'After each reel, pick a studio tool: it bends one rule for the rest of the take.',
-      'Wrap reel 9 and the campaign is done; Overtime (endless) opens up.',
+      'Wrap reel 15 and the campaign is done; Overtime (endless) opens up.',
       '',
       'Every take pays kiln coins. Spend them at the tool rack on upgrades',
       'that last. Reaching a new act lets you start there next time.',
@@ -89,6 +89,19 @@ export const HELP = [
       'between acts; read them again in the notebook.',
     ],
   },
+  {
+    title: 'Act IV and Act V',
+    lines: [
+      'Act IV is the glaze room. A dipping vat sits in the bench: roll in as a BALL',
+      'and come out glazed, float across FLAT for points, or leap it. A COIL sinks.',
+      'Its finale is the slip-caster: every fourth frame a plaster mould comes down',
+      'with a shape cut in it, shown a frame early. Be that shape, or lose a pellet.',
+      '',
+      'Act V is opening night. Spotlights pay for a pose you have not struck lately.',
+      'In the finale the shelves give way: a shadow marks where a pot will land.',
+      'Go FLAT to catch it. A COIL slips aside. Anything else gets hit.',
+    ],
+  },
 ];
 
 // Letters from the potter who made Slip, left on the bench between acts.
@@ -123,13 +136,33 @@ export const LETTERS = [
     ],
   },
   {
+    id: 'act4',
+    lines: [
+      'The kiln did its work. So did you.',
+      '',
+      'The new owners came round. Before the walls come down,',
+      'they want a show of everything ever fired in here.',
+      'Glaze room first. Everything wants a coat before it hangs.',
+    ],
+  },
+  {
+    id: 'act5',
+    lines: [
+      'Opening night. The pots are on their plinths and the lights are up.',
+      'Half the town is coming.',
+      '',
+      'The shelves went up in a hurry, so watch them.',
+      'If anything falls, catch it. Flat, the way I showed you.',
+    ],
+  },
+  {
     id: 'end',
     lines: [
-      "The kiln's cool. Everything is on the shelf, and so are you.",
+      "The doors are shut and the gallery's dark. Every pot went home with someone.",
       '',
-      "I came in this morning to look. You're the best thing I ever made,",
+      "I kept one back. You're the best thing I ever made,",
       'and I barely made you. You did the rest, a frame at a time.',
-      'Leave the light on for the cat. Thank you for the company.',
+      "There's a shelf by my window now. Leave the light on for the cat.",
     ],
   },
 ];

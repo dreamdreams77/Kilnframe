@@ -12,10 +12,10 @@ Wait too long and the shutter fires anyway.
 Meanwhile the kiln at the back of the room is always on. Heat hardens you, and harder clay scores more,
 right up until it cracks or gets fired solid.
 
-It's a full game now: a **campaign in three acts** with a boss chase at the end of each one, **ember beetles**
+It's a full game now: a **campaign in five acts** with a boss at the end of each one, **ember beetles**
 and **trimming arms** that ask for timing, a **tool draft** after every reel that changes how you play the rest
 of the take, **reel grades**, and a **tool rack** where the kiln coins you earn buy upgrades that last. Wrap
-all nine reels and an endless **Overtime** opens up. Progress saves in the browser.
+all fifteen reels and an endless **Overtime** opens up. Progress saves in the browser.
 
 Each reel can roll a **studio condition** that bends its rules, the Act II finale brings **the Director** and
 his cue cards, **perfect pots** and **flourishes** reward finer play, a **studio notebook** of goals pays
@@ -37,6 +37,12 @@ between acts. A game controller works, the phone buzzes on hits and pots, and th
 colour-blind palettes, reduced motion and a slower shutter. Sound effects, music and vibration all start
 **off**: switch them on in the options or the pause menu.
 
+After Firing Day the story moves on. **Act IV, The Glaze Room** brings **glaze vats** to dip in or float
+over and ends with **the slip-caster**, a machine that lowers plaster moulds you have to fit. **Act V,
+Opening Night** hangs the show in a gallery with **spotlights** that pay for a new pose and ends with
+**the falling gallery**, where pots topple off their plinths and you catch them. Finish all five acts and
+a **bonus scene** plays after the credits; rewatch it any time from the studio notebook.
+
 It runs in any modern browser, on desktop or phone, with no build step.
 
 | | |
@@ -51,7 +57,10 @@ It runs in any modern browser, on desktop or phone, with no build step.
 | ![The opening: Slip pinched out of a lump of clay](docs/intro.jpg) | ![Watching the take back as a flipbook, ready to save as a GIF](docs/flipbook.jpg) |
 | ![The coil wrapped round a drying post, a brick slot ahead](docs/coil.jpg) | ![Racing a friend's ghost: the pale Slip and the lead in the corner](docs/ghost.jpg) |
 | ![A letter from the potter, left on the bench](docs/letter.jpg) | ![The options: sound, music and vibration each on their own switch](docs/options.jpg) |
-| ![Stamped by a press](docs/stamp.jpg) | ![That's a wrap: all nine reels, graded, with the pots you fired](docs/wrap.jpg) |
+| ![Act IV, the glaze room: dipped in a vat and glazed teal](docs/glazeroom.jpg) | ![The slip-caster: a mould comes down and only the right shape fits](docs/caster.jpg) |
+| ![Act V, the gallery: striking a new pose under a spotlight](docs/gallery.jpg) | ![Opening night: a pot falls from its plinth, CATCH it flat](docs/opening.jpg) |
+| ![The bonus scene after the credits](docs/bonus.jpg) | ![The studio notebook's bonus scene page](docs/notebook.jpg) |
+| ![Stamped by a press](docs/stamp.jpg) | ![That's a wrap: every reel graded, with the pots you fired](docs/wrap.jpg) |
 
 ## How to play
 
@@ -210,9 +219,18 @@ with no thermal shock.
 | **III · Firing Day** | 7 | Firing dawn | trimmer runs, gap-then-beetle |
 | | 8 | Kiln-light | everything |
 | | 9 **finale** | Last light | everything, fastest, and the great kiln |
+| **IV · The Glaze Room** | 10 | Grey morning after the firing | glaze vats |
+| | 11 | Cool tube light | vat runs, vat-then-post |
+| | 12 **finale** | Flat plaster light | moulds, and the slip-caster |
+| **V · Opening Night** | 13 | Evening, hanging the show | spotlights |
+| | 14 | Doors open | spotlight runs, spotlight-then-vat |
+| | 15 **finale** | Opening night, spotlights | falling pots, and the falling gallery |
 
-Each act's newest tricks turn up more often in that act. Every reel ends with a ware board and comes with
-its own commission. Finish reel 9 and the take is **a wrap**: you've beaten the campaign.
+Each act's newest tricks turn up more often in that act, and Acts IV and V each get a room of their own:
+a tiled glaze room with buckets and test tiles, then a whitewashed gallery with framed clay pictures and an
+OPENING NIGHT banner. Every reel ends with a ware board and comes with its own commission (Act IV adds
+"dip into two glaze vats", Act V "strike three new poses in the spotlights"). Finish reel 15 and the take
+is **a wrap**: you've beaten the campaign.
 
 Reaching a new act unlocks it on the title slate, so next time you can start a take there. Starting later
 gives you two tool picks for each act you skipped, so you aren't under-equipped.
@@ -233,7 +251,7 @@ and on the reel's title card. Each one has an upside and a catch:
 
 ### Finales: the pugmill
 
-The Act I finale (and every ninth reel in Overtime) belongs to a clay-crusted pugmill (the machine potters use to mix and push out clay) grinds down the
+The Act I finale (and every fifteenth reel in Overtime) belongs to a clay-crusted pugmill (the machine potters use to mix and push out clay) grinds down the
 bench behind Slip. The bar at the bottom of the screen shows how far back it is.
 
 * It **creeps forward** a little every frame, a bit faster each act.
@@ -254,7 +272,7 @@ try again). At the end of the reel each star pays `100 × act`, and a full six s
 
 ### Finales: the great kiln
 
-The Act III finale (and every ninth reel in Overtime) belongs to the great kiln, a brick arch at the right
+The Act III finale (and every fifteenth reel in Overtime) belongs to the great kiln, a brick arch at the right
 of the picture.
 
 * **Every sixth frame it breathes a blast** down the bench. Its door glows white and the screen says so the
@@ -266,10 +284,43 @@ of the picture.
 
 The blasts heat you up and each pot cools you down, so the reel is a rhythm: get hot, fire, brace.
 
+### Glaze vats
+
+From Act IV, wide vats of glaze sit sunk into the bench.
+
+* Roll in as a **ball** and you get dipped: a fresh glaze coat and 12 degrees cooler (+20, or +40 if you were
+  already glazed).
+* Go **flat** and you float across the top (+25).
+* A **coil** sinks and costs a pellet. Leaping clean over a vat is always safe.
+
+### Spotlights
+
+From Act V, gallery spotlights shine down on the bench. Pass under one in any shape (or in the air) and you
+strike a pose. A pose you haven't struck in your last three spotlights pays +60; repeating one pays +15. So
+the spotlights ask you to vary your shapes rather than ride the same one.
+
+### Finales: the slip-caster
+
+The Act IV finale (and every fifteenth reel in Overtime) belongs to the slip-caster. Every fourth frame it
+lowers a **plaster mould** over the bench with a shape cut through it: BALL, FLAT, COIL or LEAP. A label
+shows the shape and a MOULD warning marks the frame before it lands. Be that shape as you pass (a leap
+means in the air) and the clay is cast for `60 × act`. Any other shape gets **moulded** for a pellet.
+Make every cast in the reel and it pays `1,200 × act`. Leap moulds only come where the bench around them
+is plain, so you always have room to jump.
+
+### Finales: the falling gallery
+
+The Act V finale (and every fifteenth reel in Overtime) is opening night, and the plinths are wobbly. Now
+and then a pot topples off; its shadow and a CATCH warning show the frame before it lands. Go **flat** to
+catch it on your clay (`70 × act`), or **coil** out of the way (no pellet, but the pot smashes). Anything
+else and the pot lands on you for a pellet. Save the whole show (catch every pot) for `1,200 × act`.
+
 ### The ending
 
-Finish reel 9 and the campaign closes with a scene: the kiln door swings open on shelves of every pot you
-fired that take, Slip rolls in to look, and the credits roll. Then it's the wrap slate.
+Finish reel 15 and the campaign closes with a scene: the kiln door swings open on shelves of every pot you
+fired that take, Slip rolls in to look, and the credits roll. The first time you wrap, a **bonus scene**
+plays after the credits (no spoilers here). It unlocks on the second page of the studio notebook, where
+**Watch it** plays it again.
 
 ## The rehearsal
 
@@ -372,7 +423,7 @@ Slip comes in five clay bodies. Change it on the title slate once you've found m
 
 ### The studio notebook
 
-Twenty-three goals, from finishing the rehearsal to reaching reel 5 in Overtime, each worth 5 to 30 kiln coins the
+Twenty-eight goals, from finishing the rehearsal to reaching reel 5 in Overtime, each worth 5 to 30 kiln coins the
 first time. Open it from the title slate to see what's ticked.
 
 ### The daily take
@@ -383,11 +434,11 @@ no shop upgrades. It keeps its own best for the day.
 ### Overtime
 
 Once you've wrapped the campaign, **Overtime** on the title slate is an endless take: the reels keep coming,
-the light keeps cycling, every third reel is a finale, and it keeps its own best score.
+the light keeps cycling, every third reel is a finale (the five bosses take turns), and it keeps its own best score.
 
 ### The opening film
 
-At launch the game plays a short film before the clay pinch: a 3-2-1 countdown leader, then four scenes of
+At launch the game plays a short film before the clay pinch: a 3-2-1 countdown leader, then six scenes of
 the game playing itself on real benches, each with a title card. It's drawn live by the game (no video file
 to download), and a tap or any key skips to the title. Leave the title alone for 40 seconds and the film
 plays again, quietly (music only, no sound effects); a tap brings you back. It's left out when reduced motion is on, and **Opening film** in the
@@ -404,7 +455,7 @@ save it.
 ### Music
 
 Each act has its own theme (a bright C major shuffle for Act I, a slow swung A dorian for Act II, a driving
-D mixolydian for Act III), the rehearsal has a gentle one, and each boss has a fight theme that speeds up
+D mixolydian for Act III, a swung E minor for Act IV and a bright B-flat major for Act V), the rehearsal has a gentle one, and each boss has a fight theme that speeds up
 as it closes in. The title and the closing scene have their own too. It's all synthesized live, no audio
 files. Turn the music off (and keep the sound effects) in the pause menu.
 
@@ -440,7 +491,7 @@ shows the gap. The cut slate says who won.
 ### Letters from the potter
 
 A quiet potter made Slip because their hands won't do wheel work any more. They leave a letter at the start
-of Act I, Act II and Act III, and a last one before the closing scene. Each shows once; read them again on the
+of each of the five acts, and a last one before the closing scene. Each shows once; read them again on the
 second page of the studio notebook.
 
 ### Options and accessibility
@@ -463,7 +514,8 @@ Every choice is saved.
 ### Saving
 
 Everything saves in the browser on its own: coins, upgrades, unlocked acts and colours, best scores and the
-kiln log. Clearing the site's data starts you fresh.
+kiln log. Clearing the site's data starts you fresh. A save from the nine-reel version that had wrapped the campaign opens Act IV straight
+away and keeps Overtime; the bonus scene still waits for a wrap of all five acts.
 
 ## The look
 
@@ -546,7 +598,7 @@ defaults, the opening film, saving and loading an older save) with no browser at
 the slates with a stand-in canvas and checks that every menu row lands inside the picture, where it can be
 tapped, and that the whole opening film draws. A third checks the GIF encoder's LZW
 against an independent decoder, and a fourth round-trips ghost codes. The coil, posts, slots, rope work and
-the slower shutter have rule tests of their own, and every reel's job is checked to be doable on the
+the slower shutter have rule tests of their own, and so do Acts IV and V (vats, spotlights, moulds, falling pots, both new bosses and the bonus scene), and every reel's job is checked to be doable on the
 bench it comes with, across 120 seeds and every starting act. Saves from earlier versions, and damaged
 ones, are checked to load.
 

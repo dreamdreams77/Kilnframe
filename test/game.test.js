@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Game, SKINS, skinUnlocked, GOALS, dailySeed } from '../src/game.js';
-import { SHOTS_PER_REEL, T } from '../src/rules.js';
+import { SHOTS_PER_REEL, T, CAMPAIGN_REELS } from '../src/rules.js';
 
 // A Game with no page: a fake clock, a memory store, and silent stand-ins for
 // the renderer and the speaker.
@@ -233,11 +233,13 @@ test('the notebook opens from the title, turns to the letters, and closes', () =
   game.choose('notebook');
   assert.equal(game.mode, 'notebook');
   assert.equal(game.ui(false).goals.length, GOALS.length);
-  game.press('spring');
+  game.press('flat');
   assert.equal(game.mode, 'notebook');
   assert.equal(game.page, 1);
   assert.equal(game.ui(false).letters.length, 3, 'the letters read so far');
-  game.press('ball');
+  game.press('flat');
+  assert.equal(game.page, 2, 'the bonus scene page');
+  game.press('ball'); // still locked: this closes the notebook
   assert.equal(game.mode, 'title');
 });
 
@@ -311,8 +313,8 @@ test('wrapping the campaign plays the closing scene, then the wrap slate', () =>
   game.choose('act1');
   wait(0.5);
   const s = game.run;
-  s.step = s.pos = 9 * SHOTS_PER_REEL - 1;
-  s.kiln = null;
+  s.step = s.pos = CAMPAIGN_REELS * SHOTS_PER_REEL - 1;
+  s.kiln = s.gallery = null;
   flatten(s, 30);
   game.press('ball');
   assert.equal(game.mode, 'letter', "the potter's last letter comes first");
@@ -324,8 +326,60 @@ test('wrapping the campaign plays the closing scene, then the wrap slate', () =>
   assert.equal(game.mode, 'ending');
   wait(2);
   game.press('ball');
+  assert.equal(game.mode, 'bonus', 'the first wrap plays the bonus scene after the credits');
+  assert.equal(game.save.bonus, true);
+  wait(2);
+  game.press('ball');
   assert.equal(game.mode, 'over');
 });
+
+test('the bonus scene plays once after the credits, then from the notebook whenever you like', async () => {
+  const { BONUS_SECS } = await import('../src/game.js');
+  const { game, wait } = rig({ save: { letters: READ, bonus: true, bonusSeen: true, act: 5, won: true } });
+  game.choose('notebook');
+  game.press('flat');
+  game.press('flat');
+  assert.equal(game.page, 2);
+  assert.equal(game.ui(false).bonus, true);
+  game.press('ball');
+  assert.equal(game.mode, 'bonus');
+  wait(BONUS_SECS + 0.5);
+  assert.equal(game.mode, 'notebook', 'it ends back on its page');
+  assert.equal(game.page, 2);
+  game.choose('bonus');
+  assert.equal(game.mode, 'bonus');
+  wait(2);
+  game.back();
+  assert.equal(game.mode, 'notebook');
+});
+
+test('five acts on the title, and a save from before Acts IV and V that wrapped the campaign opens Act IV', () => {
+  const { game } = rig({ save: { v: 3, act: 3, won: true, letters: READ } });
+  const ids = game.menu().items.map((i) => i.id);
+  for (const a of ['act1', 'act2', 'act3', 'act4', 'act5']) assert.ok(ids.includes(a), a);
+  assert.equal(game.menu().items.find((i) => i.id === 'act4').locked, false);
+  assert.equal(game.menu().items.find((i) => i.id === 'act5').locked, true);
+  assert.equal(game.menu().items.find((i) => i.id === 'endless').locked, false, 'Overtime stays open');
+  assert.equal(game.save.bonus, false, 'the bonus scene waits for all five acts');
+});
+
+test('starting at Act V deals the tools of four acts, and the new acts have their own music and letters', async () => {
+  const { themeFor, letterFor } = await import('../src/game.js');
+  const { newRun } = await import('../src/rules.js');
+  const { game, wait } = rig({ save: { act: 5, letters: { ...READ, act4: true, act5: true } } });
+  game.choose('act5');
+  wait(0.5);
+  assert.equal(game.mode, 'draft');
+  assert.equal(game.run.draftsOwed, 8);
+  assert.equal(themeFor('play', newRun(1, { startReel: 10 })), 'act4');
+  assert.equal(themeFor('play', newRun(1, { startReel: 13 })), 'act5');
+  assert.equal(themeFor('play', newRun(1, { startReel: 12 })), 'caster');
+  assert.equal(themeFor('play', newRun(1, { startReel: 15 })), 'gallery');
+  assert.equal(letterFor(10), 'act4');
+  assert.equal(letterFor(13), 'act5');
+  assert.equal(letterFor(11), null);
+});
+
 
 test('the soundtrack follows the screen: acts, bosses, rehearsal, ending', async () => {
   const { themeFor } = await import('../src/game.js');

@@ -48,6 +48,26 @@ export const THEMES = {
     bpm: 104, root: 50, mode: 'phrygian', chords: [0, 1, 0, 6], lead: 'sawtooth', drums: 'toms',
     melody: [0, '-', 1, 0, 3, '-', 1, 0, 4, '-', 3, 1, 0, '-', '-', null, 0, '-', 1, 3, 4, 5, 4, 3, 1, '-', 0, 1, 0, '-', '-', null],
   },
+  // Act IV, the glaze room: cool and glassy, E minor, a lilting six-feel
+  act4: {
+    bpm: 94, root: 64, mode: 'minor', chords: [0, 5, 2, 6], lead: 'sine', drums: 'brush', swing: 0.15,
+    melody: [0, '-', 2, 4, 7, '-', 6, 4, 5, '-', 4, 2, 4, '-', '-', null, 2, '-', 4, 5, 7, '-', 9, 7, 6, 4, 5, 6, 4, '-', '-', null],
+  },
+  // Act V, opening night: B-flat major, a stately walk with a grin in it
+  act5: {
+    bpm: 108, root: 58, mode: 'major', chords: [0, 3, 1, 4], lead: 'triangle', drums: 'studio',
+    melody: [0, 2, 4, 7, 9, '-', 7, 4, 8, '-', 7, 5, 4, '-', 2, null, 3, 4, 5, 7, 9, '-', 11, 9, 7, '-', 5, 4, 2, '-', 0, null],
+  },
+  // the slip-caster: mechanical, every fourth beat a thump, G minor
+  caster: {
+    bpm: 126, root: 55, mode: 'minor', chords: [0, 0, 3, 4], lead: 'square', drums: 'chase',
+    melody: [0, null, 0, 3, 0, null, 0, 4, 0, null, 0, 5, 4, '-', 3, null, 0, null, 0, 3, 0, null, 0, 7, 6, '-', 5, 4, 3, '-', '-', null],
+  },
+  // the falling gallery: a nervous waltz-ish run in D, quickening as pots fall
+  gallery: {
+    bpm: 116, root: 62, mode: 'major', chords: [0, 4, 5, 3], lead: 'triangle', drums: 'drive',
+    melody: [4, 3, 2, 4, 7, '-', 4, null, 5, 4, 3, 5, 8, '-', 5, null, 7, 6, 5, 7, 9, '-', 7, 4, 5, 4, 3, 2, 0, '-', '-', null],
+  },
   ending: {
     bpm: 76, root: 60, mode: 'major', chords: [0, 4, 5, 3], lead: 'sine', drums: 'soft',
     melody: [4, '-', '-', 2, 4, '-', 7, '-', 6, '-', 5, 4, 4, '-', '-', null, 2, '-', 3, 4, 5, '-', 4, 2, 3, '-', 2, 1, 0, '-', '-', null],
