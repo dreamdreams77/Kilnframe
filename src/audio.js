@@ -30,7 +30,7 @@ export class Sound {
     if (!AC) return;
     this.ctx = new AC();
     this.master = this.ctx.createGain();
-    this.master.gain.value = this.muted ? 0 : 0.55;
+    this.master.gain.value = 0.55; // effects and music have their own switches
     this.master.connect(this.ctx.destination);
     const len = this.ctx.sampleRate;
     this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
@@ -38,9 +38,9 @@ export class Sound {
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
   }
 
+  // the sound effects switch; the music has its own
   setMuted(m) {
     this.muted = m;
-    if (this.master) this.master.gain.value = m ? 0 : 0.55;
   }
 
   _noise(t, dur, freq, q, gain, type = 'bandpass', out = this.master) {
@@ -260,7 +260,7 @@ export class Sound {
     for (const e of events) {
       switch (e.k) {
         case 'morph':
-          this.play('squish', { up: e.to === 'ball' });
+          this.play('squish', { up: e.to === 'ball' || e.to === 'coil' });
           break;
         case 'jump':
           this.play('boing');
@@ -283,7 +283,17 @@ export class Sound {
           break;
         case 'fall':
         case 'squash':
+        case 'bonk':
           this.play('thud');
+          break;
+        case 'wrap':
+        case 'thread':
+          this.play('swish');
+          this.play('point');
+          break;
+        case 'stretch':
+        case 'slither':
+          this.play('swish');
           break;
         case 'stamp':
           this.play('stamp');

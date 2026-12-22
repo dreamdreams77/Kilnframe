@@ -25,6 +25,7 @@ import {
   parseBench,
   reelOf,
 } from './rules.js';
+import { newGhost, recordShot, ghostCode, parseGhost, ghostScore, ghostForm, ghostStart } from './ghost.js';
 
 // Which piece of the soundtrack fits what's on screen.
 export function themeFor(mode, run) {
@@ -35,6 +36,7 @@ export function themeFor(mode, run) {
       return 'ending';
     case 'play':
     case 'paused':
+    case 'letter':
     case 'draft': {
       if (!run) return 'title';
       if (run.mode === 'rehearsal') return 'rehearsal';
@@ -62,7 +64,64 @@ export const TILE_NAMES = {
   [T.BOARD]: 'Ware board',
   [T.BEETLE]: 'Beetle',
   [T.TRIM]: 'Trimmer',
+  [T.POLE]: 'Drying post',
+  [T.SLOT]: 'Brick slot',
 };
+
+// Letters from the potter who made Slip, left on the bench between acts.
+export const LETTERS = [
+  {
+    id: 'act1',
+    lines: [
+      'To whoever finds the lump on the bench,',
+      '',
+      "My hands won't do wheel work any more, so I made you instead.",
+      'The studio is yours until Firing Day. Mind the presses.',
+      "They don't mind you.",
+    ],
+  },
+  {
+    id: 'act2',
+    lines: [
+      'You got past the pugmill. It ate my best teapot in 1987.',
+      '',
+      'Night class starts at seven. The Director runs it now.',
+      'He shouts, but he means well. Bow at the end.',
+    ],
+  },
+  {
+    id: 'act3',
+    lines: [
+      'Tomorrow the great kiln opens for the last time.',
+      "They're selling the building after.",
+      '',
+      "I'd like one thing of mine to come out of it whole.",
+      'Bring pots. The kiln likes company.',
+    ],
+  },
+  {
+    id: 'end',
+    lines: [
+      "The kiln's cool. Everything is on the shelf, and so are you.",
+      '',
+      "I came in this morning to look. You're the best thing I ever made,",
+      'and I barely made you. You did the rest, a frame at a time.',
+      'Leave the light on for the cat. Thank you for the company.',
+    ],
+  },
+];
+export const letterFor = (reel) => (reel === ACTS[1].start ? 'act2' : reel === ACTS[2].start ? 'act3' : null);
+
+export const PALETTES = [
+  { id: 'standard', name: 'Standard' },
+  { id: 'deutan', name: 'Red-green safe' },
+  { id: 'tritan', name: 'Blue-yellow safe' },
+];
+export const SHUTTERS = [
+  { v: 1, name: 'Normal' },
+  { v: 1.5, name: 'Slower' },
+  { v: 2, name: 'Slowest' },
+];
 export const ITEM_NAMES = { drop: 'Water', scrap: 'Scrap', glaze: 'Glaze', sponge: 'Sponge' };
 const STARTER_BENCH = 'KF1-FFWFFGFFUFFFR2FFFEFFFFH1FFFB';
 
@@ -127,7 +186,7 @@ const niceDate = (d) => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${Number(d.slice(8
 
 export const HELP = [
   {
-    title: 'Three shapes, one frame at a time',
+    title: 'Four shapes, one frame at a time',
     lines: [
       'Nothing on the bench moves until you pick a shape. Each pick is a shot:',
       'the world steps one frame and Slip enters the next square in that shape.',
@@ -136,6 +195,7 @@ export const HELP = [
       '●  BALL     rolls on, drinks water, soaks up slip, centres on a spinning wheel',
       '▼  FLAT     slides under wires, bridges a gap, gets stamped, fires pots',
       '▲  SPRING   leaps: two frames in the air, lands on the third',
+      '◆  COIL     a rope of clay: wraps drying posts, threads slots, stretches over gaps',
     ],
   },
   {
@@ -199,6 +259,19 @@ export const HELP = [
       'and load a friend\'s the same way.',
     ],
   },
+  {
+    title: 'The coil, ghosts and letters',
+    lines: [
+      'The coil (← or swipe left) is a long rope of clay. Only a coil gets past a',
+      'drying post: it wraps round. It threads brick slots, slips under wires and',
+      'high sweeps, and stretches over a gap up to two wide. Thin clay dries fast,',
+      'so every frame you stay coiled adds heat.',
+      '',
+      'Ghost race: race a faint replay of your best take, today\'s best daily take,',
+      'or a friend\'s take from a code that starts KG1-. The potter leaves letters',
+      'between acts; read them again in the notebook.',
+    ],
+  },
 ];
 
 const DEFAULT_SAVE = {
@@ -218,12 +291,22 @@ const DEFAULT_SAVE = {
   daily: { date: '', best: 0 },
   rehearsed: false,
   bench: STARTER_BENCH, // the bench in the editor, as a code
-  music: true,
+  // sound effects, music and vibration all start off; the player switches them on
+  music: false,
+  vibrate: false,
+  palette: 'standard', // colour-blind palettes: standard, deutan, tritan
+  motion: null, // 'full' or 'reduced'; null follows the device setting
+  slow: 1, // shutter wait multiplier
+  ghosts: { best: '', daily: { date: '', code: '' } },
+  letters: {}, // letters read
 };
 
 export class Game {
-  constructor({ store, view, sound, seed = null, clock = () => 0, today = () => '2026-01-01', intro = false, flip = null }) {
+  constructor({ store, view, sound, seed = null, clock = () => 0, today = () => '2026-01-01', intro = false, flip = null, calm = false }) {
     this.today = today;
+    this.deviceCalm = calm;
+    this.ghost = null; // the ghost being raced
+    this.rec = null; // this take, being written down as a ghost
     this.flip = flip;
     this.store = store;
     this.view = view;
@@ -247,7 +330,7 @@ export class Game {
     this.overAt = 0;
     this.page = 0;
     this.earned = 0;
-    this.muted = !!store.get('muted', false);
+    this.muted = !!store.get('muted', true);
     sound.setMuted(this.muted);
     sound.setMusic?.(this.save.music);
     // the opening: Slip pinched out of a lump of clay
@@ -268,6 +351,8 @@ export class Game {
         upg: { ...(saved.upg || {}) },
         goals: { ...(saved.goals || {}) },
         daily: { ...DEFAULT_SAVE.daily, ...(saved.daily || {}) },
+        ghosts: { best: saved.ghosts?.best || '', daily: { date: '', code: '', ...(saved.ghosts?.daily || {}) } },
+        letters: { ...(saved.letters || {}) },
       });
     else {
       // carry over what the second take kept
@@ -316,6 +401,16 @@ export class Game {
     this.persist();
   }
 
+  // reduced motion: the player's choice, or the device's when they haven't made one
+  get calm() {
+    return this.save.motion ? this.save.motion === 'reduced' : this.deviceCalm;
+  }
+
+  // a buzz in the hand: only when vibration is on
+  haptic(kind) {
+    if (this.save.vibrate) this.onHaptic?.(kind);
+  }
+
   // ------------------------------------------------------------ menus
 
   defaultTitleSel() {
@@ -348,6 +443,7 @@ export class Game {
           label: `Daily take  ·  ${niceDate(today)}`,
           sub: daily ? `today's best ${daily}` : 'a new bench every day, no upgrades',
         });
+        items.push({ id: 'ghosts', label: 'Ghost race', sub: "race your best take, or a friend's" });
         items.push({ id: 'rehearsal', label: 'Rehearsal', sub: sv.rehearsed ? 'practise every move, no cost' : 'new? learn the moves here', col: 2 });
         items.push({ id: 'shop', label: 'Tool rack', sub: 'spend kiln coins on upgrades', right: `${sv.coins} coins`, col: 2 });
         const done = GOALS.filter((g) => sv.goals[g.id]).length;
@@ -357,6 +453,7 @@ export class Game {
         const owned = SKINS.filter((k) => skinUnlocked(sv, k.id)).length;
         items.push({ id: 'skin', label: `Clay: ${sk.name}`, sub: `${owned} of ${SKINS.length} colours found`, right: 'change', col: 2 });
         items.push({ id: 'help', label: 'How to play', sub: 'the rules, page by page', col: 2 });
+        items.push({ id: 'options', label: 'Options', sub: 'sound, music, vibration, colours, motion', col: 2 });
         return { title: 'KILNFRAME', items };
       }
       case 'paused':
@@ -364,13 +461,49 @@ export class Game {
           title: 'PAUSED',
           items: [
             { id: 'resume', label: 'Keep shooting' },
-            { id: 'sound', label: this.muted ? 'Sound: off' : 'Sound: on' },
+            { id: 'sound', label: this.muted ? 'Sound effects: off' : 'Sound effects: on' },
             { id: 'music', label: this.save.music ? 'Music: on' : 'Music: off' },
-            { id: 'fullscreen', label: 'Full screen' },
+            { id: 'vibrate', label: this.save.vibrate ? 'Vibration: on' : 'Vibration: off' },
+            { id: 'options', label: 'More options' },
             { id: 'restart', label: 'Restart this take' },
             { id: 'quit', label: 'Back to the title' },
           ],
         };
+      case 'options': {
+        const pal = PALETTES.find((p) => p.id === sv.palette) || PALETTES[0];
+        const sh = SHUTTERS.find((x) => x.v === sv.slow) || SHUTTERS[0];
+        return {
+          title: 'OPTIONS',
+          items: [
+            { id: 'sound', label: 'Sound effects', right: this.muted ? 'off' : 'on' },
+            { id: 'music', label: 'Music', right: sv.music ? 'on' : 'off' },
+            { id: 'vibrate', label: 'Vibration', right: sv.vibrate ? 'on' : 'off' },
+            { id: 'palette', label: 'Colours', right: pal.name },
+            { id: 'motion', label: 'Motion', right: this.calm ? 'reduced' : 'full' },
+            { id: 'slow', label: 'Shutter', right: sh.name },
+            { id: 'fullscreen', label: 'Full screen' },
+            { id: 'back', label: 'Done' },
+          ],
+        };
+      }
+      case 'ghosts': {
+        const best = parseGhost(sv.ghosts.best);
+        const day = sv.ghosts.daily.date === this.today() ? parseGhost(sv.ghosts.daily.code) : null;
+        return {
+          title: 'GHOST RACE',
+          items: [
+            {
+              id: 'race_best',
+              label: 'Race your best take',
+              sub: best ? `${best.final} points, from ${ACTS[actOf(best.reel) - 1].name}` : 'finish a campaign take first',
+              locked: !best,
+            },
+            { id: 'race_daily', label: "Race today's best daily take", sub: day ? `${day.final} points` : 'play the daily take first', locked: !day },
+            { id: 'race_code', label: 'Race a ghost code', sub: "a friend's take, from a code that starts KG1-" },
+            { id: 'back', label: 'Done' },
+          ],
+        };
+      }
       case 'over': {
         const m = this.run.mode;
         if (m === 'rehearsal')
@@ -382,14 +515,11 @@ export class Game {
               { id: 'quit', label: 'Title' },
             ],
           };
+        const share = this.rec && this.rec.steps >= 8 ? [{ id: 'ghostcode', label: 'Share as a ghost', right: 'KG1- code' }] : [];
         if (m === 'custom')
           return {
             title: this.run.won ? 'BENCH CLEARED' : 'CUT!',
-            items: [
-              { id: 'editor', label: 'Back to the editor' },
-              { id: 'again', label: 'Play it again' },
-              { id: 'quit', label: 'Title' },
-            ],
+            items: [{ id: 'editor', label: 'Back to the editor' }, { id: 'again', label: 'Play it again' }, ...share, { id: 'quit', label: 'Title' }],
           };
         const items = [
           { id: 'again', label: this.run.won ? 'Shoot it again' : 'Another take' },
@@ -397,6 +527,7 @@ export class Game {
           { id: 'quit', label: 'Title' },
         ];
         if ((this.flip?.count || 0) > 4) items.splice(1, 0, { id: 'flipbook', label: 'Watch the flipbook', right: `${this.flip.count} frames` });
+        if (share.length) items.splice(items.length - 1, 0, ...share);
         return { title: this.run.won ? "THAT'S A WRAP!" : 'CUT!', items };
       }
       case 'editor':
@@ -438,14 +569,17 @@ export class Game {
 
   // what the three shape buttons say in each mode
   buttons() {
-    if (this.mode === 'play' || this.mode === 'clapping') return { flat: ['▼ FLAT', '↓ / S'], ball: ['● BALL', '→ / D'], spring: ['▲ SPRING', '↑ / SPACE'] };
-    if (this.mode === 'help') return { flat: ['▶ NEXT', ''], ball: ['● DONE', ''], spring: ['◀ BACK', ''] };
-    if (this.mode === 'notebook') return { flat: ['● DONE', ''], ball: ['● DONE', ''], spring: ['● DONE', ''] };
-    if (this.mode === 'editor') return { flat: ['◀ LEFT', '← / S'], ball: ['● TILE', 'Enter'], spring: ['RIGHT ▶', '→ / W'] };
-    if (this.mode === 'ending' || this.mode === 'intro') return { flat: ['● SKIP', ''], ball: ['● SKIP', ''], spring: ['● SKIP', ''] };
-    if (this.mode === 'flipbook') return { flat: ['◀ STEP', ''], ball: [this.flipPlay ? '● PAUSE' : '● PLAY', ''], spring: ['STEP ▶', ''] };
-    if (this.mode === 'draft') return { flat: ['▶ NEXT', ''], ball: ['● TAKE', ''], spring: ['◀ PREV', ''] };
-    return { flat: ['▼ DOWN', ''], ball: ['● PICK', ''], spring: ['▲ UP', ''] };
+    const back = ['✕ BACK', 'Esc'];
+    if (this.mode === 'play' || this.mode === 'clapping') return { flat: ['▼ FLAT', '↓ / S'], ball: ['● BALL', '→ / D'], spring: ['▲ SPRING', '↑ / SPACE'], coil: ['◆ COIL', '← / A'] };
+    if (this.mode === 'help') return { flat: ['▶ NEXT', ''], ball: ['● DONE', ''], spring: ['◀ BACK', ''], coil: back };
+    if (this.mode === 'notebook') return { flat: ['▶ PAGE', ''], ball: ['● DONE', ''], spring: ['◀ PAGE', ''], coil: back };
+    if (this.mode === 'editor') return { flat: ['◀ LEFT', '← / S'], ball: ['● TILE', 'Enter'], spring: ['RIGHT ▶', '→ / W'], coil: back };
+    if (this.mode === 'ending' || this.mode === 'intro' || this.mode === 'letter') return { flat: ['● SKIP', ''], ball: ['● SKIP', ''], spring: ['● SKIP', ''], coil: ['● SKIP', ''] };
+    if (this.mode === 'flipbook') return { flat: ['◀ STEP', ''], ball: [this.flipPlay ? '● PAUSE' : '● PLAY', ''], spring: ['STEP ▶', ''], coil: back };
+    if (this.mode === 'draft') return { flat: ['▶ NEXT', ''], ball: ['● TAKE', ''], spring: ['◀ PREV', ''], coil: ['', ''] };
+    if (this.mode === 'title') return { flat: ['▼ DOWN', ''], ball: ['● PICK', ''], spring: ['▲ UP', ''], coil: ['⚙ OPTIONS', ''] };
+    if (this.mode === 'over') return { flat: ['▼ DOWN', ''], ball: ['● PICK', ''], spring: ['▲ UP', ''], coil: ['', ''] };
+    return { flat: ['▼ DOWN', ''], ball: ['● PICK', ''], spring: ['▲ UP', ''], coil: back };
   }
 
   // ------------------------------------------------------------ input
@@ -453,15 +587,27 @@ export class Game {
   press(form) {
     this.sound.wake();
     const t = this.clock();
+    // off the bench, the coil button is a way back (or, on the title, to the options)
+    if (form === 'coil' && this.mode !== 'play') {
+      if (this.mode === 'title') return this.choose('options');
+      if (this.mode === 'draft' || this.mode === 'over' || this.mode === 'clapping') return;
+      if (this.mode === 'ending' || this.mode === 'intro' || this.mode === 'letter') form = 'ball';
+      else return this.back();
+    }
     switch (this.mode) {
       case 'play':
         this.waiting = false;
         this.takeShot(form);
         return;
+      case 'letter':
+        return this.closeLetter();
       case 'clapping':
         return;
       case 'notebook':
-        return this.choose('back');
+        if (form === 'ball') return this.choose('back');
+        this.page = (this.page + 1) % 2;
+        this.sound.play('page');
+        return;
       case 'ending':
         if (t - this.endAt > 1.5) this.toOver();
         return;
@@ -518,7 +664,16 @@ export class Game {
       case 'shop':
       case 'help':
       case 'notebook':
+      case 'options':
         return this.choose('back');
+      case 'ghosts':
+        if (this.codeBox) return this.closeCode();
+        return this.choose('back');
+      case 'over':
+        if (this.codeBox) return this.closeCode();
+        return;
+      case 'letter':
+        return this.closeLetter();
       case 'editor':
         if (this.codeBox) return this.closeCode();
         return this.choose('back');
@@ -537,6 +692,7 @@ export class Game {
     const t = this.clock();
     if (this.mode === 'clapping') return;
     if (this.mode === 'intro') return this.endIntro();
+    if (this.mode === 'letter') return this.closeLetter();
     if (this.mode === 'draft' && t < this.draftAt) return;
     if (this.mode === 'editor' && this.editorChoose(id)) return;
     if (this.mode === 'over' && t - this.overAt < 1.3) return;
@@ -549,6 +705,14 @@ export class Game {
       return;
     }
     if (id === 'rehearsal') return this.clap({ mode: 'rehearsal', startReel: 1 });
+    if (id.startsWith('race_')) {
+      if (id === 'race_code') {
+        this.codeBox = { mode: 'load', what: 'ghost', code: '' };
+        return;
+      }
+      const code = id === 'race_best' ? sv.ghosts.best : sv.ghosts.daily.code;
+      return this.raceGhost(parseGhost(code), id === 'race_best' ? 'your best' : "today's best");
+    }
     if (id === 'editor') return this.openEditor();
     if (id.startsWith('act') || id === 'endless' || id === 'daily') {
       const start =
@@ -590,9 +754,49 @@ export class Game {
         this.gifWanted = true;
         return;
       case 'music':
-        sv.music = !sv.music;
-        this.sound.setMusic?.(sv.music);
+        return this.toggleMusic();
+      case 'vibrate':
+        sv.vibrate = !sv.vibrate;
         this.persist();
+        this.haptic('test');
+        return;
+      case 'palette': {
+        const i = PALETTES.findIndex((p) => p.id === sv.palette);
+        sv.palette = PALETTES[(i + 1) % PALETTES.length].id;
+        this.persist();
+        this.sound.play('menu');
+        return;
+      }
+      case 'motion':
+        sv.motion = this.calm ? 'full' : 'reduced';
+        this.persist();
+        this.sound.play('menu');
+        return;
+      case 'slow': {
+        const i = SHUTTERS.findIndex((x) => x.v === sv.slow);
+        sv.slow = SHUTTERS[(i + 1) % SHUTTERS.length].v;
+        this.run.slow = sv.slow;
+        this.persist();
+        this.sound.play('menu');
+        return;
+      }
+      case 'options':
+        this.optFrom = this.mode;
+        this.optSel = this.sel;
+        this.mode = 'options';
+        this.sel = 0;
+        if (this.optFrom !== 'paused') this.view.wipe?.(t);
+        this.sound.play('menu');
+        return;
+      case 'ghosts':
+        this.mode = 'ghosts';
+        this.sel = sv.ghosts.best ? 0 : 2;
+        this.codeBox = null;
+        this.view.wipe?.(t);
+        this.sound.play('menu');
+        return;
+      case 'ghostcode':
+        this.codeBox = { mode: 'share', what: 'ghost', code: ghostCode(this.rec) };
         return;
       case 'fullscreen':
         this.onFullscreen?.();
@@ -621,6 +825,7 @@ export class Game {
       }
       case 'notebook':
         this.mode = 'notebook';
+        this.page = 0;
         this.view.wipe?.(t);
         this.sound.play('page');
         return;
@@ -632,6 +837,13 @@ export class Game {
         this.persist();
         return;
       case 'back':
+        if (this.mode === 'options') {
+          this.mode = this.optFrom === 'paused' ? 'paused' : 'title';
+          this.sel = this.optFrom === 'paused' ? 4 : this.optSel ?? 0;
+          if (this.mode === 'title') this.view.wipe?.(t);
+          this.sound.play('menu');
+          return;
+        }
         if (this.mode === 'flipbook') {
           this.mode = 'over';
           this.overAt = t - 2;
@@ -660,13 +872,23 @@ export class Game {
       case 'again':
         sv.take += 1;
         this.persist();
+        this.codeBox = null;
         return this.clap(this.lastStart);
       case 'quit':
         this.mode = 'title';
+        this.codeBox = null;
+        this.lastStart = { mode: 'campaign', startReel: 1 };
         this.sel = this.defaultTitleSel();
         this.view.wipe?.(t);
         return;
     }
+  }
+
+  toggleMusic() {
+    this.save.music = !this.save.music;
+    this.sound.setMusic?.(this.save.music);
+    this.persist();
+    this.onMute?.(this.muted);
   }
 
   toggleMute() {
@@ -686,10 +908,15 @@ export class Game {
   }
 
   startTake() {
-    const { mode, startReel, daily, bench } = this.lastStart;
-    const seed = daily ? dailySeed(daily) : this.seed ?? undefined;
-    const plain = daily || mode === 'rehearsal' || mode === 'custom';
-    this.run = newRun(seed, { mode, startReel, upg: plain ? {} : this.save.upg, daily: !!daily, bench });
+    const { mode, startReel, daily, bench, ghost } = this.lastStart;
+    const seed = this.lastStart.seed ?? (daily ? dailySeed(daily) : this.seed ?? undefined);
+    const plain = daily || this.lastStart.plain || mode === 'rehearsal' || mode === 'custom';
+    this.run = newRun(seed, { mode, startReel, upg: plain ? {} : this.save.upg, daily: !!daily, bench, slow: this.save.slow });
+    this.ghost = ghost || null;
+    this.raced = null;
+    // write this take down as a ghost (not the rehearsal)
+    const kind = mode === 'custom' ? 'x' : daily || this.lastStart.plain ? 'd' : mode === 'campaign' ? 'c' : null;
+    this.rec = kind ? newGhost(this.run, kind, bench) : null;
     this.goalCoins = 0;
     this.flip?.reset();
     this.wait = 0;
@@ -699,6 +926,64 @@ export class Game {
     this.view.reset(this.clock(), this.run);
     if (this.run.draftsOwed > 0) this.openDraft(0.2);
     else this.mode = 'play';
+    // the potter's first letter, the first time a campaign starts at the beginning
+    if (mode === 'campaign' && !daily && !this.lastStart.plain && startReel === 1) this.queueLetter('act1');
+  }
+
+  // ------------------------------------------------------------ ghosts and letters
+
+  raceGhost(g, who) {
+    if (!g) {
+      this.sound.play('nope');
+      return false;
+    }
+    const start = ghostStart(g, this.today());
+    // a daily ghost from another day races on that day's bench, with no upgrades
+    if (start.daily && dailySeed(start.daily) !== g.seed) {
+      delete start.daily;
+      start.plain = true;
+    }
+    this.codeBox = null;
+    this.clap({ ...start, ghost: { ...g, who } });
+    return true;
+  }
+
+  // the ghost alongside this frame: its shape, its score and how far it leads
+  ghostNow() {
+    const g = this.ghost;
+    if (!g) return null;
+    const n = this.run.step - this.run.start;
+    const score = ghostScore(g, n);
+    return { who: g.who, form: ghostForm(g, n), score, lead: score - this.run.score, done: n >= g.steps, final: g.final };
+  }
+
+  queueLetter(id, then = 'play') {
+    if (this.save.letters[id] && id !== 'end') return false;
+    this.letter = { id, then, at: this.clock() };
+    this.letterFrom = this.mode;
+    this.mode = 'letter';
+    this.view.wipe?.(this.clock());
+    this.sound.play('page');
+    return true;
+  }
+
+  closeLetter() {
+    if (!this.letter) return;
+    if (this.clock() - this.letter.at < 0.6) return; // a beat to see it
+    this.save.letters[this.letter.id] = true;
+    this.persist();
+    const then = this.letter.then;
+    this.letter = null;
+    this.view.wipe?.(this.clock());
+    if (then === 'ending') {
+      this.mode = 'ending';
+      this.endAt = this.clock();
+      return;
+    }
+    if (this.letterFrom === 'draft') return this.nextDraftOrPlay();
+    this.mode = 'play';
+    this.waiting = true;
+    this.wait = 0;
   }
 
   openDraft(delay) {
@@ -715,6 +1000,11 @@ export class Game {
     this.mode = 'play';
     this.waiting = true;
     this.wait = 0;
+    if (this.pendingLetter) {
+      const id = this.pendingLetter;
+      this.pendingLetter = null;
+      this.queueLetter(id);
+    }
   }
 
   // ------------------------------------------------------------ shots
@@ -725,8 +1015,10 @@ export class Game {
     const T = shutterFor(s);
     const quick = choice ? 1 - this.wait / T : 0;
     const ev = shoot(s, choice, quick);
+    recordShot(this.rec, s);
     this.view.onShot(s, ev, t);
     this.sound.shot(ev, s);
+    this.feel(ev);
     this.wait = 0;
     this.ticked = 0;
     let unlocks = false;
@@ -739,6 +1031,7 @@ export class Game {
         this.save.cleanEscape = true;
         unlocks = true;
       }
+      if (e.k === 'reel' && s.mode === 'campaign' && !s.daily && !this.lastStart.plain && letterFor(e.reel)) this.pendingLetter = letterFor(e.reel);
       if (e.k === 'reel' && s.mode === 'campaign') {
         const act = actOf(e.reel);
         if (act > this.save.act) {
@@ -752,6 +1045,21 @@ export class Game {
     if (ev.length > 1) this.checkGoals();
     if (!s.alive) return this.finish();
     if (ev.some((e) => e.k === 'reel') && s.draftsOwed > 0) this.openDraft(0.9);
+    else if (this.pendingLetter) {
+      const id = this.pendingLetter;
+      this.pendingLetter = null;
+      this.queueLetter(id);
+    }
+  }
+
+  // what a shot feels like in the hand
+  feel(ev) {
+    const HURT = new Set(['cut', 'fall', 'squash', 'crack', 'flung', 'burn', 'trimmed', 'bite', 'blast', 'booed', 'bonk']);
+    if (ev.some((e) => e.k === 'bank' && e.perfect)) this.haptic('perfect');
+    else if (ev.some((e) => e.k === 'bank')) this.haptic('pot');
+    else if (ev.some((e) => e.k === 'bite')) this.haptic('bite');
+    else if (ev.some((e) => HURT.has(e.k) && !e.saved)) this.haptic('hit');
+    else if (ev.some((e) => e.k === 'over')) this.haptic('over');
   }
 
   finish() {
@@ -782,8 +1090,29 @@ export class Game {
       if (sv.daily.date !== d) sv.daily = { date: d, best: 0 };
       sv.daily.best = Math.max(sv.daily.best, s.score);
     }
+    // the ghosts: keep the best ones, and settle any race
+    if (this.rec && this.rec.steps >= 8) {
+      const code = ghostCode(this.rec);
+      if (this.rec.kind === 'c' && !this.lastStart.plain) {
+        const old = parseGhost(sv.ghosts.best);
+        if (!old || s.score > old.final) sv.ghosts.best = code;
+      }
+      if (s.daily) {
+        const d = this.lastStart.daily;
+        const old = sv.ghosts.daily.date === d ? parseGhost(sv.ghosts.daily.code) : null;
+        if (!old || s.score > old.final) sv.ghosts.daily = { date: d, code };
+      }
+    }
+    if (this.ghost) {
+      const lead = s.score - this.ghost.final;
+      this.raced = { lead, who: this.ghost.who };
+      this.toast(lead > 0 ? `You beat ${this.ghost.who} by ${lead}` : lead === 0 ? `A dead heat with ${this.ghost.who}` : `${this.ghost.who} wins by ${-lead}`, `ghost ${this.ghost.final}  ·  you ${s.score}`);
+    }
     this.checkGoals(true);
     this.checkUnlocks();
+    this.persist();
+    // the potter's last letter comes before the closing scene
+    if (this.mode === 'ending') this.queueLetter('end', 'ending');
   }
 
   endIntro() {
@@ -906,6 +1235,14 @@ export class Game {
 
   // a code typed or pasted into the load box
   loadCode(code) {
+    if (this.codeBox?.what === 'ghost') {
+      const g = parseGhost(code);
+      if (!g) {
+        this.sound.play('nope');
+        return false;
+      }
+      return this.raceGhost(g, 'your friend');
+    }
     const cols = parseBench(code);
     if (!cols) {
       this.sound.play('nope');
@@ -989,7 +1326,14 @@ export class Game {
       edit: this.mode === 'editor' ? this.edit : null,
       introAt: this.introAt,
       flip: this.mode === 'flipbook' ? { frames: this.flip?.frames || [], idx: this.flipIdx, playing: this.flipPlay } : null,
-      theme: themeFor(this.mode === 'clapping' ? 'title' : this.mode, s),
+      theme: themeFor(this.mode === 'clapping' ? 'title' : this.mode === 'options' && this.optFrom === 'paused' ? 'paused' : this.mode, s),
+      ghost: this.ghostNow(),
+      raced: this.raced,
+      letter: this.letter ? { ...LETTERS.find((l) => l.id === this.letter.id), at: this.letter.at } : null,
+      letters: LETTERS.filter((l) => this.save.letters[l.id]),
+      optFrom: this.optFrom,
+      palette: this.save.palette,
+      calm: this.calm,
       endAt: this.endAt,
       goals: GOALS.map((g) => ({ text: g.text, coins: g.coins, done: !!this.save.goals[g.id] })),
       goalCoins: this.goalCoins || 0,
@@ -1003,8 +1347,8 @@ export class Game {
           ? null
           : s.step - s.start < 24
           ? touch
-            ? 'swipe up to leap, down to flatten, tap to roll'
-            : '→ ball   ↓ flat   ↑ / space spring   ·   M mute   P pause'
+            ? 'swipe up to leap, down to flatten, left to coil, tap to roll'
+            : '→ ball   ↓ flat   ↑ / space spring   ← coil   ·   M mute   P pause'
           : null,
     };
   }

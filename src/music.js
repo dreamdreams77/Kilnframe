@@ -100,7 +100,7 @@ export class Music {
     const c = this.sound.ctx;
     if (!c || !this.bus()) return;
     this.tension = tension;
-    const want = this.on && !this.sound.muted ? id : null;
+    const want = this.on ? id : null;
     const target = want ? (duck ? 0.12 : 0.32) : 0;
     if (want !== this.theme) {
       // fade the old piece out, start the new one on the next beat

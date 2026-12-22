@@ -71,6 +71,17 @@
 //   custom bench - a bench built in the editor, saved as a short code, played
 //                  between a runway and a finish line.
 
+// Seventh-take additions:
+//   the coil    - a fourth shape: a long rope of clay lying along the bench.
+//                 It stretches over a gap up to two wide, slips under wires
+//                 and high sweeps, threads brick slots and wraps round drying
+//                 posts (the only shape that gets past a post). Thin clay
+//                 dries fast, so every frame spent coiled adds heat.
+//   rope work   - a studio condition that fills a reel with posts and slots
+//                 and pays double for coil moves.
+//   ghosts      - a take can be written down as a ghost: the bench it was on,
+//                 the shape it held each frame and its score as it went.
+
 import { makeRng, clamp, hash } from './rng.js';
 
 export const T = {
@@ -85,9 +96,13 @@ export const T = {
   BOARD: 'board', // ware board: press a pot onto it, flat
   BEETLE: 'beetle', // ember beetle meets Slip on this column
   TRIM: 'trim', // trimming arm: LOW / HIGH sweeps on alternate frames
+  POLE: 'pole', // drying-rack post: only a coil gets past, by wrapping round it
+  SLOT: 'slot', // a narrow slot between two bricks: thread it as a coil, or leap it
 };
 
-export const FORMS = ['ball', 'flat', 'spring'];
+export const FORMS = ['ball', 'flat', 'spring', 'coil'];
+// a coil is thin clay, and thin clay dries fast
+export const COIL_HEAT = 2.5;
 export const PRESS_CYCLE = 4;
 export const VENT_CYCLE = 3;
 export const WHEEL_CYCLE = 4;
@@ -107,12 +122,12 @@ export const HEAT_TIERS = [
 
 export const REELS = [
   { name: 'Morning light', unlock: ['gap1', 'plate', 'wire', 'puddle'] },
-  { name: 'Afternoon', unlock: ['press', 'wheel'] },
+  { name: 'Afternoon', unlock: ['press', 'wheel', 'pole', 'slot'] },
   { name: 'Golden hour', unlock: ['beetle'] },
   { name: 'Blue dusk', unlock: ['vent', 'gap2', 'pressPair', 'trim'] },
-  { name: 'Lamp-lit night', unlock: ['gapPlate', 'wireRun', 'puddleGap', 'spinRun'] },
+  { name: 'Lamp-lit night', unlock: ['gapPlate', 'wireRun', 'puddleGap', 'spinRun', 'poleRun'] },
   { name: 'Midnight', unlock: ['beetleRun'] },
-  { name: 'Firing dawn', unlock: ['trimRun', 'beetleGap'] },
+  { name: 'Firing dawn', unlock: ['trimRun', 'beetleGap', 'slotPole'] },
   { name: 'Kiln-light', unlock: [] },
   { name: 'Last light', unlock: [] },
 ];
@@ -150,7 +165,10 @@ export const CONDITIONS = [
   { id: 'heatwave', name: 'Heatwave', text: 'the kiln runs hot, but pots pay half again' },
   { id: 'powercut', name: 'Power cut', text: 'no onion skins to read the next pose, but points pay a quarter more' },
   { id: 'critic', name: 'Visiting critic', text: 'bonuses pay half again, but every hit costs 150 points' },
+  { id: 'ropework', name: 'Rope work', text: 'posts and slots everywhere, and coil moves pay double' },
 ];
+const ROPE_PATS = ['pole', 'slot', 'poleRun', 'slotPole'];
+const COIL_MOVES = new Set(['wrap', 'thread', 'stretch', 'slither']);
 export const conditionInfo = (id) => CONDITIONS.find((c) => c.id === id) || null;
 // reel 1 and the finales are left calm; the rest roll one most of the time
 export function conditionFor(seed, reel) {
@@ -169,6 +187,7 @@ export const comboMult = (clean, step = 8) => Math.min(5, 1 + Math.floor(clean /
 // Seconds the shutter waits before firing on its own. Tightens every reel.
 export const shutterTime = (reel) => Math.max(0.42, 1.3 - 0.1 * (reel - 1));
 // ...plus whatever this take's tools and upgrades buy you.
+// `slow` is the accessibility setting: it stretches the whole wait.
 export const shutterFor = (s) =>
   Math.max(
     0.36,
@@ -176,7 +195,7 @@ export const shutterFor = (s) =>
       (s.shutterBonus || 0) +
       (s.perks?.steady ? 0.15 : 0) -
       (s.cond === 'rush' ? 0.15 : s.cond === 'humid' ? 0.08 : 0),
-  );
+  ) * (s.slow || 1);
 
 // Heat added by the kiln every shot, whatever you do.
 export const ambientHeat = (reel) => (reel >= 4 ? 1.6 : reel >= 3 ? 1.35 : 1.1);
@@ -211,6 +230,8 @@ export const COMMISSIONS = [
   { id: 'bankHot', text: 'Fire a bone-dry pot', need: 1, ev: 'bankHot', from: 3 },
   { id: 'squish2', text: 'Land on two ember beetles', need: 2, ev: 'squish', from: 4 },
   { id: 'trim3', text: 'Get past three trimming arms', need: 3, ev: 'trimPass', from: 5 },
+  { id: 'wrap2', text: 'Wrap round two drying posts', need: 2, ev: 'wrap', from: 2 },
+  { id: 'stretch2', text: 'Stretch a coil over two gaps', need: 2, ev: 'stretch', from: 3 },
 ];
 const FIRST_JOBS = ['bridge2', 'under3', 'skim2'];
 export const commissionReward = (reel) => 200 + 100 * reel;
@@ -262,6 +283,11 @@ const PATTERNS = {
   beetleGap: () => [{ tile: T.GAP }, floorCol(), { tile: T.BEETLE }, floorCol(), floorCol()],
   // a low sweep needs a leap, so a trimming arm gets the same landing room
   trim: (r) => [{ tile: T.TRIM, phase0: r.int(TRIM_CYCLE) }, floorCol(), floorCol()],
+  // a post needs a coil, so the frames after it never need a leap to take off from
+  pole: () => [{ tile: T.POLE }, floorCol()],
+  slot: () => [{ tile: T.SLOT }, floorCol()],
+  poleRun: () => [{ tile: T.POLE }, floorCol(), { tile: T.POLE }, floorCol()],
+  slotPole: () => [{ tile: T.SLOT }, floorCol(), { tile: T.POLE }, floorCol()],
   trimRun: (r) => [
     { tile: T.TRIM, phase0: r.int(TRIM_CYCLE) },
     floorCol(),
@@ -355,6 +381,8 @@ function generateCols(state, r, cols, upTo) {
     // the great firing wants pots: every other stretch of its reel is a ware board
     let name = r.pick(available(reel));
     if (hasKiln(reel) && (state.kilnPat = (state.kilnPat || 0) + 1) % 2 === 0) name = 'boardPat';
+    // rope work: posts and slots turn up far more often
+    else if (reel >= 2 && conditionFor(state.seed, reel) === 'ropework' && r.chance(0.45)) name = r.pick(ROPE_PATS.slice(0, reel >= 5 ? 4 : 2));
     for (const c of PATTERNS[name](r)) {
       const col = { phase0: 0, item: null, ...c };
       // a water drop sizzling on a hot plate: worth it, if you can stand the heat
@@ -539,6 +567,7 @@ export function newRun(seed = (Math.random() * 2 ** 32) >>> 0, opts = {}) {
     draftsOwed: 2 * (actOf(startReel) - 1) + (upg.apprentice ? 1 : 0),
     draftNo: 0,
     commission: null,
+    slow: opts.slow || 1,
     alive: true,
     won: false,
     cause: null,
@@ -571,7 +600,16 @@ export const column = (s, i) => {
 };
 
 // Bonus events: anything that shows off. They push the pugmill back.
-export const SHOWY = new Set(['bridge', 'under', 'stamp', 'close', 'clear', 'center', 'skim', 'squish', 'vault', 'duck', 'quench', 'bank', 'hop', 'cue', 'brace']);
+export const SHOWY = new Set(['bridge', 'under', 'stamp', 'close', 'clear', 'center', 'skim', 'squish', 'vault', 'duck', 'quench', 'bank', 'hop', 'cue', 'brace', 'wrap', 'thread', 'stretch', 'slither']);
+
+// How many gap columns in a row this one is part of.
+function gapRun(s, i) {
+  let a = i;
+  let b = i;
+  while (a > 0 && column(s, a - 1).tile === T.GAP) a--;
+  while (column(s, b + 1).tile === T.GAP) b++;
+  return b - a + 1;
+}
 
 // Take one shot. `choice` is the shape picked for this frame, or null when the
 // shutter fired on its own. `quick` (0..1) is how much shutter time was left,
@@ -587,6 +625,7 @@ export function shoot(s, choice, quick = 0) {
   let bonus = 0;
   let soggySet = false;
   const pay = (k, pts, extra = {}) => {
+    if (s.cond === 'ropework' && COIL_MOVES.has(k)) pts *= 2;
     bonus += pts;
     ev.push({ k, pts, ...extra });
   };
@@ -652,8 +691,10 @@ export function shoot(s, choice, quick = 0) {
     } else if (col.tile === T.VENT && ph === 2) {
       s.heat += 10;
       ev.push({ k: 'singe' });
-    } else if (col.tile === T.GAP) {
+    } else if (col.tile === T.GAP || col.tile === T.SLOT) {
       pay('clear', 15);
+    } else if (col.tile === T.POLE) {
+      lose(1, 'bonk', { air: true });
     } else if (col.tile === T.BEETLE && !col.dead) {
       pay('hop', 15);
     } else if (col.tile === T.TRIM) {
@@ -665,7 +706,7 @@ export function shoot(s, choice, quick = 0) {
   } else {
     const landing = s.inAir;
     s.inAir = false;
-    const f = pick === 'flat' ? 'flat' : 'ball';
+    const f = pick === 'flat' || pick === 'coil' ? pick : 'ball';
     if (landing) ev.push({ k: 'land', form: f });
     // bone-dry clay cracks when it is reshaped
     if (tier === 2 && !landing && f !== s.ground) crack();
@@ -677,7 +718,10 @@ export function shoot(s, choice, quick = 0) {
       case T.GAP: {
         const prev = column(s, s.pos - 1);
         const next = column(s, s.pos + 1);
-        if (f === 'flat' && prev.tile !== T.GAP && next.tile !== T.GAP) {
+        if (f === 'coil' && gapRun(s, s.pos) <= 2) {
+          // a rope of clay reaches across, a frame at a time
+          pay('stretch', 30);
+        } else if (f === 'flat' && prev.tile !== T.GAP && next.tile !== T.GAP) {
           pay('bridge', P.pin ? 100 : 50);
         } else {
           lose(P.apron ? 1 : 2, 'fall');
@@ -685,13 +729,13 @@ export function shoot(s, choice, quick = 0) {
         break;
       }
       case T.PLATE: {
-        const h = f === 'flat' ? 15 : 8;
+        const h = f === 'flat' ? 15 : f === 'coil' ? 12 : 8;
         s.heat += h;
         ev.push({ k: 'sizzle', heat: h });
         break;
       }
       case T.WIRE:
-        if (f === 'flat') pay('under', P.pin ? 60 : 30);
+        if (f === 'flat' || f === 'coil') pay('under', P.pin ? 60 : 30);
         else lose(1, 'cut', { air: false });
         break;
       case T.PRESS:
@@ -700,7 +744,7 @@ export function shoot(s, choice, quick = 0) {
             s.stamps++;
             pay('stamp', P.stamp ? 250 : 100);
           } else {
-            lose(P.apron ? 1 : 2, 'squash');
+            lose(P.apron || f === 'coil' ? 1 : 2, 'squash');
           }
         } else if (ph === 1 || ph === 3) {
           pay('close', 25);
@@ -708,7 +752,7 @@ export function shoot(s, choice, quick = 0) {
         break;
       case T.VENT:
         if (ph === 2) {
-          const h = f === 'flat' ? 30 : 22;
+          const h = f === 'flat' ? 30 : f === 'coil' ? 26 : 22;
           s.heat += h;
           ev.push({ k: 'flare', heat: h });
         } else if (ph === 1) {
@@ -719,6 +763,8 @@ export function shoot(s, choice, quick = 0) {
         s.heat -= 10;
         if (f === 'flat') {
           pay('skim', P.pin ? 40 : 20);
+        } else if (f === 'coil') {
+          pay('slither', 20);
         } else {
           s.soggy = 2;
           soggySet = true;
@@ -758,12 +804,23 @@ export function shoot(s, choice, quick = 0) {
       case T.TRIM:
         if (trimLow(ph)) {
           lose(1, 'trimmed', { air: false, low: true });
-        } else if (f === 'flat') {
+        } else if (f === 'flat' || f === 'coil') {
           pay('duck', 30);
           ev.push({ k: 'trimPass' });
         } else {
           lose(1, 'trimmed', { air: false, low: false });
         }
+        break;
+      case T.POLE:
+        if (f === 'coil') {
+          pay('wrap', 60);
+        } else {
+          lose(1, 'bonk', { air: false });
+        }
+        break;
+      case T.SLOT:
+        if (f === 'coil') pay('thread', 40);
+        else lose(1, 'bonk', { air: false, slot: true });
         break;
       case T.BOARD:
         if (f === 'flat') {
@@ -790,7 +847,7 @@ export function shoot(s, choice, quick = 0) {
     }
 
     if (col.item === 'drop') {
-      let cool = (f === 'flat' ? 36 : 26) + (P.sponge ? 12 : 0) + (s.cond === 'humid' ? 10 : 0);
+      let cool = (f === 'flat' ? 36 : f === 'coil' ? 30 : 26) + (P.sponge ? 12 : 0) + (s.cond === 'humid' ? 10 : 0);
       if (s.glaze) cool = Math.round(cool / 2); // glaze seals the clay
       const dry = tierOf(s.heat) === 2;
       s.heat -= cool;
@@ -799,7 +856,7 @@ export function shoot(s, choice, quick = 0) {
       if (dry) {
         // quenching bone-dry clay: a thrill, and a thermal shock unless you spread out
         pay('quench', 40);
-        if (f !== 'flat') crack({ shock: true });
+        if (f === 'ball') crack({ shock: true });
       }
     } else if (col.item === 'sponge') {
       // a studio sponge: a big, gentle cool-down that never shocks
@@ -865,7 +922,7 @@ export function shoot(s, choice, quick = 0) {
     if (s.inAir) {
       s.heat += 8;
       ev.push({ k: 'updraft', heat: 8 });
-    } else if (s.form === 'flat') {
+    } else if (s.form === 'flat' || s.form === 'coil') {
       pay('brace', 40);
     } else {
       s.heat += 10;
@@ -874,7 +931,7 @@ export function shoot(s, choice, quick = 0) {
   }
 
   if (!soggySet && s.soggy > 0) s.soggy--;
-  const ambient = s.mode === 'rehearsal' ? 0.6 : ambientFor(s, reel);
+  const ambient = (s.mode === 'rehearsal' ? 0.6 : ambientFor(s, reel)) + (s.form === 'coil' && !s.inAir ? COIL_HEAT : 0);
   s.heat = clamp(s.heat + ambient, 0, 100);
 
   // the pugmill: grinds on, lunges at mistakes, falls back from a flourish
@@ -1010,6 +1067,17 @@ export const REHEARSAL = [
   { tile: T.PLATE },
   { tile: T.FLOOR },
   { tile: T.BOARD, tip: 'A ware board: go FLAT on it while warm to fire a pot.' },
+  { tile: T.FLOOR, tip: 'The fourth shape is the COIL: a rope of clay. It dries fast, so uncoil soon after.' },
+  { tile: T.FLOOR },
+  { tile: T.POLE, tip: 'A drying post. Only a COIL gets past it, by wrapping round.' },
+  { tile: T.FLOOR },
+  { tile: T.FLOOR },
+  { tile: T.SLOT, tip: 'A slot between two bricks. Thread it as a COIL, or SPRING over.' },
+  { tile: T.FLOOR },
+  { tile: T.FLOOR },
+  { tile: T.GAP, tip: 'A COIL stretches across a gap up to two wide.' },
+  { tile: T.GAP },
+  { tile: T.FLOOR },
   { tile: T.FLOOR, tip: "That's the lot. Roll off the end of the bench to finish." },
   { tile: T.FLOOR },
 ];
@@ -1030,6 +1098,8 @@ const TILE_CODE = {
   [T.BOARD]: 'B',
   [T.BEETLE]: 'E',
   [T.TRIM]: 'T',
+  [T.POLE]: 'O',
+  [T.SLOT]: 'L',
 };
 const CODE_TILE = Object.fromEntries(Object.entries(TILE_CODE).map(([t, c]) => [c, t]));
 const ITEM_CODE = { drop: 'd', scrap: 's', glaze: 'g', sponge: 'p' };

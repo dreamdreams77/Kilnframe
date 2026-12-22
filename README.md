@@ -29,6 +29,12 @@ The game opens with Slip being **pinched out of a lump** of clay. Every act and 
 **soundtrack**, and after a take you can watch it back as a **flipbook** and save it as a **GIF** to share.
 Put it on your phone's **home screen** and it plays full screen, even offline.
 
+A fourth shape, the **coil**, wraps round drying posts and threads brick slots. **Ghost races** let you race
+your best take, today's best daily take, or a friend's take from a code. A quiet potter leaves **letters**
+between acts. A game controller works, the phone buzzes on hits and pots, and the **options** have
+colour-blind palettes, reduced motion and a slower shutter. Sound effects, music and vibration all start
+**off**: switch them on in the options or the pause menu.
+
 It runs in any modern browser, on desktop or phone, with no build step.
 
 | | |
@@ -41,20 +47,27 @@ It runs in any modern browser, on desktop or phone, with no build step.
 | ![The rehearsal: a chalk tip for every lesson, and the shutter waits](docs/rehearsal.jpg) | ![The great kiln: its door glows the frame before it blasts](docs/kiln.jpg) |
 | ![The bench editor: tap a frame, pick a tile, share the code](docs/editor.jpg) | ![The closing scene: the kiln opens on every pot you fired](docs/ending.jpg) |
 | ![The opening: Slip pinched out of a lump of clay](docs/intro.jpg) | ![Watching the take back as a flipbook, ready to save as a GIF](docs/flipbook.jpg) |
+| ![The coil wrapped round a drying post, a brick slot ahead](docs/coil.jpg) | ![Racing a friend's ghost: the pale Slip and the lead in the corner](docs/ghost.jpg) |
+| ![A letter from the potter, left on the bench](docs/letter.jpg) | ![The options: sound, music and vibration each on their own switch](docs/options.jpg) |
 | ![Stamped by a press](docs/stamp.jpg) | ![That's a wrap: all nine reels, graded, with the pots you fired](docs/wrap.jpg) |
 
 ## How to play
 
-Every input is a shape **and** a shot. Pick the shape Slip should be in for the next frame.
+Every input is a shape **and** a shot. Pick one of four shapes for Slip's next frame.
 
 | Shape | Keys | Touch | What it does |
 |---|---|---|---|
 | ● **Ball** | → D L Enter 1 | tap the picture or **BALL** | The default lump. Rolls on, grabs water drops, clay scraps and glaze, soaks up slip puddles, and is the only shape that centres on a spinning wheel. |
 | ▼ **Flat** | ↓ S J 2 | swipe down or **FLAT** | A pancake. Slides under cutting wires, bridges a one-frame gap, survives a press (and gets stamped for +100), skims slip puddles, and is how you press a pot onto a ware board. Soaks up nearly twice the heat from a hot plate, and gets flung off a spinning wheel. |
 | ▲ **Spring** | ↑ W K Space 3 | swipe up or **SPRING** | A coil pot that leaps. Two frames in the air, lands on the third. Clears gaps, plates and vent flames, but wires still catch you. While airborne, your next pick chooses the shape you land in. |
+| ◆ **Coil** | ← A H C 4 | swipe left or **COIL** | A long rope of clay. The only shape that gets past a **drying post** (it wraps round). Threads a **brick slot**, stretches over a gap up to two wide, slips under wires and high sweeps, and skims slip without going soggy. Thin clay dries fast: every frame you stay coiled adds 2.5 heat. |
 
-**P** or **Esc** pauses (on a phone, tap the **II** button by the shutter), **M** mutes. The pause menu has
-the sound switch too, and lets you restart the take or go back to the title.
+**P** or **Esc** pauses (on a phone, tap the **II** button by the shutter). **M** (or the button under the
+picture) turns all sound on or off. The pause menu has separate switches for sound effects, music and
+vibration, and lets you restart the take or go back to the title.
+
+A **game controller** works too: **A** ball, **B** flat, **Y** spring, **X** coil (or the d-pad), **Start**
+pauses. On the slates the d-pad moves and **A** picks.
 
 On the title, tool rack and other slates, the same three buttons move and pick: **▲ up**, **▼ down**,
 **● pick** (the arrow keys and Enter work too), or just tap the row you want.
@@ -383,6 +396,56 @@ D mixolydian for Act III), the rehearsal has a gentle one, and each boss has a f
 as it closes in. The title and the closing scene have their own too. It's all synthesized live, no audio
 files. Turn the music off (and keep the sound effects) in the pause menu.
 
+### The coil, drying posts and brick slots
+
+From reel 2 the bench has **drying posts** (tall dowels with cups drying on top) and **brick slots** (a lintel
+of bricks with a low, narrow gap under it).
+
+* A **drying post** is too tall to leap and too thin to roll round: only a coil gets past, by wrapping round
+  it (+60). Anything else bonks into it for a pellet.
+* A **brick slot** is threaded by a coil (+40) or leapt; a ball or pancake bonks.
+* A coil **stretches** over a gap up to two wide (+30 a frame), slips under wires and high trimmer sweeps,
+  and **slithers** through slip (+20) without going soggy. A press coming down still catches it (one pellet),
+  and a beetle still burns it. A bone-dry coil doesn't crack when it's quenched.
+* Thin clay dries fast, so each frame on the bench as a coil adds 2.5 heat. Uncoil once you're past.
+
+Some reels roll **Rope work**, a studio condition that fills the bench with posts and slots and pays double for
+every coil move. There are two new commissions: wrap two posts, and stretch over two gaps.
+
+### Ghost races
+
+Every take is written down as a **ghost**: the bench it ran on, the shape it held each frame and its score as
+it went. **Ghost race** on the title lets you race:
+
+* **your best take** (the same bench, with your best run alongside),
+* **today's best daily take**, or
+* **a friend's take**, from a code that starts `KG1-`. After any take, **Share as a ghost** gives you that code.
+
+Everyone moves one square a shot, so the ghost is always level with you; the race is for points. The pale,
+see-through Slip drifts ahead of you when it leads and falls behind when you do, and a panel by your score
+shows the gap. The cut slate says who won.
+
+### Letters from the potter
+
+A quiet potter made Slip because their hands won't do wheel work any more. They leave a letter at the start
+of Act I, Act II and Act III, and a last one before the closing scene. Each shows once; read them again on the
+second page of the studio notebook.
+
+### Options and accessibility
+
+**Options** (on the title, or **More options** in the pause menu, or the ◆ button on the title) has:
+
+* **Sound effects**, **Music** and **Vibration**, each its own switch. All three start off.
+* **Colours**: Standard, Red-green safe or Blue-yellow safe. The colour-blind palettes swap the danger,
+  warning and safe colours (the press and wheel pips, the pugmill's gap, hit labels) for pairs that stay
+  apart, and the press's danger pip gets a ring so colour is never the only clue.
+* **Motion**: reduced motion turns off the gate weave, shake, flicker, shutter flash, light leaks and
+  stop-motion boil. It follows your device's setting until you choose.
+* **Shutter**: Normal, Slower (1.5 times as long) or Slowest (twice as long).
+* **Full screen**.
+
+Every choice is saved.
+
 ### Saving
 
 Everything saves in the browser on its own: coins, upgrades, unlocked acts and colours, best scores and the
@@ -464,8 +527,10 @@ later act, wages, studio conditions, the Director's cues and ovations, perfect p
 great kiln's blasts and firing, the rehearsal's rewinds, and bench codes. A simple bot plays 40 seeds to make sure the generator never builds an impossible
 stretch. A second suite drives the whole game flow (title, clapper, shutter, drafts, pause, the cut slate,
 the shop, unlocks, the notebook, the daily take, the rehearsal, the bench editor and its codes, the closing
-scene, the opening, the flipbook, which theme plays when, saving and loading an older save) with no browser
-at all. A third checks the GIF encoder's LZW against an independent decoder.
+scene, the opening, the flipbook, which theme plays when, ghost races, the letters, the options and their
+defaults, saving and loading an older save) with no browser at all. A third checks the GIF encoder's LZW
+against an independent decoder, and a fourth round-trips ghost codes. The coil, posts, slots, rope work and
+the slower shutter have rule tests of their own.
 
 ## Layout
 
@@ -480,8 +545,9 @@ src/textures.js   procedural fingerprints, crackle, grain, clay lighting, cast s
 src/audio.js      synthesized sound effects
 src/music.js      the soundtrack: a theme per act, boss and scene, scheduled on the audio clock
 src/flipbook.js   keeps the take's frames for the flipbook
+src/ghost.js      writes a take down as a ghost, and reads and writes ghost codes
 src/gif.js        a small GIF encoder (palette, dithering, LZW)
-src/main.js       keys, buttons, swipes and taps, the frame loop, GIF saving, full screen
+src/main.js       keys, buttons, swipes, taps and controllers, vibration, the frame loop, GIF saving, full screen
 manifest.webmanifest, sw.js, icons/   what makes it installable and offline
 test/             node:test suites
 tools/serve.mjs   tiny static server for local play

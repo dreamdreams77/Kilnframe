@@ -44,14 +44,24 @@ const today = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 const flip = new Flipbook();
-const game = new Game({ store, view, sound, seed: seedParam, clock: now, today, intro: !params.has('nointro'), flip });
+const calm = !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+const game = new Game({ store, view, sound, seed: seedParam, clock: now, today, intro: !params.has('nointro'), flip, calm });
 
 const muteBtn = document.getElementById('mute');
 const pauseBtn = document.getElementById('pause');
+// the little button under the picture (and M) turns all sound off or on;
+// the options keep effects and music apart
+const silent = () => game.muted && !game.save.music;
 const syncMute = () => {
-  muteBtn.textContent = game.muted ? 'sound off' : 'sound on';
-  muteBtn.setAttribute('aria-pressed', String(game.muted));
+  muteBtn.textContent = silent() ? 'sound off' : 'sound on';
+  muteBtn.setAttribute('aria-pressed', String(silent()));
 };
+function toggleAll() {
+  const on = silent();
+  if (game.muted === on) game.toggleMute();
+  if (game.save.music !== on) game.toggleMusic();
+  syncMute();
+}
 game.onMute = syncMute;
 syncMute();
 
@@ -72,10 +82,15 @@ const KEYS = {
   KeyL: 'ball',
   Enter: 'ball',
   Digit1: 'ball',
+  ArrowLeft: 'coil',
+  KeyA: 'coil',
+  KeyH: 'coil',
+  KeyC: 'coil',
+  Digit4: 'coil',
 };
 // on the slates the keys move the way you'd expect: up/down (left/right for
 // the tool cards), and Enter, Space or → to pick
-const MENU_KEYS = { Enter: 'ball', Space: 'ball', ArrowLeft: 'spring' };
+const MENU_KEYS = { Enter: 'ball', Space: 'ball', ArrowLeft: 'spring', KeyA: 'spring', KeyC: 'coil', KeyO: 'coil' };
 const DRAFT_KEYS = { ArrowLeft: 'spring', ArrowRight: 'flat', Enter: 'ball', Space: 'ball', ArrowUp: 'spring', ArrowDown: 'flat' };
 const EDITOR_KEYS = { ArrowLeft: 'flat', ArrowRight: 'spring', KeyA: 'flat', KeyD: 'spring', Enter: 'ball', Space: 'ball' };
 addEventListener('keydown', (e) => {
@@ -86,7 +101,7 @@ addEventListener('keydown', (e) => {
     return;
   }
   if (e.code === 'KeyM') {
-    game.toggleMute();
+    toggleAll();
     return;
   }
   if (e.code === 'KeyP' || e.code === 'Escape' || e.code === 'Backspace') {
@@ -131,8 +146,10 @@ function syncButtons() {
   labelled = key;
   const L = game.buttons();
   for (const [f, b] of Object.entries(buttons)) {
-    b.firstChild.textContent = L[f][0];
-    b.querySelector('small').textContent = touch ? '' : L[f][1];
+    const [label, key] = L[f] || ['', ''];
+    b.firstChild.textContent = label;
+    b.querySelector('small').textContent = touch ? '' : key;
+    b.classList.toggle('blank', !label);
   }
   document.body.dataset.mode = game.mode;
 }
@@ -161,10 +178,15 @@ canvas.addEventListener('pointerup', (e) => {
   sound.wake();
   if (game.mode === 'play') {
     if (Math.abs(dy) > 30 && Math.abs(dy) > Math.abs(dx)) game.press(dy < 0 ? 'spring' : 'flat');
+    else if (dx < -30 && Math.abs(dx) > Math.abs(dy)) game.press('coil');
     else game.press('ball');
     return;
   }
-  if (game.mode === 'notebook' || game.mode === 'ending' || game.mode === 'intro') {
+  if (game.mode === 'notebook') {
+    game.press(Math.abs(dx) > 40 ? 'flat' : 'ball');
+    return;
+  }
+  if (game.mode === 'ending' || game.mode === 'intro' || game.mode === 'letter') {
     game.press('ball');
     return;
   }
@@ -191,7 +213,7 @@ const codeMsg = document.getElementById('codemsg');
 const codeGo = document.getElementById('codego');
 let boxShown = null;
 function syncCodeBox() {
-  const cb = game.mode === 'editor' ? game.codeBox : null;
+  const cb = ['editor', 'ghosts', 'over'].includes(game.mode) ? game.codeBox : null;
   if (cb === boxShown) return;
   boxShown = cb;
   box.hidden = !cb;
@@ -199,13 +221,17 @@ function syncCodeBox() {
     codeIn.blur();
     return;
   }
+  const ghost = cb.what === 'ghost';
+  codeIn.setAttribute('aria-label', ghost ? 'Ghost code' : 'Bench code');
   if (cb.mode === 'share') {
-    codeMsg.textContent = 'Your bench as a code. Copy it and send it to a friend.';
+    codeMsg.textContent = ghost
+      ? 'This take as a ghost. Send the code to a friend to race it on the same bench.'
+      : 'Your bench as a code. Copy it and send it to a friend.';
     codeIn.value = cb.code;
     codeIn.readOnly = true;
     codeGo.textContent = 'Copy';
   } else {
-    codeMsg.textContent = 'Paste a bench code (it starts KF1-).';
+    codeMsg.textContent = ghost ? 'Paste a ghost code (it starts KG1-).' : 'Paste a bench code (it starts KF1-).';
     codeIn.value = '';
     codeIn.readOnly = false;
     codeGo.textContent = 'Load';
@@ -213,7 +239,8 @@ function syncCodeBox() {
   }
 }
 function loadTyped() {
-  if (!game.loadCode(codeIn.value)) codeMsg.textContent = "That isn't a bench code. It should start KF1-.";
+  const ghost = game.codeBox?.what === 'ghost';
+  if (!game.loadCode(codeIn.value)) codeMsg.textContent = ghost ? "That isn't a ghost code. It should start KG1-." : "That isn't a bench code. It should start KF1-.";
 }
 codeGo.addEventListener('click', () => {
   if (game.codeBox?.mode === 'load') return loadTyped();
@@ -279,6 +306,51 @@ document.getElementById('gifclose').addEventListener('click', () => {
   gifBox.hidden = true;
 });
 
+// ------------------------------------------------------------------ feel: vibration and controllers
+
+// short buzzes: a knock for a hit, a heavier one for a bite, a flourish for a perfect pot
+const BUZZ = { hit: 40, bite: [60, 40, 90], pot: 25, perfect: [30, 50, 30, 50, 80], over: [90, 60, 140], test: [40, 60, 40] };
+let pad = null;
+game.onHaptic = (kind) => {
+  const p = BUZZ[kind];
+  if (!p) return;
+  try {
+    navigator.vibrate?.(p);
+  } catch {
+    /* no vibration motor */
+  }
+  const act = pad?.vibrationActuator;
+  if (act?.playEffect) {
+    const ms = Array.isArray(p) ? p.reduce((a, b) => a + b, 0) : p;
+    act.playEffect('dual-rumble', { duration: Math.min(ms, 300), strongMagnitude: kind === 'hit' || kind === 'pot' ? 0.4 : 0.8, weakMagnitude: 0.6 }).catch(() => {});
+  }
+};
+
+// A game controller: A ball, B flat, Y spring, X coil (or the d-pad), Start pauses.
+// On the slates the d-pad moves and A picks.
+const PAD_PLAY = { 0: 'ball', 1: 'flat', 3: 'spring', 2: 'coil', 15: 'ball', 13: 'flat', 12: 'spring', 14: 'coil' };
+const PAD_MENU = { 0: 'ball', 13: 'flat', 12: 'spring', 15: 'flat', 14: 'spring', 2: 'coil' };
+let padHeld = {};
+function pollPad() {
+  const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
+  pad = pads[0] || null;
+  if (!pad) return;
+  const map = game.mode === 'play' ? PAD_PLAY : PAD_MENU;
+  const held = {};
+  pad.buttons.forEach((b, i) => {
+    if (!b.pressed) return;
+    held[i] = true;
+    if (padHeld[i]) return;
+    sound.wake();
+    if (i === 9 || (i === 1 && game.mode !== 'play')) game.back();
+    else if (map[i]) {
+      game.press(map[i]);
+      if (game.mode === 'play') flashButton(map[i]);
+    }
+  });
+  padHeld = held;
+}
+
 // ------------------------------------------------------------------ full screen and install
 
 game.onFullscreen = () => {
@@ -300,7 +372,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 
 muteBtn.addEventListener('click', () => {
   sound.wake();
-  game.toggleMute();
+  toggleAll();
   muteBtn.blur(); // so Space goes back to the game
 });
 
@@ -316,8 +388,10 @@ function frame() {
   const t = now();
   const dt = Math.min(0.1, t - last);
   last = t;
+  pollPad();
   game.tick(dt);
   syncButtons();
+  if (muteBtn.textContent !== (silent() ? 'sound off' : 'sound on')) syncMute();
   syncCodeBox();
   if (game.gifWanted) makeGif();
   const ui = game.ui(touch);

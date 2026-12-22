@@ -1,7 +1,7 @@
 // Keeps Kilnframe playable offline once it has been opened from a normal site.
 // The app's own files are cached on install; after that every request is
 // answered from the cache first and refreshed from the network behind it.
-const CACHE = 'kilnframe-v6';
+const CACHE = 'kilnframe-v7';
 const FILES = [
   './',
   './index.html',
@@ -18,6 +18,7 @@ const FILES = [
   './src/textures.js',
   './src/audio.js',
   './src/music.js',
+  './src/ghost.js',
   './src/flipbook.js',
   './src/gif.js',
   './src/rng.js',

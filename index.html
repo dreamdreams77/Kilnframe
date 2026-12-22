@@ -62,12 +62,12 @@
         gap: 14px;
         justify-content: center;
         align-items: center;
-        width: min(100vw, 720px);
+        width: min(100vw, 820px);
         padding: 0 12px;
       }
       .form {
         flex: 1;
-        max-width: 200px;
+        max-width: 190px;
         height: 76px;
         border: 0;
         border-radius: 40px 44px 38px 42px / 38px 40px 44px 40px;
@@ -100,6 +100,12 @@
       }
       .form.spring {
         background: radial-gradient(circle at 65% 30%, #f3cf6d, #e0a93a 55%, #a87418);
+      }
+      .form.coil {
+        background: radial-gradient(circle at 65% 30%, #b88fd0, #8a5fa8 55%, #5c3a75);
+      }
+      .form.blank {
+        visibility: hidden;
       }
       .form.hit,
       .form:active {
@@ -248,6 +254,18 @@
         font: inherit;
         cursor: pointer;
       }
+      /* four buttons on a narrow phone held upright */
+      @media (max-width: 520px) {
+        .controls {
+          gap: 8px;
+          padding: 0 8px;
+        }
+        .form {
+          font-size: 13px;
+          height: 66px;
+          letter-spacing: 0;
+        }
+      }
       /* phones on their side: put the shape buttons over the picture corners */
       @media (orientation: landscape) and (max-height: 520px) {
         body {
@@ -308,6 +326,7 @@
     <div class="controls">
       <button class="form flat" data-form="flat" aria-label="Flat">▼ FLAT<small>↓ / S</small></button>
       <button class="form ball" data-form="ball" aria-label="Ball">● BALL<small>→ / D</small></button>
+      <button class="form coil" data-form="coil" aria-label="Coil">◆ COIL<small>← / A</small></button>
       <button class="form spring" data-form="spring" aria-label="Spring">▲ SPRING<small>↑ / SPACE</small></button>
     </div>
     <div class="meta">

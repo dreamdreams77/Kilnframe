@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  COIL_HEAT,
+  FORMS,
   newRun,
   shoot,
   column,
@@ -169,13 +171,15 @@ function bot(s) {
     const n = s.air + 1;
     const c = ahead(n);
     if (c.tile === T.WHEEL && wheelSpinning(phase(n))) return 'ball';
+    if (c.tile === T.POLE || c.tile === T.SLOT) return 'coil';
     return 'flat';
   }
   const c1 = ahead(1);
   const c2 = ahead(2);
   const c3 = ahead(3);
   const safeLeap = () =>
-    c2.tile !== T.WIRE && c2.tile !== T.TRIM && c3.tile !== T.GAP && c3.tile !== T.TRIM && s.soggy === 0;
+    c2.tile !== T.WIRE && c2.tile !== T.TRIM && c2.tile !== T.POLE && c3.tile !== T.GAP && c3.tile !== T.TRIM && s.soggy === 0;
+  if (c1.tile === T.POLE || c1.tile === T.SLOT) return 'coil';
   if (c1.tile === T.GAP && c2.tile === T.GAP) return 'spring';
   if (c1.tile === T.BEETLE && !c1.dead) return 'spring';
   if (c1.tile === T.TRIM) return trimLow(phase(1)) ? 'spring' : 'flat';
@@ -846,7 +850,8 @@ test('bench codes round-trip, and junk is refused', () => {
   assert.equal(parseBench('KF1-R9'), null, 'a press only has four poses');
   assert.equal(parseBench('KF1-Wd'), null, 'nothing sits on a wire');
   assert.equal(parseBench('KF1-' + 'F'.repeat(80)), null, 'too long');
-  assert.equal(EDIT_TILES.length, 11);
+  assert.equal(EDIT_TILES.length, 13);
+  assert.deepEqual(parseBench('KF1-FOFL'), [{ tile: T.FLOOR, item: null, phase0: 0 }, { tile: T.POLE, item: null, phase0: 0 }, { tile: T.FLOOR, item: null, phase0: 0 }, { tile: T.SLOT, item: null, phase0: 0 }]);
 });
 
 test('a custom bench plays between a runway and a finish line', () => {
@@ -865,4 +870,111 @@ test('a custom bench plays between a runway and a finish line', () => {
 test('the apprentice owes a free tool at the start of a take', () => {
   assert.equal(newRun(2, { upg: { apprentice: 1 } }).draftsOwed, 1);
   assert.equal(newRun(2).draftsOwed, 0);
+});
+
+// ------------------------------------------------------------------ seventh take: the coil
+
+test('the coil is the fourth shape', () => {
+  assert.deepEqual(FORMS, ['ball', 'flat', 'spring', 'coil']);
+  const s = rigged([T.FLOOR]);
+  shoot(s, 'coil');
+  assert.equal(s.form, 'coil');
+  assert.ok(s.last.some((e) => e.k === 'morph' && e.to === 'coil'));
+});
+
+test('only a coil gets past a drying post, by wrapping round it', () => {
+  const a = rigged([T.POLE]);
+  shoot(a, 'coil');
+  assert.equal(a.mass, 4);
+  assert.ok(a.last.some((e) => e.k === 'wrap' && e.pts === 60));
+  for (const pick of ['ball', 'flat']) {
+    const b = rigged([T.POLE]);
+    shoot(b, pick);
+    assert.equal(b.mass, 3, pick);
+    assert.ok(b.last.some((e) => e.k === 'bonk'));
+  }
+  // a post is too tall to leap
+  const c = rigged([T.FLOOR, T.POLE, T.FLOOR]);
+  shoot(c, 'spring');
+  shoot(c, null);
+  assert.equal(c.mass, 3);
+  assert.ok(c.last.some((e) => e.k === 'bonk' && e.air));
+});
+
+test('a brick slot is threaded as a coil or leapt', () => {
+  const a = rigged([T.SLOT]);
+  shoot(a, 'coil');
+  assert.ok(a.last.some((e) => e.k === 'thread'));
+  assert.equal(a.mass, 4);
+  const b = rigged([T.FLOOR, T.SLOT, T.FLOOR]);
+  shoot(b, 'spring');
+  shoot(b, null);
+  assert.equal(b.mass, 4);
+  assert.ok(b.last.some((e) => e.k === 'clear'));
+  const c = rigged([T.SLOT]);
+  shoot(c, 'ball');
+  assert.equal(c.mass, 3);
+});
+
+test('a coil stretches over a gap up to two wide, but not three', () => {
+  const a = rigged([T.GAP, T.GAP, T.FLOOR]);
+  shoot(a, 'coil');
+  shoot(a, 'coil');
+  assert.equal(a.mass, 4);
+  assert.ok(a.last.some((e) => e.k === 'stretch'));
+  const b = rigged([T.GAP, T.GAP, T.GAP, T.FLOOR]);
+  shoot(b, 'coil');
+  assert.ok(b.last.some((e) => e.k === 'fall'));
+});
+
+test('a coil slips under wires and high sweeps, and skims slip without going soggy', () => {
+  const a = rigged([T.WIRE, { tile: T.TRIM, phase0: 1 }, T.PUDDLE]);
+  shoot(a, 'coil');
+  shoot(a, 'coil');
+  shoot(a, 'coil');
+  assert.equal(a.mass, 4);
+  assert.equal(a.soggy, 0);
+  assert.ok(a.last.some((e) => e.k === 'slither'));
+  // a press coming down catches a coil, but only takes one pellet
+  const b = rigged([{ tile: T.PRESS, phase0: 1 }]);
+  shoot(b, 'coil');
+  assert.equal(b.mass, 3);
+});
+
+test('thin clay dries fast: staying coiled adds heat every frame', () => {
+  const a = rigged([T.FLOOR, T.FLOOR, T.FLOOR]);
+  const b = rigged([T.FLOOR, T.FLOOR, T.FLOOR]);
+  for (let i = 0; i < 3; i++) {
+    shoot(a, 'coil');
+    shoot(b, 'ball');
+  }
+  assert.ok(Math.abs(a.heat - b.heat - 3 * COIL_HEAT) < 1e-9);
+});
+
+test('a bone-dry coil does not crack when quenched', () => {
+  const s = rigged([{ tile: T.FLOOR, item: 'drop' }]);
+  s.heat = 80;
+  s.form = s.ground = 'coil';
+  shoot(s, 'coil');
+  assert.equal(s.mass, 4);
+  assert.ok(s.last.some((e) => e.k === 'quench'));
+});
+
+test('rope work fills a reel with posts and slots and pays double for coil moves', () => {
+  let seed = 1;
+  while (conditionFor(seed, 2) !== 'ropework') seed++;
+  const s = newRun(seed);
+  column(s, 2 * SHOTS_PER_REEL);
+  const posts = s.cols.slice(SHOTS_PER_REEL, 2 * SHOTS_PER_REEL).filter((c) => c.tile === T.POLE || c.tile === T.SLOT).length;
+  assert.ok(posts >= 3, `only ${posts} posts and slots`);
+  const r = rigged([T.POLE]);
+  r.cond = 'ropework';
+  shoot(r, 'coil');
+  assert.ok(r.last.some((e) => e.k === 'wrap' && e.pts === 120));
+});
+
+test('the slower shutter setting stretches the wait', () => {
+  const a = newRun(3);
+  const b = newRun(3, { slow: 1.5 });
+  assert.ok(Math.abs(shutterFor(b) - 1.5 * shutterFor(a)) < 1e-9);
 });

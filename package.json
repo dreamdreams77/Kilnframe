@@ -1,6 +1,6 @@
 {
   "name": "kilnframe",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "description": "A stop-motion claymation arcade runner in three acts. The world moves one frame per shot.",
   "type": "module",

@@ -5,7 +5,9 @@ import { SHOTS_PER_REEL, T } from '../src/rules.js';
 
 // A Game with no page: a fake clock, a memory store, and silent stand-ins for
 // the renderer and the speaker.
-function rig(saved = {}, day = '2026-12-22') {
+// the potter's letters are marked read, so takes start straight away
+const READ = { act1: true, act2: true, act3: true };
+function rig(saved = { save: { letters: READ } }, day = '2026-12-22') {
   const mem = { ...saved };
   const store = { get: (k, d) => (k in mem ? mem[k] : d), set: (k, v) => (mem[k] = v) };
   const sounds = [];
@@ -226,12 +228,16 @@ test('the daily take uses the date for its bench, skips upgrades, and keeps its 
   assert.match(row.sub, /best/);
 });
 
-test('the notebook opens from the title and any key closes it', () => {
+test('the notebook opens from the title, turns to the letters, and closes', () => {
   const { game } = rig();
   game.choose('notebook');
   assert.equal(game.mode, 'notebook');
   assert.equal(game.ui(false).goals.length, GOALS.length);
   game.press('spring');
+  assert.equal(game.mode, 'notebook');
+  assert.equal(game.page, 1);
+  assert.equal(game.ui(false).letters.length, 3, 'the letters read so far');
+  game.press('ball');
   assert.equal(game.mode, 'title');
 });
 
@@ -309,6 +315,10 @@ test('wrapping the campaign plays the closing scene, then the wrap slate', () =>
   s.kiln = null;
   flatten(s, 30);
   game.press('ball');
+  assert.equal(game.mode, 'letter', "the potter's last letter comes first");
+  assert.equal(game.ui(false).letter.id, 'end');
+  wait(1);
+  game.press('ball');
   assert.equal(game.mode, 'ending');
   game.press('ball'); // too early to skip
   assert.equal(game.mode, 'ending');
@@ -365,7 +375,7 @@ test('the intro plays at launch and any tap skips it', () => {
 
 test('the flipbook plays back the take and can be stepped through', async () => {
   const flip = { frames: [], count: 0, reset() { this.frames = []; this.count = 0; } };
-  const mem = {};
+  const mem = { save: { letters: READ } };
   const store = { get: (k, d) => (k in mem ? mem[k] : d), set: (k, v) => (mem[k] = v) };
   const sound = { wake() {}, play() {}, shot() {}, setMuted() {}, setMusic() {} };
   const view = { reset() {}, onShot() {}, wipe() {}, nudge() {}, onPerk() {} };
@@ -402,4 +412,191 @@ test('the flipbook plays back the take and can be stepped through', async () => 
   assert.equal(game.gifWanted, true);
   game.back();
   assert.equal(game.mode, 'over');
+});
+
+// ------------------------------------------------------------------ seventh take
+
+test('every take is written down as a ghost, and the best one is kept', () => {
+  const { game, wait, mem } = rig();
+  game.choose('act1');
+  wait(0.5);
+  flatten(game.run);
+  for (let i = 0; i < 20; i++) game.press(i % 3 ? 'ball' : 'coil');
+  game.run.mass = 1;
+  game.run.cols[game.run.pos + 1] = { tile: T.WIRE, item: null, phase0: 0 };
+  game.press('ball');
+  assert.equal(game.mode, 'over');
+  const best = mem.save.ghosts.best;
+  assert.match(best, /^KG1-c/);
+  wait(1.5);
+  assert.ok(game.menu().items.some((i) => i.id === 'ghostcode'));
+  game.choose('ghostcode');
+  assert.equal(game.codeBox.code, best);
+});
+
+test('racing your best take runs the same bench with the ghost alongside', () => {
+  const { game, wait } = rig();
+  game.choose('act1');
+  wait(0.5);
+  flatten(game.run);
+  const seed = game.run.seed;
+  for (let i = 0; i < 12; i++) game.press('ball');
+  game.run.mass = 1;
+  game.run.cols[game.run.pos + 1] = { tile: T.WIRE, item: null, phase0: 0 };
+  game.press('ball');
+  wait(1.5);
+  game.choose('quit');
+  game.choose('ghosts');
+  assert.equal(game.mode, 'ghosts');
+  game.choose('race_best');
+  wait(0.5);
+  assert.equal(game.mode, 'play');
+  assert.equal(game.run.seed, seed);
+  const gh = game.ui(false).ghost;
+  assert.equal(gh.who, 'your best');
+  assert.equal(gh.form, 'ball');
+  flatten(game.run);
+  game.press('ball');
+  assert.ok(Number.isFinite(game.ui(false).ghost.lead));
+  game.run.mass = 1;
+  game.run.cols[game.run.pos + 1] = { tile: T.WIRE, item: null, phase0: 0 };
+  game.press('ball');
+  assert.ok(game.raced);
+  assert.ok(game.toasts.some((t) => /your best/.test(t.text)));
+});
+
+test("a friend's ghost code is raced from the ghost menu; junk is refused", () => {
+  const { game, wait, sounds } = rig();
+  game.choose('ghosts');
+  game.choose('race_code');
+  assert.equal(game.codeBox.what, 'ghost');
+  assert.equal(game.loadCode('nonsense'), false);
+  assert.ok(sounds.includes('nope'));
+  assert.equal(game.loadCode('KG1-x1.1.FFOFF.B4C.0'), true);
+  wait(0.5);
+  assert.equal(game.mode, 'play');
+  assert.equal(game.run.mode, 'custom');
+  assert.equal(game.ui(false).ghost.who, 'your friend');
+});
+
+test("the potter's letters: the first at the start, the next when Act II begins", () => {
+  const { game, wait, mem } = rig({ save: {} });
+  game.choose('act1');
+  wait(0.5);
+  assert.equal(game.mode, 'letter');
+  assert.equal(game.ui(false).letter.id, 'act1');
+  game.press('ball'); // a beat before it can close
+  assert.equal(game.mode, 'letter');
+  wait(1);
+  game.press('ball');
+  assert.equal(game.mode, 'play');
+  assert.equal(mem.save.letters.act1, true);
+  const s = game.run;
+  flatten(s, 4 * SHOTS_PER_REEL);
+  s.boss = null;
+  s.step = s.pos = 3 * SHOTS_PER_REEL - 1;
+  game.press('ball');
+  assert.equal(game.mode, 'draft');
+  wait(1);
+  game.press('ball');
+  assert.equal(game.mode, 'letter');
+  assert.equal(game.ui(false).letter.id, 'act2');
+  // read once: it doesn't come back next take
+  wait(1);
+  game.press('ball');
+  game.back();
+  game.choose('restart');
+  wait(0.5);
+  assert.equal(game.mode, 'play');
+});
+
+test('sound effects, music and vibration start off, and each switches on and off', () => {
+  const { game, wait, mem } = rig();
+  const buzz = [];
+  game.onHaptic = (k) => buzz.push(k);
+  // a new player hears and feels nothing until they turn it on
+  assert.equal(game.muted, true);
+  assert.equal(game.save.music, false);
+  assert.equal(game.save.vibrate, false);
+  game.choose('act1');
+  wait(0.5);
+  flatten(game.run);
+  game.run.cols[game.run.pos + 1] = { tile: T.WIRE, item: null, phase0: 0 };
+  game.press('ball');
+  assert.deepEqual(buzz, [], 'no buzz with vibration off');
+  // switched on from the pause menu
+  game.back();
+  const ids = game.menu().items.map((i) => i.id);
+  for (const id of ['sound', 'music', 'vibrate', 'options']) assert.ok(ids.includes(id), id);
+  for (const id of ['sound', 'music', 'vibrate']) game.choose(id);
+  assert.equal(game.muted, false);
+  assert.equal(mem.muted, false);
+  assert.equal(mem.save.music, true);
+  assert.equal(mem.save.vibrate, true);
+  game.choose('resume');
+  game.run.cols[game.run.pos + 1] = { tile: T.WIRE, item: null, phase0: 0 };
+  game.press('ball');
+  assert.ok(buzz.includes('hit'));
+  // and off again from the options on the title
+  game.back();
+  game.choose('quit');
+  game.choose('options');
+  assert.equal(game.mode, 'options');
+  for (const id of ['sound', 'music', 'vibrate']) game.choose(id);
+  assert.equal(mem.muted, true);
+  assert.equal(mem.save.music, false);
+  assert.equal(mem.save.vibrate, false);
+  game.choose('back');
+  assert.equal(game.mode, 'title');
+});
+
+test("a player's saved sound choices win over the new defaults", () => {
+  const { game } = rig({ muted: false, save: { music: true, vibrate: true, letters: READ } });
+  assert.equal(game.muted, false);
+  assert.equal(game.save.music, true);
+  assert.equal(game.save.vibrate, true);
+});
+
+test('colours, motion and a slower shutter are saved, and the shutter setting reaches the take', () => {
+  const { game, wait, mem } = rig();
+  game.choose('options');
+  game.choose('palette');
+  assert.equal(mem.save.palette, 'deutan');
+  game.choose('palette');
+  assert.equal(game.ui(false).palette, 'tritan');
+  assert.equal(game.ui(false).calm, false);
+  game.choose('motion');
+  assert.equal(game.ui(false).calm, true);
+  game.choose('slow');
+  assert.equal(mem.save.slow, 1.5);
+  game.choose('back');
+  game.choose('act1');
+  wait(0.5);
+  assert.equal(game.run.slow, 1.5);
+});
+
+test('the device setting for reduced motion is followed until the player picks', async () => {
+  const mem = {};
+  const store = { get: (k, d) => (k in mem ? mem[k] : d), set: (k, v) => (mem[k] = v) };
+  const sound = { wake() {}, play() {}, shot() {}, setMuted() {}, setMusic() {} };
+  const view = { reset() {}, onShot() {}, wipe() {}, nudge() {}, onPerk() {} };
+  const game = new Game({ store, view, sound, calm: true });
+  assert.equal(game.calm, true);
+  game.choose('options');
+  game.choose('motion');
+  assert.equal(game.calm, false);
+});
+
+test('the coil button: a shape in a take, the options on the title, a way back elsewhere', () => {
+  const { game, wait } = rig();
+  assert.equal(game.buttons().coil[0], '⚙ OPTIONS');
+  game.press('coil');
+  assert.equal(game.mode, 'options');
+  game.press('coil');
+  assert.equal(game.mode, 'title');
+  game.choose('act1');
+  wait(0.5);
+  flatten(game.run);
+  game.press('coil');
+  assert.equal(game.run.form, 'coil');
 });

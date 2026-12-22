@@ -120,12 +120,27 @@ const CLAY_RAMP = RAMPS.terracotta;
 
 // How Slip's body is stretched for each shape, and the in-between poses a
 // change of shape steps through (12 frames a second, with overshoot).
-const BASE = { ball: [1, 1], flat: [1.8, 0.44], spring: [0.8, 1.25] };
+const BASE = { ball: [1, 1], flat: [1.8, 0.44], spring: [0.8, 1.25], coil: [2.6, 0.27] };
+
+// Signal colours: danger, warning and safe. The colour-blind palettes swap
+// them for pairs that stay apart (Okabe and Ito's set) and the danger pips get
+// a ring as well, so colour is never the only clue.
+const SIGNALS = {
+  standard: { danger: '#ff5a4a', warn: '#ffe27a', safe: '#9fe8d8', ring: false },
+  deutan: { danger: '#ff8c1a', warn: '#56b4e9', safe: '#f0e442', ring: true },
+  tritan: { danger: '#ff3d7f', warn: '#ffffff', safe: '#00c2a8', ring: true },
+};
+const SIG = { ...SIGNALS.standard };
 const MORPHS = {
   'ball>flat': [[1.25, 0.72], [2.0, 0.36], [1.72, 0.48]],
   'flat>ball': [[1.35, 0.7], [0.82, 1.24], [1.06, 0.94]],
   'ball>ball': [[1.15, 0.86]],
   'flat>flat': [[1.9, 0.4]],
+  'ball>coil': [[1.4, 0.7], [2.9, 0.22], [2.45, 0.3]],
+  'flat>coil': [[2.2, 0.32], [2.8, 0.24]],
+  'coil>ball': [[1.6, 0.6], [0.85, 1.2], [1.05, 0.95]],
+  'coil>flat': [[2.0, 0.38], [1.7, 0.48]],
+  'coil>coil': [[2.7, 0.25]],
   land: [[1.45, 0.62], [0.9, 1.12]],
   takeoff: [[1.35, 0.6], [0.7, 1.4]],
   hurt: [[1.3, 0.7], [0.85, 1.15], [1.08, 0.94]],
@@ -142,6 +157,8 @@ const LABELS = {
   [T.WHEEL]: 'wheel: roll on when it spins',
   [T.BEETLE]: 'beetle: leap it, or land on it',
   [T.TRIM]: 'trimmer: leap LOW, flat under HIGH',
+  [T.POLE]: 'drying post: COIL to wrap round it',
+  [T.SLOT]: 'brick slot: COIL threads it, or leap',
   glaze: 'glaze: a shield, but seals out water',
   sponge: 'sponge: a big cool-down',
 };
@@ -165,7 +182,27 @@ export class View {
     this.mid = makeCanvas(Math.round(mid.width * 0.7), Math.round(mid.height * 0.7));
     this.mid.getContext('2d').drawImage(mid, 0, 0, this.mid.width, this.mid.height);
     this.midH = mid.height;
+    this.sprites = new Map(); // props that are costly to sculpt, drawn once per light
+    this.lightGen = 0;
     this.reset(0);
+  }
+
+  // Draws a prop from a cached picture, sculpting it the first time it's needed
+  // under this reel's light. (x0, y0, w, h) is the box it covers, around cx.
+  sprite(g, key, cx, x0, y0, w, h, fn) {
+    const S = 2;
+    const k = `${key}:${this.lightGen}`;
+    let c = this.sprites.get(k);
+    if (!c) {
+      if (this.sprites.size > 48) this.sprites.clear();
+      c = makeCanvas(Math.ceil(w * S), Math.ceil(h * S));
+      const cg = c.getContext('2d');
+      cg.scale(S, S);
+      cg.translate(-x0, -y0);
+      fn(cg, this.lightTo.key);
+      this.sprites.set(k, c);
+    }
+    g.drawImage(c, cx + x0, y0, w, h);
   }
 
   reset(now, s = null, quiet = false) {
@@ -193,6 +230,7 @@ export class View {
     this.banner = null;
     this.lightFrom = lightFor(s ? reelOf(s.step) : 1);
     this.lightTo = this.lightFrom;
+    this.lightGen = (this.lightGen || 0) + 1;
     this.lightT0 = now - 10;
     this.sprocket = 0;
     this.overT = null;
@@ -317,7 +355,7 @@ export class View {
           break;
         case 'flung':
           this.hurt(now);
-          this.pop(wx, FY - 120, saved || 'FLUNG OFF -1', '#ff5a4a', now);
+          this.pop(wx, FY - 120, saved || 'FLUNG OFF -1', SIG.danger, now);
           this.burst(wx + 30, FY - 30, 14, 'crumb', clay, now);
           break;
         case 'toowet':
@@ -355,6 +393,25 @@ export class View {
         case 'morph':
           this.morph = { key: `${e.from === 'spring' ? 'ball' : e.from}>${e.to}`, t0: now, to: e.to };
           break;
+        case 'wrap':
+          this.pop(wx, FY - 230, `WRAPPED +${e.pts}`, '#d7b8ff', now);
+          this.burst(wx, FY - 60, 8, 'dust', '#d9c4a4', now);
+          break;
+        case 'thread':
+          this.pop(wx, FY - 130, `THREADED +${e.pts}`, '#d7b8ff', now);
+          break;
+        case 'stretch':
+          this.pop(wx, FY - 90, `STRETCH +${e.pts}`, '#d7b8ff', now);
+          break;
+        case 'slither':
+          this.pop(wx, FY - 90, `SLITHER +${e.pts}`, '#d7b8ff', now);
+          break;
+        case 'bonk':
+          this.hurt(now);
+          this.pop(wx, FY - 130, saved || 'BONK -1', SIG.danger, now);
+          this.burst(wx, FY - (e.air ? 120 : 40), 10, 'crumb', clay, now);
+          this.shake = 5;
+          break;
         case 'land':
           this.morph = { key: 'land', t0: now + SHOT_DUR * 0.6, to: e.form };
           this.burst(wx, FY - 4, 8, 'dust', '#d9c4a4', now + SHOT_DUR * 0.6);
@@ -364,17 +421,17 @@ export class View {
           break;
         case 'cut':
           this.hurt(now);
-          this.pop(wx, FY - 120, saved || 'SLICED -1', '#ff5a4a', now);
+          this.pop(wx, FY - 120, saved || 'SLICED -1', SIG.danger, now);
           this.burst(wx, FY - (e.air ? 130 : 44), 12, 'crumb', clay, now);
           break;
         case 'fall':
           this.hurt(now);
-          this.pop(wx, FY - 100, saved || 'DROPPED -2', '#ff5a4a', now);
+          this.pop(wx, FY - 100, saved || 'DROPPED -2', SIG.danger, now);
           this.burst(wx, FY, 14, 'crumb', clay, now);
           break;
         case 'squash':
           this.hurt(now);
-          this.pop(wx, FY - 130, saved || 'SQUASHED -2', '#ff5a4a', now);
+          this.pop(wx, FY - 130, saved || 'SQUASHED -2', SIG.danger, now);
           this.burst(wx, FY - 20, 16, 'crumb', clay, now);
           break;
         case 'crack':
@@ -445,14 +502,14 @@ export class View {
           break;
         case 'trimmed':
           this.hurt(now);
-          this.pop(wx, FY - 120, saved || 'TRIMMED -1', '#ff5a4a', now);
+          this.pop(wx, FY - 120, saved || 'TRIMMED -1', SIG.danger, now);
           this.burst(wx, FY - (e.air ? 120 : e.low ? 10 : 40), 12, 'crumb', clay, now);
           break;
         case 'bite':
           this.hurt(now);
           this.shake = 12;
           this.pugT = now;
-          this.pop(wx, FY - 170, saved || 'PUGMILL BITE -2', '#ff5a4a', now);
+          this.pop(wx, FY - 170, saved || 'PUGMILL BITE -2', SIG.danger, now);
           this.burst(wx - 40, FY - 40, 22, 'crumb', clay, now);
           break;
         case 'escape':
@@ -473,7 +530,7 @@ export class View {
         case 'blast':
           this.hurt(now);
           this.shake = 9;
-          this.pop(wx, FY - 150, saved || 'SCORCHED -1', '#ff5a4a', now);
+          this.pop(wx, FY - 150, saved || 'SCORCHED -1', SIG.danger, now);
           this.burst(wx, FY - 30, 16, 'ember', '#ffb347', now);
           break;
         case 'brace':
@@ -504,7 +561,7 @@ export class View {
         case 'booed':
           this.hurt(now);
           this.booT = now;
-          this.pop(wx, FY - 170, saved || 'BOOED OFF -1', '#ff5a4a', now + 0.1);
+          this.pop(wx, FY - 170, saved || 'BOOED OFF -1', SIG.danger, now + 0.1);
           this.burst(wx, FY - 40, 14, 'crumb', clay, now);
           break;
         case 'ovation':
@@ -548,6 +605,7 @@ export class View {
           this.leakT = now;
           this.lightFrom = this.light(now);
           this.lightTo = lightFor(e.reel);
+          this.lightGen++;
           this.lightT0 = now;
           break;
         }
@@ -658,6 +716,9 @@ export class View {
     this.editing = ui.mode === 'editor';
     this.dark = s.cond === 'powercut' && s.alive && (ui.mode === 'play' || ui.mode === 'paused');
     this.hits = [];
+    Object.assign(SIG, SIGNALS[ui.palette] || SIGNALS.standard);
+    // reduced motion: no gate weave, shake, flicker, light leaks or boil
+    this.calm = !!ui.calm;
     if (ui.mode === 'play' && this.pendingBanner) {
       this.banner = { ...this.pendingBanner, t0: now + 0.1 };
       this.pendingBanner = null;
@@ -665,12 +726,13 @@ export class View {
     const cam = this.cam(now);
     const L0 = this.light(now);
     // the studio lamps never sit quite still between frames
-    const L = { ...L0, key: [L0.key[0] + (hash(stop >> 1, 41) - 0.5) * 0.05, L0.key[1] + (hash(stop >> 1, 42) - 0.5) * 0.04] };
+    const L = this.calm ? L0 : { ...L0, key: [L0.key[0] + (hash(stop >> 1, 41) - 0.5) * 0.05, L0.key[1] + (hash(stop >> 1, 42) - 0.5) * 0.04] };
     this.L = L;
     const heat = s.heat;
 
     // gate weave + impact shake, both stepped per stop frame
-    const weave = ui.mode === 'play' ? 1.2 : 0.6;
+    const weave = this.calm ? 0 : ui.mode === 'play' ? 1.2 : 0.6;
+    if (this.calm) this.shake = 0;
     let ox = (hash(stop >> 1, 3) - 0.5) * weave;
     let oy = (hash(stop >> 1, 4) - 0.5) * weave;
     if (this.shake > 0.2) {
@@ -684,8 +746,10 @@ export class View {
     this.drawRoom(g, cam, now, stop, L, heat);
     this.drawBench(g, s, cam, stop);
     this.drawTrack(g, s, cam, now, stop, 'back');
-    const slate = ['title', 'shop', 'help', 'notebook', 'editor', 'intro', 'flipbook'].includes(ui.mode);
+    const slate = ['title', 'shop', 'help', 'notebook', 'editor', 'intro', 'flipbook', 'ghosts', 'letter'].includes(ui.mode) || (ui.mode === 'options' && ui.optFrom !== 'paused');
+    this.ghostNow = ui.mode === 'play' || ui.mode === 'paused' ? ui.ghost : null;
     if (!slate) this.drawPlayer(g, s, cam, now, stop, L);
+    if (!slate) this.drawGhost(g, s, now, stop);
     this.drawTrack(g, s, cam, now, stop, 'front');
     if (!slate) this.drawPugmill(g, s, cam, now, stop);
     if (!slate) this.drawDirector(g, s, now, stop);
@@ -735,6 +799,15 @@ export class View {
         break;
       case 'flipbook':
         this.drawFlipbook(g, now, stop, ui);
+        break;
+      case 'options':
+        this.drawPaused(g, now, stop, ui);
+        break;
+      case 'ghosts':
+        this.drawGhostMenu(g, now, stop, ui);
+        break;
+      case 'letter':
+        this.drawLetter(g, now, stop, ui);
         break;
     }
     this.drawToasts(g, now, ui.toasts || []);
@@ -1053,8 +1126,8 @@ export class View {
       const nextPh = phaseAt(col, s.step + 1);
       const isNext = i === s.pos + 1;
       // stop-motion boil: every prop is a hair out of place each time it's set down again
-      const jx = (hash(i, stop >> 1, 3) - 0.5) * 1.4;
-      const jy = (hash(i, stop >> 1, 4) - 0.5) * 0.9;
+      const jx = this.calm ? 0 : (hash(i, stop >> 1, 3) - 0.5) * 1.4;
+      const jy = this.calm ? 0 : (hash(i, stop >> 1, 4) - 0.5) * 0.9;
       g.save();
       g.translate(jx, jy);
       if (layer === 'back') {
@@ -1067,6 +1140,8 @@ export class View {
         if (col.tile === T.PRESS) this.drawPressRig(g, cx, i, ph, nextPh, stop);
         if (col.tile === T.WIRE) this.drawWirePosts(g, cx, i);
         if (col.tile === T.TRIM) this.drawTrimRig(g, cx, i, ph, nextPh);
+        if (col.tile === T.POLE) this.drawPole(g, cx, i);
+        if (col.tile === T.SLOT) this.drawSlotPiers(g, cx, i);
         if (col.tile === T.BEETLE && !col.dead) this.drawMeetMark(g, s, i, cx, stop);
         if (col.cue) this.drawCue(g, s, col, cx, i, stop);
         if (col.item) this.drawItem(g, s, col, cx, i, stop);
@@ -1076,6 +1151,7 @@ export class View {
         if (col.tile === T.WIRE) this.drawWire(g, cx, i, stop);
         if (col.tile === T.VENT) this.drawFlame(g, cx, i, ph, nextPh, stop);
         if (col.tile === T.TRIM) this.drawTrim(g, cx, i, ph, prevPh, nextPh, p);
+        if (col.tile === T.SLOT) this.drawSlot(g, cx, i);
       }
       g.restore();
     }
@@ -1235,7 +1311,7 @@ export class View {
     }
     // four pose pips on the foot, like the press
     for (let k = 0; k < 4; k++) {
-      g.fillStyle = k === ph ? (k >= 2 ? '#ffe27a' : '#9fe8d8') : 'rgba(255,255,255,0.18)';
+      g.fillStyle = k === ph ? (k >= 2 ? SIG.warn : SIG.safe) : 'rgba(255,255,255,0.18)';
       g.fillRect(cx - 15 + k * 8, FY - 4, 5, 3);
     }
   }
@@ -1375,6 +1451,67 @@ export class View {
     }
   }
 
+  // a drying-rack post: a tall dowel with a shelf of bisque cups on top
+  drawPole(g, cx, i) {
+    castShadow(g, cx, FY, 9, 210, this.L.key, 0.3);
+    contact(g, cx, FY, 16, 0.4);
+    const v = i % 3;
+    this.sprite(g, 'pole' + v, cx, -40, FY - 230, 80, 236, (cg, lk) => {
+      const top = FY - 210;
+      cg.beginPath();
+      cg.rect(-7, top, 14, FY - top);
+      clayFill(cg, this.tex, 0, (top + FY) / 2, 7, (FY - top) / 2, '#8a5a36', { wet: 0, texAlpha: 0.18, seed: v * 5 + 1, light: lk });
+      // the grain of the dowel
+      cg.strokeStyle = 'rgba(60,35,20,0.35)';
+      cg.lineWidth = 1;
+      cg.beginPath();
+      cg.moveTo(-2, top + 10);
+      cg.lineTo(-3, FY - 4);
+      cg.stroke();
+      // a little shelf and three cups drying on it
+      cg.fillStyle = '#6b4630';
+      cg.fillRect(-34, top - 6, 68, 8);
+      for (const dx of [-22, 0, 22]) lump(cg, this.tex, dx, top - 15, 8, 9, '#d9c8ae', v * 7 + dx + 40, 0, { wet: 0, light: lk });
+      // a foot to stand it on the bench
+      lump(cg, this.tex, 0, FY - 4, 18, 6, '#6b4630', v * 3 + 2, 0, { wet: 0, light: lk });
+    });
+  }
+
+  // a brick slot: two piers behind, a lintel of bricks in front with a low,
+  // narrow gap underneath that only a rope of clay fits through
+  drawSlotPiers(g, cx, i) {
+    castShadow(g, cx, FY, 46, 80, this.L.key, 0.25);
+    const v = i % 3;
+    this.sprite(g, 'piers' + v, cx, -58, FY - 42, 116, 44, (cg, lk) => {
+      for (const side of [-1, 1]) this.brick(cg, side * 40, FY - 13, 14, 26, v * 2 + side + 9, lk);
+    });
+  }
+
+  drawSlot(g, cx, i) {
+    const v = i % 3;
+    this.sprite(g, 'slot' + v, cx, -58, FY - 84, 116, 60, (cg, lk) => {
+      const y0 = FY - 28;
+      for (let row = 0; row < 3; row++) {
+        for (let k = 0; k < 3; k++) {
+          const bx = -36 + k * 36 + (row % 2 ? 9 : -9);
+          this.brick(cg, bx, y0 - 9 - row * 18, 17, 8.5, v * 11 + row * 3 + k, lk);
+        }
+      }
+    });
+    // chalk line under the gap
+    g.fillStyle = 'rgba(255,248,230,0.35)';
+    g.fillRect(cx - 30, FY - 2, 60, 2);
+  }
+
+  brick(g, x, y, hw, hh, seed, lk) {
+    g.beginPath();
+    g.rect(x - hw, y - hh, hw * 2, hh * 2);
+    clayFill(g, this.tex, x, y, hw, hh, hash(seed, 3) > 0.5 ? '#a4502e' : '#8f4428', { wet: 0, texAlpha: 0.22, seed, light: lk });
+    g.strokeStyle = 'rgba(214,196,170,0.55)';
+    g.lineWidth = 1.5;
+    g.strokeRect(x - hw, y - hh, hw * 2, hh * 2);
+  }
+
   drawWire(g, cx, i, stop) {
     const y = FY - 48;
     g.strokeStyle = 'rgba(60,60,70,0.9)';
@@ -1405,10 +1542,17 @@ export class View {
     g.fillRect(cx - 50, STRIP + 30, 100, 14);
     for (let k = 0; k < 4; k++) {
       const on = k === ph;
-      g.fillStyle = on ? (k === 2 ? '#ff5a4a' : '#ffe27a') : 'rgba(30,20,20,0.45)';
+      g.fillStyle = on ? (k === 2 ? SIG.danger : SIG.warn) : 'rgba(30,20,20,0.45)';
       g.beginPath();
       g.arc(cx - 40, STRIP + 70 + k * 14, on ? 5 : 3.5, 0, TAU);
       g.fill();
+      if (on && k === 2 && SIG.ring) {
+        g.strokeStyle = '#ffffff';
+        g.lineWidth = 2;
+        g.beginPath();
+        g.arc(cx - 40, STRIP + 70 + k * 14, 8.5, 0, TAU);
+        g.stroke();
+      }
     }
     // warning chalk on the bench when it will be DOWN next frame
     if (nextPh === 2 && !this.dark) {
@@ -1957,7 +2101,7 @@ export class View {
 
     const rim = [hex(L.rim), 0.22 + s.heat / 300, [-0.9, -0.2]];
     const seed = 17;
-    const boil = stop >> 1;
+    const boil = this.calm ? 0 : stop >> 1;
     const look = {
       bounce: hex('#d9c3a0'),
       dry: clamp((s.heat - 62) / 30, 0, 0.85),
@@ -2007,8 +2151,64 @@ export class View {
       this.drawMarks(g, s, x, cy, rx, ry, form);
       if (s.soggy > 0) this.drawDrips(g, x, cy + ry, rx, color, stop);
       if (now - this.shatterT < 0.5) this.drawShell(g, x, cy, rx, ry, now - this.shatterT);
-      this.drawFace(g, s, x + rx * 0.42, cy - ry * (form === 'flat' ? 0.05 : 0.18), R, form, stop);
+      if (form === 'coil') {
+        // a coil wrapped round a drying post climbs it in two loops
+        const here = column(s, s.pos);
+        if (here.tile === T.POLE && s.alive && this.shotProgress(now) > 0.3) this.drawWrap(g, x, groundY, ry, color, L, boil);
+        this.drawFace(g, s, x + rx * 0.78, cy - ry * 0.25, R * 0.8, 'flat', stop);
+      } else this.drawFace(g, s, x + rx * 0.42, cy - ry * (form === 'flat' ? 0.05 : 0.18), R, form, stop);
     }
+  }
+
+  // two rope loops round the post Slip is wrapped about
+  drawWrap(g, x, groundY, ry, color, L, boil) {
+    const rope = Math.max(7, ry * 0.9);
+    for (let k = 0; k < 2; k++) {
+      const yy = groundY - 34 - k * 30;
+      g.lineCap = 'round';
+      g.strokeStyle = rgb(shade(color, -0.3));
+      g.lineWidth = rope * 1.3;
+      g.beginPath();
+      g.ellipse(x, yy, 18, 7, -0.15, Math.PI, TAU);
+      g.stroke();
+      lumpPath(g, x, yy + 3, 22, rope * 0.7, 70 + k, boil, 0.08);
+      clayFill(g, this.tex, x, yy + 3, 22, rope * 0.7, color, { wet: 0.4, light: L.key, seed: 70 + k, texAlpha: 0.2 });
+    }
+  }
+
+  // The ghost being raced: a pale, see-through Slip, ahead of you or behind
+  // you by how far its score leads.
+  drawGhost(g, s, now, stop) {
+    const gh = this.ghostNow;
+    if (!gh || !gh.form || !s.alive) return;
+    const R = 20 + 4 * 3.6;
+    // level pegging sits it just behind you; a lead moves it up to a column away
+    const off = -22 + clamp(gh.lead / 250, -1.5, 1.5) * CW * 0.7;
+    const x = PX + off;
+    const [bx, by] = BASE[gh.form];
+    const air = gh.form === 'spring' ? 96 : 0;
+    const rx = R * (gh.form === 'spring' ? 0.8 : bx);
+    const ry = R * (gh.form === 'spring' ? 1.1 : by);
+    const cy = FY - 2 - ry - air + (this.calm ? 0 : ((stop >> 2) % 2) * 2);
+    g.save();
+    g.globalAlpha = 0.32;
+    lumpPath(g, x, cy, rx, ry, 23, this.calm ? 0 : stop >> 1, 0.05);
+    g.fillStyle = '#d8e8ff';
+    g.fill();
+    g.globalAlpha = 0.8;
+    g.strokeStyle = 'rgba(235,245,255,0.9)';
+    g.setLineDash([5, 4]);
+    g.lineWidth = 2;
+    g.stroke();
+    g.setLineDash([]);
+    // two hollow eyes
+    g.fillStyle = 'rgba(40,50,80,0.7)';
+    for (const k of [-1, 1]) {
+      g.beginPath();
+      g.ellipse(x + rx * 0.4 + k * 5, cy - ry * 0.15, 2.5, 4, 0, 0, TAU);
+      g.fill();
+    }
+    g.restore();
   }
 
   // Where Slip's eyes go: at whatever is coming up next.
@@ -2130,6 +2330,22 @@ export class View {
       g.beginPath();
       g.ellipse(x, cy, rx * 0.85 * Math.abs(Math.cos(sa)) + 2, ry * 0.92, 0, -1.2, 1.2);
       g.stroke();
+    } else if (form === 'coil') {
+      // a rope rolled out under the palms: a twist of grooves along it
+      g.strokeStyle = rgb(shade(base, -0.4), 0.35);
+      g.lineWidth = 1.3;
+      for (let k = -5; k <= 5; k++) {
+        const tx = x + k * rx * 0.16;
+        g.beginPath();
+        g.moveTo(tx - ry * 0.5, cy - ry * 0.9);
+        g.quadraticCurveTo(tx + ry * 0.1, cy, tx + ry * 0.5, cy + ry * 0.9);
+        g.stroke();
+      }
+      g.strokeStyle = rgb(shade(base, 0.4), 0.25);
+      g.beginPath();
+      g.moveTo(x - rx * 0.85, cy - ry * 0.45);
+      g.quadraticCurveTo(x, cy - ry * 0.75, x + rx * 0.85, cy - ry * 0.45);
+      g.stroke();
     } else if (form === 'flat') {
       // a pancake shows the rolling-pin ridges
       g.strokeStyle = rgb(shade(base, 0.35), 0.3);
@@ -2143,10 +2359,11 @@ export class View {
     }
     // fingerprints: a shallow dent with a whorl of ridges, lit from the key light
     for (const pr of this.prints) {
-      const px = x + pr.u * rx * (form === 'flat' ? 0.9 : 0.75);
+      const long = form === 'flat' || form === 'coil';
+      const px = x + pr.u * rx * (long ? 0.9 : 0.75);
       const py = cy + pr.v * ry * 0.8;
-      const pw = rx * 0.16 * pr.size;
-      const ph = ry * (form === 'flat' ? 0.34 : 0.13) * pr.size;
+      const pw = rx * (form === 'coil' ? 0.08 : 0.16) * pr.size;
+      const ph = ry * (long ? 0.34 : 0.13) * pr.size;
       g.fillStyle = rgb(shade(base, -0.3), 0.22);
       g.beginPath();
       g.ellipse(px, py + 1, pw, ph, pr.a * 0.2, 0, TAU);
@@ -2318,9 +2535,10 @@ export class View {
   drawFired(g, s, x, groundY, R, now) {
     // glaze pours over Slip a stop at a time
     const k = clamp(Math.floor((now - this.firedT) * 8), 0, 6);
-    const cy = groundY - R * BASE[s.form === 'flat' ? 'flat' : 'ball'][1];
-    const rx = R * BASE[s.form === 'flat' ? 'flat' : 'ball'][0];
-    const ry = R * BASE[s.form === 'flat' ? 'flat' : 'ball'][1];
+    const f = s.form === 'flat' || s.form === 'coil' ? s.form : 'ball';
+    const cy = groundY - R * BASE[f][1];
+    const rx = R * BASE[f][0];
+    const ry = R * BASE[f][1];
     lumpPath(g, x, cy, rx, ry, 17, 0, 0.045);
     clayFill(g, this.tex, x, cy, rx, ry, mix('#eee3d2', '#2f8f88', k / 6), { wet: k / 6, light: this.L.key, texAlpha: 0.12 });
     this.drawFace(g, { heat: 100 }, x + rx * 0.42, cy - ry * 0.18, R, s.form, 0);
@@ -2458,12 +2676,12 @@ export class View {
       g.fillRect(0, 0, W, H);
     }
     // exposure flicker: stop-motion lights never quite match from frame to frame
-    const f = hash(stop, 31) - 0.5;
+    const f = this.calm ? 0 : hash(stop, 31) - 0.5;
     g.fillStyle = f > 0 ? `rgba(255,250,235,${(f * 0.05).toFixed(3)})` : `rgba(0,0,0,${(-f * 0.06).toFixed(3)})`;
     g.fillRect(0, 0, W, H);
     // a light leak burns across the frame when a new reel is loaded
     const lt = now - this.leakT;
-    if (lt >= 0 && lt < 1.3) {
+    if (lt >= 0 && lt < 1.3 && !this.calm) {
       const k = Math.floor(lt * 12) / 12;
       const lx = W * (1.2 - k * 1.1);
       g.save();
@@ -2478,7 +2696,7 @@ export class View {
       g.restore();
     }
     // now and then a hair gets caught in the gate for a few frames
-    if (hash(stop >> 4, 909) > 0.86) {
+    if (hash(stop >> 4, 909) > 0.86 && !this.calm) {
       const hx = hash(stop >> 4, 1) > 0.5 ? 60 + hash(stop >> 4, 2) * 80 : W - 140 + hash(stop >> 4, 3) * 80;
       const hy = 60 + hash(stop >> 4, 4) * (H - 160);
       g.strokeStyle = 'rgba(25,15,15,0.55)';
@@ -2496,14 +2714,16 @@ export class View {
     g.restore();
     // shutter: one dark frame, then a soft flash
     const dt = now - this.flashT;
-    if (dt >= 0 && dt < 0.045) {
+    if (this.calm) {
+      // no flash
+    } else if (dt >= 0 && dt < 0.045) {
       g.fillStyle = 'rgba(10,5,10,0.35)';
       g.fillRect(0, 0, W, H);
     } else if (dt >= 0.045 && dt < 0.2) {
       g.fillStyle = `rgba(255,252,240,${(0.16 * (1 - (dt - 0.045) / 0.155)).toFixed(3)})`;
       g.fillRect(0, 0, W, H);
     }
-    if (now - this.hurtT < 0.12) {
+    if (now - this.hurtT < 0.12 && !this.calm) {
       g.fillStyle = 'rgba(255,60,40,0.12)';
       g.fillRect(0, 0, W, H);
     }
@@ -2542,6 +2762,20 @@ export class View {
     roundRect(g, 16, 32, Math.max(190, 60 + s.maxMass * 22 + (s.glaze ? 24 : 0)), s.clean > 0 ? 100 : 74, 10);
     // score in chunky clay numerals
     clayText(g, String(s.score).padStart(6, '0'), 30, 66, 34, '#fff1d6', 1, 'left');
+    // the ghost being raced: its lead over you, or yours over it
+    if (ui.ghost) {
+      const gh = ui.ghost;
+      const gx = 16 + Math.max(190, 60 + s.maxMass * 22 + (s.glaze ? 24 : 0)) + 8;
+      g.fillStyle = 'rgba(20,12,16,0.45)';
+      roundRect(g, gx, 32, 150, 46, 10);
+      g.font = `bold 11px ${MONO}`;
+      g.fillStyle = 'rgba(216,232,255,0.8)';
+      g.fillText(gh.done ? 'GHOST FINISHED' : `GHOST · ${gh.who.toUpperCase()}`.slice(0, 22), gx + 10, 49);
+      const lead = -gh.lead;
+      g.font = `bold 17px ${ROUND}`;
+      g.fillStyle = lead >= 0 ? '#9fe8d8' : '#d8e8ff';
+      g.fillText(lead >= 0 ? `you +${lead}` : `ghost +${-lead}`, gx + 10, 70);
+    }
     // mass: little pellets of clay
     for (let k = 0; k < s.maxMass; k++) {
       const x = 42 + k * 22;
@@ -3048,6 +3282,31 @@ export class View {
     this.slate(g, now, stop, x, y, w, h, -10);
     g.save();
     g.translate(x, y);
+    if (ui.page === 1) {
+      clayText(g, 'LETTERS FROM M.', 36, 50, 32, '#f0a860', 1, 'left');
+      this.footer(g, `${ui.letters.length} OF 4 FOUND`, w - 36, 46, 'right');
+      if (!ui.letters.length) {
+        g.font = `17px ${CHALK}`;
+        g.fillStyle = '#efe6d6';
+        g.fillText('The potter leaves notes on the bench between acts. None found yet.', 36, 110);
+      }
+      ui.letters.forEach((lt, k) => {
+        const cx = 36 + (k % 2) * (w / 2 - 12);
+        const cy = 76 + Math.floor(k / 2) * 162;
+        g.fillStyle = 'rgba(246,236,216,0.92)';
+        g.fillRect(cx, cy, w / 2 - 48, 150);
+        g.fillStyle = '#3a2a22';
+        g.font = `12.5px ${CHALK}`;
+        lt.lines.forEach((line, j) => g.fillText(line, cx + 12, cy + 22 + j * 22, w / 2 - 72));
+      });
+      g.textAlign = 'center';
+      g.font = `bold 14px ${ROUND}`;
+      g.fillStyle = (stop >> 3) % 2 ? '#ffffff' : 'rgba(255,255,255,0.6)';
+      g.fillText(ui.touch ? 'tap to close, swipe for the goals' : '● close   ▲ ▼ turn the page', w / 2, h - 16);
+      g.restore();
+      g.textAlign = 'left';
+      return;
+    }
     clayText(g, 'STUDIO NOTEBOOK', 36, 50, 32, '#f0a860', 1, 'left');
     const done = ui.goals.filter((q) => q.done).length;
     this.footer(g, `${done} OF ${ui.goals.length} DONE`, w - 36, 46, 'right');
@@ -3077,7 +3336,7 @@ export class View {
     g.textAlign = 'center';
     g.font = `bold 14px ${ROUND}`;
     g.fillStyle = (stop >> 3) % 2 ? '#ffffff' : 'rgba(255,255,255,0.6)';
-    g.fillText(ui.touch ? 'tap to close' : 'any shape key to close', w / 2, h - 16);
+    g.fillText(ui.touch ? 'tap to close, swipe for the letters' : '● close   ▲ ▼ the letters', w / 2, h - 16);
     g.restore();
     g.textAlign = 'left';
   }
@@ -3646,7 +3905,7 @@ export class View {
     g.fillText('PUGMILL', x + 10, y + 19);
     for (let k = 0; k < PUG_MAX; k++) {
       const on = k < Math.ceil(s.boss.gap);
-      g.fillStyle = on ? (s.boss.gap < 2 ? '#ff5a4a' : s.boss.gap < 4 ? '#f0b44a' : '#9fe8d8') : 'rgba(255,255,255,0.12)';
+      g.fillStyle = on ? (s.boss.gap < 2 ? SIG.danger : s.boss.gap < 4 ? SIG.warn : SIG.safe) : 'rgba(255,255,255,0.12)';
       g.fillRect(x + 76 + k * 14, y + 9, 10, 12);
     }
     g.textAlign = 'right';
@@ -3942,7 +4201,7 @@ export class View {
     const split = m.items.findIndex((i) => i.col === 2);
     const left = m.items.slice(0, split);
     const right = m.items.slice(split);
-    const rowH = 48;
+    const rowH = Math.min(48, Math.floor(290 / Math.max(left.length, right.length)));
     const cw = (w - 84) / 2;
     g.font = `bold 11px ${MONO}`;
     g.fillStyle = 'rgba(240,180,74,0.8)';
@@ -3973,19 +4232,113 @@ export class View {
     g.textAlign = 'left';
   }
 
+  // the pause menu, and the options (from the pause menu or the title)
   drawPaused(g, now, stop, ui) {
     this.dim(g, 0.55);
-    const w = 400;
-    const x = (W - w) / 2;
-    const y = 130;
     const m = ui.menu;
-    const h = 76 + m.items.length * 46;
+    const w = m.title === 'OPTIONS' ? 460 : 400;
+    const x = (W - w) / 2;
+    const rowH = m.items.length > 7 ? 42 : 44;
+    const h = 76 + m.items.length * rowH;
+    const y = Math.max(STRIP + 8, (H - h) / 2);
     g.fillStyle = 'rgba(30,26,28,0.92)';
     roundRect(g, x, y, w, h, 12);
     g.textAlign = 'center';
-    clayText(g, 'PAUSED', W / 2, y + 50, 36, '#f0b44a', 1, 'center');
+    clayText(g, m.title, W / 2, y + 50, 36, '#f0b44a', 1, 'center');
     g.textAlign = 'left';
-    this.drawMenu(g, m.items, ui.sel, 0, 0, x + 20, y + 66, w - 40, 46, now, stop, { subs: false, size: 18 });
+    this.drawMenu(g, m.items, ui.sel, 0, 0, x + 20, y + 66, w - 40, rowH, now, stop, { subs: false, size: 18 });
+  }
+
+  // the ghost race slate
+  drawGhostMenu(g, now, stop, ui) {
+    this.dim(g, 0.45);
+    const x = 170;
+    const y = 80;
+    const w = 620;
+    const h = 380;
+    this.slate(g, now, stop, x, y, w, h, -10);
+    g.save();
+    g.translate(x, y);
+    clayText(g, 'GHOST RACE', 36, 54, 34, '#d8e8ff', 1, 'left');
+    g.font = `16px ${CHALK}`;
+    g.fillStyle = '#efe6d6';
+    g.fillText('Race a pale replay of a take on the same bench. Most points wins.', 36, 84);
+    this.drawMenu(g, ui.menu.items, ui.sel, x, y, 30, 104, w - 60, 56, now, stop, { size: 19 });
+    // a ghost drifting by the title
+    const gx = w - 90 + (this.calm ? 0 : ((stop >> 2) % 2) * 3);
+    g.globalAlpha = 0.45;
+    lumpPath(g, gx, 42, 26, 24, 23, this.calm ? 0 : stop >> 1, 0.05);
+    g.fillStyle = '#d8e8ff';
+    g.fill();
+    g.globalAlpha = 1;
+    g.fillStyle = 'rgba(40,50,80,0.75)';
+    for (const k of [-1, 1]) {
+      g.beginPath();
+      g.ellipse(gx + 8 + k * 6, 38, 3, 5, 0, 0, TAU);
+      g.fill();
+    }
+    g.restore();
+  }
+
+  // a letter from the potter, on a sheet of paper pinned to the slate
+  drawLetter(g, now, stop, ui) {
+    const lt = ui.letter;
+    if (!lt) return;
+    this.dim(g, 0.5);
+    this.drawPaper(g, lt, 150, 70, 660, 400, now, stop);
+    const t = now - lt.at;
+    g.textAlign = 'center';
+    g.font = `bold 14px ${ROUND}`;
+    g.fillStyle = t > 0.6 && (stop >> 3) % 2 ? '#ffffff' : 'rgba(255,255,255,0.55)';
+    g.fillText(ui.touch ? 'tap to carry on' : 'any key to carry on', W / 2, 500);
+    g.textAlign = 'left';
+  }
+
+  drawPaper(g, lt, x, y, w, h, now, stop) {
+    g.save();
+    g.translate(x + w / 2, y + h / 2);
+    g.rotate(this.calm ? 0 : -0.012 + ((stop >> 3) % 2) * 0.002);
+    g.translate(-w / 2, -h / 2);
+    g.fillStyle = 'rgba(0,0,0,0.35)';
+    g.fillRect(8, 10, w, h);
+    const gr = g.createLinearGradient(0, 0, 0, h);
+    gr.addColorStop(0, '#f6ecd8');
+    gr.addColorStop(1, '#e6d6b8');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, w, h);
+    // a clay thumbprint in the corner, and a pin
+    g.fillStyle = 'rgba(160,80,50,0.18)';
+    g.beginPath();
+    g.ellipse(w - 70, h - 60, 26, 32, 0.4, 0, TAU);
+    g.fill();
+    g.strokeStyle = 'rgba(140,70,40,0.25)';
+    g.lineWidth = 1.2;
+    for (let k = 1; k <= 4; k++) {
+      g.beginPath();
+      g.ellipse(w - 70, h - 60, 6 * k, 7.5 * k, 0.4, 0.4, TAU - 0.5);
+      g.stroke();
+    }
+    g.fillStyle = '#c4643e';
+    g.beginPath();
+    g.arc(w / 2, 14, 7, 0, TAU);
+    g.fill();
+    // ruled lines and the potter's hand
+    g.strokeStyle = 'rgba(80,110,160,0.18)';
+    g.lineWidth = 1;
+    for (let ly = 70; ly < h - 20; ly += 30) {
+      g.beginPath();
+      g.moveTo(30, ly + 8);
+      g.lineTo(w - 30, ly + 8);
+      g.stroke();
+    }
+    g.fillStyle = '#3a2a22';
+    g.font = `19px ${CHALK}`;
+    lt.lines.forEach((line, k) => g.fillText(line, 44, 74 + k * 30, w - 88));
+    g.font = `italic 22px ${CHALK}`;
+    g.textAlign = 'right';
+    g.fillText('M.', w - 60, h - 30);
+    g.textAlign = 'left';
+    g.restore();
   }
 
   drawOver(g, s, now, stop, ui) {
