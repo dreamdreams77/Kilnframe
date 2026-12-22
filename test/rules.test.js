@@ -27,6 +27,12 @@ import {
   PUG_START,
   shutterFor,
   streakOf,
+  conditionFor,
+  finaleKind,
+  hasDirector,
+  APPLAUSE_START,
+  APPLAUSE_MAX,
+  PERFECT_HEAT,
 } from '../src/rules.js';
 
 // Put a hand-made strip of columns in front of Slip.
@@ -585,4 +591,161 @@ test('the new hazards never leave a leap without somewhere to land', () => {
       assert.equal(s.cols[i + 2].tile, T.FLOOR, `seed ${seed} col ${i}`);
     });
   }
+});
+
+// ------------------------------------------------------------------ fourth take
+
+test('conditions: none on reel 1 or a finale, replayable, and most reels get one', () => {
+  let got = 0;
+  for (let seed = 1; seed <= 50; seed++) {
+    assert.equal(conditionFor(seed, 1), null);
+    assert.equal(conditionFor(seed, 3), null);
+    assert.equal(conditionFor(seed, 6), null);
+    assert.equal(conditionFor(seed, 4), conditionFor(seed, 4));
+    if (conditionFor(seed, 2)) got++;
+  }
+  assert.ok(got > 25 && got < 50);
+});
+
+test('a rush job pays more but shoots faster; a critic tuts at every hit', () => {
+  const calm = rigged([T.FLOOR]);
+  const rush = rigged([T.FLOOR]);
+  rush.cond = 'rush';
+  assert.ok(shutterFor(rush) < shutterFor(calm));
+  shoot(calm, 'ball');
+  shoot(rush, 'ball');
+  assert.ok(rush.score > calm.score);
+
+  const c = rigged([T.FLOOR, T.WIRE]);
+  c.cond = 'critic';
+  shoot(c, 'ball');
+  const before = c.score;
+  shoot(c, 'ball');
+  assert.ok(c.last.some((e) => e.k === 'tut'));
+  assert.ok(c.score < before + 30);
+});
+
+test('humid air cools more; a draught cools the kiln but cheapens pots', () => {
+  const a = rigged([{ tile: T.FLOOR, item: 'drop' }]);
+  const b = rigged([{ tile: T.FLOOR, item: 'drop' }]);
+  a.heat = b.heat = 60;
+  b.cond = 'humid';
+  shoot(a, 'ball');
+  shoot(b, 'ball');
+  assert.ok(b.heat < a.heat);
+
+  const pot = (cond) => {
+    const s = rigged([T.BOARD]);
+    s.heat = 80;
+    s.cond = cond;
+    s.form = s.ground = 'flat';
+    shoot(s, 'flat');
+    return s.last.find((e) => e.k === 'bank').pts;
+  };
+  assert.ok(pot('draught') < pot(null));
+  assert.ok(pot('heatwave') > pot(null));
+});
+
+test('the finales go pugmill, director, then both', () => {
+  assert.equal(finaleKind(3), 'pugmill');
+  assert.equal(finaleKind(6), 'director');
+  assert.equal(finaleKind(9), 'both');
+  assert.equal(finaleKind(12), 'pugmill');
+  assert.equal(finaleKind(5), null);
+  const s = newRun(3, { startReel: 6 });
+  assert.ok(s.director && !s.boss);
+});
+
+test('the director pays for a hit cue and boos you off a pellet when the applause runs out', () => {
+  const s = rigged([{ tile: T.FLOOR, cue: 'flat' }, { tile: T.FLOOR, cue: 'ball' }, { tile: T.FLOOR, cue: 'flat' }, { tile: T.FLOOR, cue: 'flat' }]);
+  s.director = { applause: APPLAUSE_START, hits: 0, misses: 0 };
+  shoot(s, 'flat');
+  assert.ok(s.last.some((e) => e.k === 'cue'));
+  assert.equal(s.director.applause, APPLAUSE_START + 1);
+  shoot(s, 'flat'); // wanted a ball
+  assert.ok(s.last.some((e) => e.k === 'miss'));
+  s.director.applause = 1;
+  shoot(s, 'ball'); // wanted flat: applause runs out
+  assert.ok(s.last.some((e) => e.k === 'booed'));
+  assert.equal(s.mass, 3);
+  assert.equal(s.director.applause, 2);
+
+  const air = rigged([T.FLOOR, { tile: T.FLOOR, cue: 'spring' }, T.FLOOR]);
+  air.director = { applause: 3, hits: 0, misses: 0 };
+  shoot(air, 'spring');
+  shoot(air, 'ball');
+  assert.ok(air.last.some((e) => e.k === 'cue' && e.pose === 'spring'), 'in the air counts as a leap');
+});
+
+test('a full house at the end of a director reel is a standing ovation', () => {
+  const s = newRun(4, { startReel: 6 });
+  s.step = s.pos = 6 * SHOTS_PER_REEL - 1;
+  s.cols = Array.from({ length: s.pos + 10 }, () => ({ tile: T.FLOOR, item: null, phase0: 0 }));
+  s.director.applause = APPLAUSE_MAX;
+  shoot(s, 'ball');
+  const o = s.last.find((e) => e.k === 'ovation');
+  assert.ok(o && o.standing && o.pts > 0);
+  assert.equal(s.ovations, 1);
+  assert.equal(s.director, null);
+});
+
+test('cue cards only sit on plain floor in director reels, never on the runway', () => {
+  for (let seed = 1; seed <= 20; seed++) {
+    const s = newRun(seed, { mode: 'endless' });
+    column(s, SHOTS_PER_REEL * 9);
+    let cues = 0;
+    s.cols.forEach((c, i) => {
+      if (!c.cue) return;
+      cues++;
+      assert.ok(hasDirector(reelOf(i)), `seed ${seed} col ${i}`);
+      assert.equal(c.tile, T.FLOOR);
+      assert.equal(c.item, null);
+    });
+    assert.ok(cues > 6, `seed ${seed} has ${cues} cues`);
+  }
+});
+
+test('a perfect pot fired near the top of the heat pays half again', () => {
+  const pot = (heat, perks = []) => {
+    const s = rigged([T.BOARD]);
+    s.heat = heat;
+    perks.forEach((p) => takePerk(s, p));
+    s.form = s.ground = 'flat';
+    shoot(s, 'flat');
+    return s.last.find((e) => e.k === 'bank');
+  };
+  assert.equal(pot(80).perfect, false);
+  assert.equal(pot(PERFECT_HEAT + 1).perfect, true);
+  assert.ok(pot(PERFECT_HEAT + 1).pts > pot(80).pts);
+  assert.equal(pot(84, ['gloves']).perfect, true, 'kiln gloves widen the window');
+});
+
+test('three different bonuses inside six frames make a flourish', () => {
+  const s = rigged([T.WIRE, T.GAP, T.FLOOR, { tile: T.PRESS, phase0: 1 }]);
+  shoot(s, 'flat'); // under
+  shoot(s, 'flat'); // bridge
+  shoot(s, 'ball');
+  shoot(s, 'flat'); // stamped
+  assert.ok(s.last.some((e) => e.k === 'flourish'));
+  assert.equal(s.flourishes, 1);
+  const t = rigged([T.WIRE, T.WIRE, T.WIRE]);
+  shoot(t, 'flat');
+  shoot(t, 'flat');
+  shoot(t, 'flat');
+  assert.equal(t.flourishes, 0, 'the same trick three times is not a flourish');
+});
+
+test('the clay cushion soaks one hit a reel; the megaphone keeps the applause', () => {
+  const s = rigged([T.WIRE, T.WIRE]);
+  takePerk(s, 'cushion');
+  shoot(s, 'ball');
+  assert.equal(s.mass, 4);
+  shoot(s, 'ball');
+  assert.equal(s.mass, 3);
+
+  const m = rigged([{ tile: T.FLOOR, cue: 'flat' }]);
+  m.director = { applause: 3, hits: 0, misses: 0 };
+  takePerk(m, 'megaphone');
+  shoot(m, 'ball');
+  assert.equal(m.director.applause, 3);
 });

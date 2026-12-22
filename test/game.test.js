@@ -1,18 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Game, SKINS, skinUnlocked } from '../src/game.js';
+import { Game, SKINS, skinUnlocked, GOALS, dailySeed } from '../src/game.js';
 import { SHOTS_PER_REEL, T } from '../src/rules.js';
 
 // A Game with no page: a fake clock, a memory store, and silent stand-ins for
 // the renderer and the speaker.
-function rig(saved = {}) {
+function rig(saved = {}, day = '2026-12-22') {
   const mem = { ...saved };
   const store = { get: (k, d) => (k in mem ? mem[k] : d), set: (k, v) => (mem[k] = v) };
   const sounds = [];
   const sound = { wake() {}, play: (n) => sounds.push(n), shot() {}, setMuted() {} };
   const view = { reset() {}, onShot() {}, wipe() {}, nudge() {}, onPerk() {} };
   let now = 1;
-  const game = new Game({ store, view, sound, seed: 5, clock: () => now });
+  const game = new Game({ store, view, sound, seed: 5, clock: () => now, today: () => day });
   const wait = (sec) => {
     for (let i = 0; i < sec * 20; i++) {
       now += 0.05;
@@ -182,5 +182,54 @@ test('help pages flip and close back to the title', () => {
   game.press('spring');
   assert.equal(game.page, 0);
   game.press('ball');
+  assert.equal(game.mode, 'title');
+});
+
+test('notebook goals pay their coins once, with a toast', () => {
+  const { game, wait, mem } = rig();
+  game.choose('act1');
+  wait(0.5);
+  const s = game.run;
+  flatten(s);
+  s.cols[s.pos + 1] = { tile: T.BOARD, item: null, phase0: 0 };
+  s.heat = 90;
+  s.form = s.ground = 'flat';
+  game.press('flat'); // a perfect, bone-dry pot
+  assert.ok(mem.save.goals.pot && mem.save.goals.perfect);
+  const coins = mem.save.coins;
+  assert.equal(coins, GOALS.find((g) => g.id === 'pot').coins + GOALS.find((g) => g.id === 'perfect').coins);
+  assert.ok(game.toasts.some((t) => /Notebook/.test(t.text)));
+  game.press('ball');
+  assert.equal(mem.save.coins, coins, 'no paying twice');
+});
+
+test('the daily take uses the date for its bench, skips upgrades, and keeps its own best', () => {
+  const { game, wait, mem } = rig({ save: { upg: { clay: 2 }, coins: 0, act: 1 } });
+  assert.equal(dailySeed('2026-12-22'), dailySeed('2026-12-22'));
+  assert.notEqual(dailySeed('2026-12-22'), dailySeed('2026-12-23'));
+  game.choose('daily');
+  wait(0.5);
+  assert.equal(game.run.seed, dailySeed('2026-12-22'));
+  assert.equal(game.run.mass, 4, 'no shop upgrades in the daily take');
+  game.run.score = 777;
+  game.run.mass = 1;
+  game.run.cols[game.run.pos + 1] = { tile: T.WIRE, item: null, phase0: 0 };
+  game.press('ball');
+  assert.equal(mem.save.daily.best, game.run.score);
+  assert.ok(game.run.score >= 777);
+  assert.equal(mem.save.daily.date, '2026-12-22');
+  assert.ok(mem.save.goals.daily);
+  game.mode = 'title';
+  const row = game.menu().items.find((i) => i.id === 'daily');
+  assert.match(row.label, /Dec 22/);
+  assert.match(row.sub, /best/);
+});
+
+test('the notebook opens from the title and any key closes it', () => {
+  const { game } = rig();
+  game.choose('notebook');
+  assert.equal(game.mode, 'notebook');
+  assert.equal(game.ui(false).goals.length, GOALS.length);
+  game.press('spring');
   assert.equal(game.mode, 'title');
 });

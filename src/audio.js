@@ -219,6 +219,23 @@ export class Sound {
         this._tone(t, 0.15, 120, 60, 0.35);
         this._noise(t, 0.08, 1500, 2, 0.2);
         break;
+      case 'cue':
+        // a clapperboard snap and a bright note: on cue
+        this._noise(t, 0.04, 2600, 2, 0.3);
+        this._tone(t + 0.03, 0.18, 1175, 1175, 0.09, 'triangle');
+        break;
+      case 'miss':
+        this._tone(t, 0.25, 330, 220, 0.08, 'sawtooth');
+        break;
+      case 'boo':
+        for (let i = 0; i < 3; i++) this._tone(t + i * 0.05, 0.5, 150 - i * 12, 110 - i * 10, 0.1, 'sawtooth');
+        break;
+      case 'applause':
+        for (let i = 0; i < 18; i++) this._noise(t + i * 0.035 + Math.random() * 0.02, 0.03, 1800 + Math.random() * 2000, 3, 0.12);
+        break;
+      case 'flourish':
+        [784, 988, 1175, 1568].forEach((f, i) => this._tone(t + i * 0.04, 0.2, f, f, 0.08, 'square'));
+        break;
       case 'wrap':
         [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => this._tone(t + i * 0.12, 0.4, f, f, 0.12, 'triangle'));
         break;
@@ -352,6 +369,24 @@ export class Sound {
           break;
         case 'grade':
           this.play('grade');
+          break;
+        case 'cue':
+          this.play('cue');
+          break;
+        case 'miss':
+          this.play('miss');
+          break;
+        case 'booed':
+          this.play('boo');
+          break;
+        case 'ovation':
+          this.play('applause');
+          break;
+        case 'flourish':
+          this.play('flourish');
+          break;
+        case 'tut':
+          this.play('nope');
           break;
         case 'sponge':
           this.play('glug');

@@ -49,8 +49,19 @@
 //   reel grades  - each reel is graded S/A/B/C on hits taken, the job, and how
 //                  often the shutter fired on its own.
 //   wages        - kiln coins earned per take, spent on upgrades in the shop.
+//
+// Fourth-take additions:
+//   conditions   - most reels roll a studio condition (humid, draught, rush
+//                  job, heatwave, power cut, visiting critic) that tilts the
+//                  rules for that reel, each with an upside and a catch.
+//   the director - the Act II finale's boss. Cue cards over the bench call a
+//                  pose for a frame (ball, flat or in the air). Hit it for
+//                  applause; miss it and the applause drops. Run out and you
+//                  get booed off a pellet. Reel 9 has the pugmill AND cues.
+//   perfect pots - fire a pot at 88 degrees or more for half again.
+//   flourishes   - three different bonus moves inside six frames pay extra.
 
-import { makeRng, clamp } from './rng.js';
+import { makeRng, clamp, hash } from './rng.js';
 
 export const T = {
   FLOOR: 'floor',
@@ -103,8 +114,32 @@ export const ACTS = [
   { name: 'Act III', title: 'Firing Day', start: 7 },
 ];
 export const actOf = (reel) => Math.min(ACTS.length, Math.ceil(reel / 3));
-// every third reel is a finale, with the pugmill on your tail
+// every third reel is a finale: the pugmill (act I), the director (act II),
+// then both at once (act III). Overtime goes round the same three.
 export const isFinale = (reel) => reel % 3 === 0;
+export const finaleKind = (reel) => (!isFinale(reel) ? null : reel % 9 === 3 ? 'pugmill' : reel % 9 === 6 ? 'director' : 'both');
+export const hasPugmill = (reel) => ['pugmill', 'both'].includes(finaleKind(reel));
+export const hasDirector = (reel) => ['director', 'both'].includes(finaleKind(reel));
+
+// ------------------------------------------------------------------ conditions
+
+// Most ordinary reels roll a studio condition: an upside and a catch.
+export const CONDITIONS = [
+  { id: 'humid', name: 'Humid day', text: 'water cools more, the kiln is gentler, but the shutter is quicker' },
+  { id: 'draught', name: 'Cold draught', text: 'you heat up slowly, but pots pay a third less' },
+  { id: 'rush', name: 'Rush job', text: 'every point pays half again, but the shutter is much quicker' },
+  { id: 'heatwave', name: 'Heatwave', text: 'the kiln runs hot, but pots pay half again' },
+  { id: 'powercut', name: 'Power cut', text: 'no onion skins to read the next pose, but points pay a quarter more' },
+  { id: 'critic', name: 'Visiting critic', text: 'bonuses pay half again, but every hit costs 150 points' },
+];
+export const conditionInfo = (id) => CONDITIONS.find((c) => c.id === id) || null;
+// reel 1 and the finales are left calm; the rest roll one most of the time
+export function conditionFor(seed, reel) {
+  if (reel <= 1 || isFinale(reel)) return null;
+  const r = makeRng((seed ^ Math.imul(reel + 3, 0x27d4eb2f)) >>> 0);
+  if (r() < 0.25) return null;
+  return r.pick(CONDITIONS).id;
+}
 
 export const reelOf = (step) => Math.floor(step / SHOTS_PER_REEL) + 1;
 export const reelInfo = (reel) =>
@@ -115,11 +150,20 @@ export const comboMult = (clean, step = 8) => Math.min(5, 1 + Math.floor(clean /
 // Seconds the shutter waits before firing on its own. Tightens every reel.
 export const shutterTime = (reel) => Math.max(0.42, 1.3 - 0.1 * (reel - 1));
 // ...plus whatever this take's tools and upgrades buy you.
-export const shutterFor = (s) => shutterTime(reelOf(s.step)) + (s.shutterBonus || 0) + (s.perks?.steady ? 0.15 : 0);
+export const shutterFor = (s) =>
+  Math.max(
+    0.36,
+    shutterTime(reelOf(s.step)) +
+      (s.shutterBonus || 0) +
+      (s.perks?.steady ? 0.15 : 0) -
+      (s.cond === 'rush' ? 0.15 : s.cond === 'humid' ? 0.08 : 0),
+  );
 
 // Heat added by the kiln every shot, whatever you do.
 export const ambientHeat = (reel) => (reel >= 4 ? 1.6 : reel >= 3 ? 1.35 : 1.1);
-const ambientFor = (s, reel) => ambientHeat(reel) * (s.perks.brick ? 0.75 : 1) * (s.coolStudio ? 0.9 : 1);
+const COND_HEAT = { humid: 0.85, draught: 0.6, heatwave: 1.4 };
+const ambientFor = (s, reel) =>
+  ambientHeat(reel) * (s.perks.brick ? 0.75 : 1) * (s.coolStudio ? 0.9 : 1) * (COND_HEAT[s.cond] || 1);
 
 export function phaseAt(col, step) {
   if (col.tile === T.PRESS) return (col.phase0 + step) % PRESS_CYCLE;
@@ -219,9 +263,33 @@ export function available(reel) {
   return out.concat(fresh);
 }
 
+// The director chalks a pose on cards over some plain frames of bench. Cues use
+// their own hash, not the level's rng, so they never shift the layout.
+function placeCues(state, from) {
+  const cols = state.cols;
+  for (let i = Math.max(from, 1); i < cols.length; i++) {
+    const c = cols[i];
+    if (c.cueDone) continue;
+    c.cueDone = true;
+    if (!hasDirector(reelOf(i)) || c.tile !== T.FLOOR || c.item || i < (state.start || 0) + RUNWAY) continue;
+    if (i - (state.lastCue || -99) < 4 || hash(state.seed, i, 7) > 0.42) continue;
+    const prev = cols[i - 1];
+    const h = hash(state.seed, i, 8);
+    // a leap cue needs plain floor to take off from
+    c.cue = h < 0.34 ? 'ball' : h < 0.67 || !prev || prev.tile !== T.FLOOR ? 'flat' : 'spring';
+    state.lastCue = i;
+  }
+}
+
 export function generate(state, upTo) {
   const r = state.rng;
   const cols = state.cols;
+  const from = cols.length;
+  generateCols(state, r, cols, upTo);
+  placeCues(state, from);
+}
+
+function generateCols(state, r, cols, upTo) {
   while (cols.length <= upTo) {
     const idx = cols.length;
     if (idx < (state.start || 0) + RUNWAY) {
@@ -284,6 +352,9 @@ export const PERKS = [
   { id: 'metronome', name: 'Metronome', text: 'Your streak climbs every 6 clean frames, not 8.' },
   { id: 'mallet', name: 'Wooden mallet', text: 'Squishing a beetle pays triple, and beetles skip pancakes.' },
   { id: 'oilcan', name: 'Oil can', text: 'The pugmill grinds forward half as fast.' },
+  { id: 'megaphone', name: 'Megaphone', text: "The director's cues pay double, and a missed cue costs no applause." },
+  { id: 'gloves', name: 'Kiln gloves', text: 'A perfect pot only needs 82 degrees, and sheds 10 more heat.' },
+  { id: 'cushion', name: 'Clay cushion', text: 'Once a reel, a hit costs no clay.' },
 ];
 export const perkInfo = (id) => PERKS.find((p) => p.id === id);
 
@@ -292,8 +363,10 @@ export const perkInfo = (id) => PERKS.find((p) => p.id === id);
 export function perkOffer(s, nonce = 0) {
   const r = makeRng((s.seed ^ Math.imul(s.draftNo + 17, 0x85ebca6b) ^ Math.imul(nonce + 1, 0xc2b2ae35)) >>> 0);
   const reel = reelOf(s.step);
-  // the oil can only helps against a pugmill that's still to come
-  const pool = PERKS.filter((p) => !s.perks[p.id] && (p.id !== 'oilcan' || reel < CAMPAIGN_REELS || s.mode === 'endless'));
+  // the oil can and megaphone only help against a finale that's still to come
+  const ahead = (p) =>
+    s.mode === 'endless' || (p === 'oilcan' ? reel < CAMPAIGN_REELS : p === 'megaphone' ? reel < 6 || reel === 8 : true);
+  const pool = PERKS.filter((p) => !s.perks[p.id] && ahead(p.id));
   const out = [];
   while (out.length < s.draftSize && pool.length) out.push(pool.splice(r.int(pool.length), 1)[0].id);
   return out;
@@ -331,7 +404,15 @@ export const upgradeCost = (id, level) => UPGRADES.find((u) => u.id === id)?.cos
 // Kiln coins a finished take pays into the shop.
 export function wagesFor(s) {
   const grades = s.grades.reduce((n, g) => n + (g.grade === 'S' ? 3 : g.grade === 'A' ? 1 : 0), 0);
-  return Math.floor(s.score / 500) + 3 * s.jobs + 2 * s.pots.length + 8 * s.escapes + grades + (s.won ? 30 : 0);
+  return (
+    Math.floor(s.score / 500) +
+    3 * s.jobs +
+    2 * s.pots.length +
+    8 * s.escapes +
+    6 * (s.ovations || 0) +
+    grades +
+    (s.won ? 30 : 0)
+  );
 }
 
 // ------------------------------------------------------------------ reel grades
@@ -351,6 +432,14 @@ export const PUG_MAX = 7;
 // how far it grinds forward on its own each frame: faster in later acts
 export const pugGrind = (s, reel) => (0.2 + 0.05 * (actOf(reel) - 1)) * (s.perks.oilcan ? 0.5 : 1);
 export const escapeBonus = (reel, bites) => Math.max(150, 500 * actOf(reel) - 200 * bites);
+
+// ------------------------------------------------------------------ the director
+
+export const APPLAUSE_START = 3;
+export const APPLAUSE_MAX = 6;
+export const cuePay = (reel) => 75 * actOf(reel);
+export const ovationBonus = (reel, applause) => applause * 100 * actOf(reel);
+export const PERFECT_HEAT = 88;
 
 // ------------------------------------------------------------------ state
 
@@ -394,7 +483,17 @@ export function newRun(seed = (Math.random() * 2 ** 32) >>> 0, opts = {}) {
     rerolls: upg.redo ? 1 : 0,
     shutterBonus: 0.1 * (upg.film || 0),
     coolStudio: !!upg.cool,
-    boss: null, // { gap, bites } during a finale reel
+    boss: null, // { gap, bites } while the pugmill chases
+    director: null, // { applause, hits, misses } while the director watches
+    cond: conditionFor(seed, startReel), // this reel's studio condition
+    cushionUsed: false,
+    flourish: { kinds: [], last: -99 },
+    flourishes: 0,
+    perfects: 0,
+    ovations: 0,
+    cues: 0,
+    cleanEscapes: 0,
+    daily: !!opts.daily,
     reelStats: { hurts: 0, autos: 0 },
     grades: [], // { reel, grade, pts }
     // tool drafts owed: one after every reel, and two per act you skip ahead
@@ -408,7 +507,8 @@ export function newRun(seed = (Math.random() * 2 ** 32) >>> 0, opts = {}) {
   };
   s.maxMass = Math.max(s.maxMass, s.mass);
   s.commission = pickCommission(seed, startReel);
-  if (isFinale(startReel)) s.boss = { gap: PUG_START, bites: 0 };
+  if (hasPugmill(startReel)) s.boss = { gap: PUG_START, bites: 0 };
+  if (hasDirector(startReel)) s.director = { applause: APPLAUSE_START, hits: 0, misses: 0 };
   generate(s, start + 40);
   return s;
 }
@@ -419,7 +519,7 @@ export const column = (s, i) => {
 };
 
 // Bonus events: anything that shows off. They push the pugmill back.
-const SHOWY = new Set(['bridge', 'under', 'stamp', 'close', 'clear', 'center', 'skim', 'squish', 'vault', 'duck', 'quench', 'bank', 'hop']);
+export const SHOWY = new Set(['bridge', 'under', 'stamp', 'close', 'clear', 'center', 'skim', 'squish', 'vault', 'duck', 'quench', 'bank', 'hop', 'cue']);
 
 // Take one shot. `choice` is the shape picked for this frame, or null when the
 // shutter fired on its own. `quick` (0..1) is how much shutter time was left,
@@ -442,6 +542,15 @@ export function shoot(s, choice, quick = 0) {
   // Losing clay. A glaze coat takes the hit instead and shatters.
   const lose = (n, k, extra = {}) => {
     hurt++;
+    if (s.cond === 'critic') {
+      s.score = Math.max(0, s.score - 150);
+      ev.push({ k: 'tut', pts: -150 });
+    }
+    if (P.cushion && !s.cushionUsed) {
+      s.cushionUsed = true;
+      ev.push({ k, ...extra, saved: true, cushion: true });
+      return false;
+    }
     if (s.glaze) {
       s.glaze = false;
       ev.push({ k, ...extra, saved: true });
@@ -607,11 +716,14 @@ export function shoot(s, choice, quick = 0) {
           } else if (s.mass <= 1) {
             ev.push({ k: 'thin' });
           } else {
-            const pts = Math.round(potValue(t, s.glaze, reel) * (P.thumb ? 1.5 : 1));
+            const perfect = s.heat >= (P.gloves ? PERFECT_HEAT - 6 : PERFECT_HEAT);
+            const condPot = s.cond === 'heatwave' ? 1.5 : s.cond === 'draught' ? 2 / 3 : 1;
+            const pts = Math.round(potValue(t, s.glaze, reel) * (P.thumb ? 1.5 : 1) * (perfect ? 1.5 : 1) * condPot);
             s.mass -= 1;
-            s.pots.push({ tier: t, glazed: s.glaze, reel, heat: Math.round(s.heat) });
-            s.heat -= t === 2 ? 40 : 20; // the dry skin goes with the pot
-            pay('bank', pts, { tier: t, glazed: s.glaze });
+            s.pots.push({ tier: t, glazed: s.glaze, reel, heat: Math.round(s.heat), perfect });
+            s.heat -= (t === 2 ? 40 : 20) + (P.gloves ? 10 : 0); // the dry skin goes with the pot
+            if (perfect) s.perfects++;
+            pay('bank', pts, { tier: t, glazed: s.glaze, perfect });
             if (t === 2) ev.push({ k: 'bankHot' });
             s.glaze = false;
           }
@@ -620,7 +732,7 @@ export function shoot(s, choice, quick = 0) {
     }
 
     if (col.item === 'drop') {
-      let cool = (f === 'flat' ? 36 : 26) + (P.sponge ? 12 : 0);
+      let cool = (f === 'flat' ? 36 : 26) + (P.sponge ? 12 : 0) + (s.cond === 'humid' ? 10 : 0);
       if (s.glaze) cool = Math.round(cool / 2); // glaze seals the clay
       const dry = tierOf(s.heat) === 2;
       s.heat -= cool;
@@ -655,6 +767,40 @@ export function shoot(s, choice, quick = 0) {
     }
   }
 
+  // the director's cue for this frame: the pose Slip is in as the shutter fires
+  const d = s.director;
+  if (d && col.cue) {
+    const pose = s.inAir ? 'spring' : s.form;
+    if (pose === col.cue) {
+      d.hits++;
+      s.cues++;
+      d.applause = Math.min(APPLAUSE_MAX, d.applause + 1);
+      pay('cue', cuePay(reel) * (P.megaphone ? 2 : 1), { pose });
+    } else {
+      d.misses++;
+      if (!P.megaphone) d.applause--;
+      ev.push({ k: 'miss', want: col.cue, pose });
+      if (d.applause <= 0) {
+        lose(1, 'booed');
+        d.applause = 2;
+      }
+    }
+  }
+
+  // a flourish: three different kinds of bonus inside six frames
+  const fl = s.flourish;
+  const showy = ev.filter((e) => SHOWY.has(e.k)).map((e) => e.k);
+  if (showy.length) {
+    if (s.step - fl.last > 6) fl.kinds = [];
+    fl.last = s.step;
+    for (const k of showy) if (!fl.kinds.includes(k)) fl.kinds.push(k);
+    if (fl.kinds.length >= 3) {
+      s.flourishes++;
+      pay('flourish', 150, { kinds: fl.kinds.slice() });
+      fl.kinds = [];
+    }
+  }
+
   if (!soggySet && s.soggy > 0) s.soggy--;
   s.heat = clamp(s.heat + ambientFor(s, reel), 0, 100);
 
@@ -685,7 +831,9 @@ export function shoot(s, choice, quick = 0) {
   s.bestCombo = Math.max(s.bestCombo, cm);
   const mult = HEAT_TIERS[tierOf(s.heat)].mult;
   const quickPts = choice ? Math.round(clamp(quick, 0, 1) * 15) : 0;
-  const gained = (10 * mult + bonus + quickPts * mult) * cm;
+  const condBonus = s.cond === 'critic' ? 1.5 : 1;
+  const condAll = s.cond === 'rush' ? 1.5 : s.cond === 'powercut' ? 1.25 : 1;
+  const gained = Math.round((10 * mult + bonus * condBonus + quickPts * mult) * cm * condAll);
   s.score += gained;
   ev.push({ k: 'shot', pts: gained, auto: !choice });
 
@@ -726,14 +874,24 @@ function endReel(s, reel, ev) {
   const grade = gradeReel(s.reelStats, !!s.commission?.done);
   const gpts = gradeBonus(grade, reel);
   s.score += gpts;
-  s.grades.push({ reel, grade, pts: gpts });
+  s.grades.push({ reel, grade, pts: gpts, cond: s.cond });
   ev.push({ k: 'grade', reel, grade, pts: gpts });
   if (s.boss) {
     const pts = escapeBonus(reel, s.boss.bites);
     s.score += pts;
     s.escapes++;
+    if (s.boss.bites === 0) s.cleanEscapes++;
     ev.push({ k: 'escape', pts, bites: s.boss.bites, clean: s.boss.bites === 0 });
     s.boss = null;
+  }
+  if (s.director) {
+    const d = s.director;
+    const pts = ovationBonus(reel, d.applause);
+    const standing = d.applause >= APPLAUSE_MAX;
+    s.score += pts;
+    if (standing) s.ovations++;
+    ev.push({ k: 'ovation', pts, applause: d.applause, standing, hits: d.hits, misses: d.misses });
+    s.director = null;
   }
   if (s.mode === 'campaign' && reel >= CAMPAIGN_REELS) {
     s.won = true;
@@ -745,11 +903,14 @@ function endReel(s, reel, ev) {
   const next = reel + 1;
   s.commission = pickCommission(s.seed, next, s.commission && s.commission.id);
   s.reelStats = { hurts: 0, autos: 0 };
-  if (isFinale(next)) s.boss = { gap: PUG_START, bites: 0 };
+  if (hasPugmill(next)) s.boss = { gap: PUG_START, bites: 0 };
+  if (hasDirector(next)) s.director = { applause: APPLAUSE_START, hits: 0, misses: 0 };
+  s.cond = conditionFor(s.seed, next);
+  s.cushionUsed = false;
   if (s.perks.glazer && !s.glaze) {
     s.glaze = true;
     ev.push({ k: 'glaze', fresh: true });
   }
   s.draftsOwed++;
-  ev.push({ k: 'reel', reel: next, job: s.commission.text, finale: isFinale(next) });
+  ev.push({ k: 'reel', reel: next, job: s.commission.text, finale: finaleKind(next), cond: s.cond });
 }

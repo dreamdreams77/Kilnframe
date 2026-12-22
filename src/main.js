@@ -37,7 +37,12 @@ const now = () => performance.now() / 1000;
 const touch = matchMedia('(pointer: coarse)').matches;
 const view = new View(canvas);
 const sound = new Sound();
-const game = new Game({ store, view, sound, seed: seedParam, clock: now });
+// the player's own calendar day, for the daily take
+const today = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+const game = new Game({ store, view, sound, seed: seedParam, clock: now, today });
 
 const muteBtn = document.getElementById('mute');
 const pauseBtn = document.getElementById('pause');
@@ -143,6 +148,10 @@ canvas.addEventListener('pointerup', (e) => {
   if (game.mode === 'play') {
     if (Math.abs(dy) > 30 && Math.abs(dy) > Math.abs(dx)) game.press(dy < 0 ? 'spring' : 'flat');
     else game.press('ball');
+    return;
+  }
+  if (game.mode === 'notebook') {
+    game.press('ball');
     return;
   }
   if (game.mode === 'help') {

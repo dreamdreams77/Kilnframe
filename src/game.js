@@ -39,6 +39,39 @@ export function skinUnlocked(save, id) {
   }
 }
 
+// The studio notebook: goals that pay kiln coins once, the first time.
+export const GOALS = [
+  { id: 'pot', text: 'Fire your first pot', coins: 5, take: (s) => s.pots.length >= 1 },
+  { id: 'perfect', text: 'Fire a perfect pot (88 degrees or more)', coins: 10, take: (s) => s.perfects >= 1 },
+  { id: 'glazedHot', text: 'Fire a glazed, bone-dry pot', coins: 10, take: (s) => s.pots.some((p) => p.glazed && p.tier === 2) },
+  { id: 'squish3', text: 'Squish 3 beetles in one take', coins: 10, take: (s) => s.squished >= 3 },
+  { id: 'stamp5', text: 'Get stamped 5 times in one take', coins: 10, take: (s) => s.stamps >= 5 },
+  { id: 'flourish', text: 'Pull off a flourish', coins: 5, take: (s) => s.flourishes >= 1 },
+  { id: 'flourish5', text: 'Five flourishes in one take', coins: 15, take: (s) => s.flourishes >= 5 },
+  { id: 'streak5', text: 'Reach a x5 streak', coins: 5, take: (s) => s.bestCombo >= 5 },
+  { id: 'gradeS', text: 'Earn an S grade', coins: 10, take: (s) => s.grades.some((g) => g.grade === 'S') },
+  { id: 'powerS', text: 'Earn an S grade in a power cut', coins: 15, take: (s) => s.grades.some((g) => g.grade === 'S' && g.cond === 'powercut') },
+  { id: 'clean', text: 'Outrun a pugmill without a bite', coins: 15, take: (s) => s.cleanEscapes >= 1 },
+  { id: 'ovation', text: 'Win a standing ovation', coins: 15, take: (s) => s.ovations >= 1 },
+  { id: 'tools6', text: 'Carry 6 tools at once', coins: 10, take: (s) => Object.keys(s.perks).length >= 6 },
+  { id: 'score50k', text: 'Score 50,000 in one take', coins: 10, take: (s) => s.score >= 50000 },
+  { id: 'act2', text: 'Reach Act II', coins: 10, save: (sv) => sv.act >= 2 },
+  { id: 'act3', text: 'Reach Act III', coins: 15, save: (sv) => sv.act >= 3 },
+  { id: 'wrap', text: 'Wrap the campaign', coins: 30, save: (sv) => sv.won },
+  { id: 'kiln50', text: 'Fire 50 pots in all', coins: 20, save: (sv) => sv.kiln >= 50 },
+  { id: 'daily', text: 'Finish a daily take', coins: 5, end: (s) => s.daily },
+  { id: 'overtime5', text: 'Reach reel 5 in Overtime', coins: 20, take: (s) => s.mode === 'endless' && s.step >= 4 * 48 },
+];
+
+// one seed a day, the same for everyone who plays that day
+export function dailySeed(date) {
+  let h = 2166136261;
+  for (const ch of 'kilnframe:' + date) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  return h >>> 0;
+}
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const niceDate = (d) => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${Number(d.slice(8, 10))}`;
+
 export const HELP = [
   {
     title: 'Three shapes, one frame at a time',
@@ -88,6 +121,19 @@ export const HELP = [
       'New clay colours unlock as you go.',
     ],
   },
+  {
+    title: 'Reading the room',
+    lines: [
+      'Most reels roll a studio condition: a humid day, a cold draught, a rush job,',
+      'a heatwave, a power cut or a visiting critic. Each has an upside and a catch.',
+      'The Act II finale has the Director: cue cards over the bench call a pose',
+      '(ball, flat, or in the air). Hit it for applause. Miss three and you are booed.',
+      '',
+      'Fire a pot at 88 degrees or more for a perfect pot. Three different bonuses',
+      'inside six frames make a flourish. The notebook pays for goals; the daily take',
+      'gives everyone the same bench for a day.',
+    ],
+  },
 ];
 
 const DEFAULT_SAVE = {
@@ -103,10 +149,13 @@ const DEFAULT_SAVE = {
   take: 1,
   cleanEscape: false,
   seenHelp: false,
+  goals: {}, // notebook goals done
+  daily: { date: '', best: 0 },
 };
 
 export class Game {
-  constructor({ store, view, sound, seed = null, clock = () => 0 }) {
+  constructor({ store, view, sound, seed = null, clock = () => 0, today = () => '2026-01-01' }) {
+    this.today = today;
     this.store = store;
     this.view = view;
     this.sound = sound;
@@ -138,7 +187,12 @@ export class Game {
   load() {
     const saved = this.store.get('save', null);
     const s = { ...DEFAULT_SAVE, upg: {} };
-    if (saved && typeof saved === 'object') Object.assign(s, saved, { upg: { ...(saved.upg || {}) } });
+    if (saved && typeof saved === 'object')
+      Object.assign(s, saved, {
+        upg: { ...(saved.upg || {}) },
+        goals: { ...(saved.goals || {}) },
+        daily: { ...DEFAULT_SAVE.daily, ...(saved.daily || {}) },
+      });
     else {
       // carry over what the second take kept
       s.best = this.store.get('best', 0);
@@ -151,6 +205,22 @@ export class Game {
 
   persist() {
     this.store.set('save', this.save);
+  }
+
+  // tick off any notebook goals this take (or the save) has reached
+  checkGoals(finished = false) {
+    const s = this.run;
+    const sv = this.save;
+    for (const g of GOALS) {
+      if (sv.goals[g.id]) continue;
+      const done = (g.take && g.take(s)) || (g.save && g.save(sv)) || (finished && g.end && g.end(s));
+      if (!done) continue;
+      sv.goals[g.id] = true;
+      sv.coins += g.coins;
+      this.goalCoins = (this.goalCoins || 0) + g.coins;
+      this.toast(`Notebook: ${g.text}`, `+${g.coins} kiln coins`);
+      this.sound.play('coin');
+    }
   }
 
   toast(text, sub = '') {
@@ -181,6 +251,8 @@ export class Game {
     // while the clapper snaps, the title slate is what's on screen
     switch (this.mode === 'clapping' ? 'title' : this.mode) {
       case 'title': {
+        const today = this.today();
+        const daily = sv.daily.date === today ? sv.daily.best : 0;
         const items = ACTS.map((a, i) => ({
           id: 'act' + (i + 1),
           label: `${a.name}  ·  ${a.title}`,
@@ -193,7 +265,14 @@ export class Game {
           sub: sv.won ? `best ${sv.bestEndless}` : 'wrap the campaign to open',
           locked: !sv.won,
         });
+        items.push({
+          id: 'daily',
+          label: `Daily take  ·  ${niceDate(today)}`,
+          sub: daily ? `today's best ${daily}` : 'a new bench every day, no upgrades',
+        });
         items.push({ id: 'shop', label: 'Tool rack', sub: 'spend kiln coins on upgrades', right: `${sv.coins} coins` });
+        const done = GOALS.filter((g) => sv.goals[g.id]).length;
+        items.push({ id: 'notebook', label: 'Studio notebook', sub: 'goals that pay kiln coins', right: `${done}/${GOALS.length}` });
         const sk = SKINS.find((k) => k.id === sv.skin);
         const owned = SKINS.filter((k) => skinUnlocked(sv, k.id)).length;
         items.push({ id: 'skin', label: `Clay: ${sk.name}`, sub: `${owned} of ${SKINS.length} colours found`, right: 'change' });
@@ -250,6 +329,7 @@ export class Game {
   buttons() {
     if (this.mode === 'play' || this.mode === 'clapping') return { flat: ['▼ FLAT', '↓ / S'], ball: ['● BALL', '→ / D'], spring: ['▲ SPRING', '↑ / SPACE'] };
     if (this.mode === 'help') return { flat: ['▶ NEXT', ''], ball: ['● DONE', ''], spring: ['◀ BACK', ''] };
+    if (this.mode === 'notebook') return { flat: ['● DONE', ''], ball: ['● DONE', ''], spring: ['● DONE', ''] };
     if (this.mode === 'draft') return { flat: ['▶ NEXT', ''], ball: ['● TAKE', ''], spring: ['◀ PREV', ''] };
     return { flat: ['▼ DOWN', ''], ball: ['● PICK', ''], spring: ['▲ UP', ''] };
   }
@@ -266,6 +346,8 @@ export class Game {
         return;
       case 'clapping':
         return;
+      case 'notebook':
+        return this.choose('back');
       case 'help':
         if (form === 'ball' || (form === 'flat' && this.page === HELP.length - 1)) return this.choose('back');
         this.page = (this.page + (form === 'flat' ? 1 : HELP.length - 1)) % HELP.length;
@@ -298,6 +380,7 @@ export class Game {
         return this.choose('resume');
       case 'shop':
       case 'help':
+      case 'notebook':
         return this.choose('back');
     }
   }
@@ -317,8 +400,13 @@ export class Game {
       this.view.nudge?.();
       return;
     }
-    if (id.startsWith('act') || id === 'endless') {
-      const start = id === 'endless' ? { mode: 'endless', startReel: 1 } : { mode: 'campaign', startReel: ACTS[Number(id[3]) - 1].start };
+    if (id.startsWith('act') || id === 'endless' || id === 'daily') {
+      const start =
+        id === 'endless'
+          ? { mode: 'endless', startReel: 1 }
+          : id === 'daily'
+            ? { mode: 'campaign', startReel: 1, daily: this.today() }
+            : { mode: 'campaign', startReel: ACTS[Number(id[3]) - 1].start };
       return this.clap(start);
     }
     if (id.startsWith('buy_')) {
@@ -363,6 +451,11 @@ export class Game {
         this.sound.play(owned.length > 1 ? 'squish' : 'nope');
         return;
       }
+      case 'notebook':
+        this.mode = 'notebook';
+        this.view.wipe?.(t);
+        this.sound.play('page');
+        return;
       case 'help':
         this.mode = 'help';
         this.page = 0;
@@ -418,8 +511,10 @@ export class Game {
   }
 
   startTake() {
-    const { mode, startReel } = this.lastStart;
-    this.run = newRun(this.seed ?? undefined, { mode, startReel, upg: this.save.upg });
+    const { mode, startReel, daily } = this.lastStart;
+    const seed = daily ? dailySeed(daily) : this.seed ?? undefined;
+    this.run = newRun(seed, { mode, startReel, upg: daily ? {} : this.save.upg, daily: !!daily });
+    this.goalCoins = 0;
     this.wait = 0;
     this.waiting = true;
     this.newBest = false;
@@ -477,6 +572,7 @@ export class Game {
       }
     }
     if (unlocks) this.checkUnlocks();
+    if (ev.length > 1) this.checkGoals();
     if (!s.alive) return this.finish();
     if (ev.some((e) => e.k === 'reel') && s.draftsOwed > 0) this.openDraft(0.9);
   }
@@ -498,6 +594,12 @@ export class Game {
       sv.won = true;
       this.toast('Overtime unlocked', 'an endless take, from the title slate');
     }
+    if (s.daily) {
+      const d = this.lastStart.daily;
+      if (sv.daily.date !== d) sv.daily = { date: d, best: 0 };
+      sv.daily.best = Math.max(sv.daily.best, s.score);
+    }
+    this.checkGoals(true);
     this.checkUnlocks();
   }
 
@@ -543,6 +645,8 @@ export class Game {
       sel: this.sel,
       page: this.page,
       help: HELP,
+      goals: GOALS.map((g) => ({ text: g.text, coins: g.coins, done: !!this.save.goals[g.id] })),
+      goalCoins: this.goalCoins || 0,
       toasts: this.toasts,
       draftAt: this.draftAt,
       overAt: this.overAt,

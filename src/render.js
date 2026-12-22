@@ -21,6 +21,8 @@ import {
   PUG_MAX,
   SHOTS_PER_REEL,
   CAMPAIGN_REELS,
+  APPLAUSE_MAX,
+  conditionInfo,
 } from './rules.js';
 import {
   makeCanvas,
@@ -172,6 +174,8 @@ export class View {
     this.nudgeT = -10;
     this.perkT = -10;
     this.pugT = -10;
+    this.cueT = -10;
+    this.booT = -10;
     this.shotT0 = -10;
     this.morph = null;
     this.prevH = 0;
@@ -279,7 +283,7 @@ export class View {
       }
     }
     for (const e of ev) {
-      const saved = e.saved ? 'GLAZE TOOK IT' : null;
+      const saved = e.cushion ? 'CUSHIONED' : e.saved ? 'GLAZE TOOK IT' : null;
       switch (e.k) {
         case 'soak':
           this.pop(wx, FY - 100, e.pts ? `SOAKED +${e.pts}` : 'SOAKED UP SLIP +1', '#c9a0ff', now);
@@ -311,7 +315,8 @@ export class View {
         case 'bank':
           this.shake = 5;
           this.boardPots.set(s.pos, { color: e.glazed ? '#2f8f88' : e.tier === 2 ? '#e8cfb0' : '#c98d66', glazed: e.glazed, tier: e.tier });
-          this.pop(wx, FY - 170, `${e.glazed ? 'GLAZED ' : ''}POT FIRED +${e.pts}`, '#ffe27a', now);
+          this.pop(wx, FY - 170, `${e.perfect ? 'PERFECT ' : ''}${e.glazed ? 'GLAZED ' : ''}POT +${e.pts}`, '#ffe27a', now);
+          if (e.perfect) this.burst(wx, FY - 90, 24, 'spark', '#ffffff', now + 0.1);
           this.burst(wx, FY - 60, 18, 'spark', '#ffd36a', now);
           this.burst(wx, FY - 40, 8, 'steam', '#ffffff', now);
           break;
@@ -320,6 +325,7 @@ export class View {
           this.burst(wx, FY - 30, 10, 'splash', '#4fc0b8', now);
           break;
         case 'shatter':
+          if (ev.some((x) => x.cushion)) break;
           this.shatterT = now;
           this.burst(wx, FY - 40, 16, 'shard', '#5fd0c6', now);
           break;
@@ -446,6 +452,37 @@ export class View {
         case 'grade':
           this.reelGrade = { ...e, t0: now };
           break;
+        case 'cue':
+          this.cueT = now;
+          this.pop(wx, FY - 230, `ON CUE +${e.pts}`, '#ffe27a', now);
+          this.burst(wx, FY - 200, 10, 'spark', '#ffe27a', now);
+          break;
+        case 'miss':
+          this.cueT = now;
+          this.pop(wx, FY - 230, `MISSED THE CUE`, '#ff9a7a', now);
+          break;
+        case 'booed':
+          this.hurt(now);
+          this.booT = now;
+          this.pop(wx, FY - 170, saved || 'BOOED OFF -1', '#ff5a4a', now + 0.1);
+          this.burst(wx, FY - 40, 14, 'crumb', clay, now);
+          break;
+        case 'ovation':
+          this.banner = {
+            text: e.standing ? 'STANDING OVATION!' : 'THE DIRECTOR CLAPS',
+            sub: `${e.hits} cues hit  ·  ${e.applause} stars  ·  +${e.pts}`,
+            t0: now,
+          };
+          this.burst(wx, FY - 160, 30, 'spark', '#ffe27a', now);
+          break;
+        case 'flourish':
+          this.shake = 4;
+          this.pop(wx, FY - 260, `FLOURISH +${e.pts}`, '#ff9af0', now + 0.12);
+          this.burst(wx, FY - 120, 18, 'spark', '#ff9af0', now);
+          break;
+        case 'tut':
+          this.pop(wx + 60, FY - 70, 'CRITIC: -150', '#ffd6a0', now + 0.2);
+          break;
         case 'sponge':
           this.pop(wx, FY - 100, `SPONGED -${e.cool}°`, '#7fd3ff', now);
           this.burst(wx, FY - 10, 18, 'splash', '#9fe0f0', now);
@@ -457,7 +494,16 @@ export class View {
           const actStart = e.reel <= CAMPAIGN_REELS && (e.reel - 1) % 3 === 0;
           this.pendingBanner = {
             text: actStart ? `${ACTS[act - 1].name.toUpperCase()}: ${ACTS[act - 1].title.toUpperCase()}` : e.finale ? `FINALE · REEL ${e.reel}` : `REEL ${e.reel}`,
-            sub: e.finale ? `${info.name}  ·  outrun the pugmill!` : `${info.name}  ·  job: ${e.job}`,
+            sub:
+              e.finale === 'pugmill'
+                ? `${info.name}  ·  outrun the pugmill!`
+                : e.finale === 'director'
+                  ? `${info.name}  ·  the director is watching: hit your cues`
+                  : e.finale === 'both'
+                    ? `${info.name}  ·  the pugmill AND the director`
+                    : e.cond
+                      ? `${info.name}  ·  ${conditionInfo(e.cond).name}: ${conditionInfo(e.cond).text}`
+                      : `${info.name}  ·  job: ${e.job}`,
           };
           this.leakT = now;
           this.lightFrom = this.light(now);
@@ -566,7 +612,10 @@ export class View {
     const stop = Math.floor(now * 12);
     this.lastNow = now;
     this.heatNow = s.heat;
+    this.cond = s.cond;
+    this.run = s;
     this.ramp = RAMPS[ui.skin] || CLAY_RAMP;
+    this.dark = s.cond === 'powercut' && s.alive && (ui.mode === 'play' || ui.mode === 'paused');
     this.hits = [];
     if (ui.mode === 'play' && this.pendingBanner) {
       this.banner = { ...this.pendingBanner, t0: now + 0.1 };
@@ -592,16 +641,18 @@ export class View {
     this.drawRoom(g, cam, now, stop, L, heat);
     this.drawBench(g, s, cam, stop);
     this.drawTrack(g, s, cam, now, stop, 'back');
-    const slate = ui.mode === 'title' || ui.mode === 'shop' || ui.mode === 'help';
+    const slate = ui.mode === 'title' || ui.mode === 'shop' || ui.mode === 'help' || ui.mode === 'notebook';
     if (!slate) this.drawPlayer(g, s, cam, now, stop, L);
     this.drawTrack(g, s, cam, now, stop, 'front');
     if (!slate) this.drawPugmill(g, s, cam, now, stop);
+    if (!slate) this.drawDirector(g, s, now, stop);
     this.drawParticles(g, cam, now);
     this.drawGrade(g, L);
     this.drawLabels(g);
     this.drawPops(g, cam, now);
     this.drawFore(g, cam, L);
     this.drawPost(g, now, stop, L, heat);
+    if (this.dark) this.drawPowerCut(g, stop);
     g.restore();
 
     this.drawStrips(g, s, now, stop);
@@ -625,6 +676,9 @@ export class View {
         break;
       case 'help':
         this.drawHelp(g, now, stop, ui);
+        break;
+      case 'notebook':
+        this.drawNotebook(g, now, stop, ui);
         break;
     }
     this.drawToasts(g, now, ui.toasts || []);
@@ -658,6 +712,8 @@ export class View {
       }
     }
 
+    if (this.cond === 'humid') this.drawRain(g, stop);
+
     // back wall, slow parallax
     const wallY = STRIP + 4;
     const wx = -((cam * CW * 0.32) % WALL_W);
@@ -689,6 +745,7 @@ export class View {
         g.fillStyle = heat > 75 ? '#ff6a4a' : '#ffb25a';
         g.font = `bold 11px ${MONO}`;
         g.fillText(String(Math.round(600 + heat * 6.5)).padStart(4, '0'), kx + 118, ky - 52);
+        if (this.run) this.drawCat(g, kx, wallY + k.y, this.run, now, stop);
       }
     }
 
@@ -950,6 +1007,7 @@ export class View {
         if (col.tile === T.WIRE) this.drawWirePosts(g, cx, i);
         if (col.tile === T.TRIM) this.drawTrimRig(g, cx, i, ph, nextPh);
         if (col.tile === T.BEETLE && !col.dead) this.drawMeetMark(g, s, i, cx, stop);
+        if (col.cue) this.drawCue(g, s, col, cx, i, stop);
         if (col.item) this.drawItem(g, s, col, cx, i, stop);
         if (isNext && s.alive) this.drawNextMarker(g, cx, stop);
       } else {
@@ -1101,7 +1159,7 @@ export class View {
       g.textAlign = 'center';
       g.fillText('spin!', cx, y - 18 - (stop % 2) * 2);
       g.textAlign = 'left';
-    } else if (wheelSpinning(nextPh)) {
+    } else if (wheelSpinning(nextPh) && !this.dark) {
       // onion skin: the speed lines it will have next frame
       g.save();
       g.globalAlpha = 0.45;
@@ -1291,7 +1349,7 @@ export class View {
       g.fill();
     }
     // warning chalk on the bench when it will be DOWN next frame
-    if (nextPh === 2) {
+    if (nextPh === 2 && !this.dark) {
       g.strokeStyle = 'rgba(255,120,90,0.7)';
       g.lineWidth = 3;
       g.beginPath();
@@ -1309,7 +1367,7 @@ export class View {
     // onion skin: a translucent ghost of the next pose, like an animator's light table
     const ny = this.pressY(nextPh);
     g.save();
-    g.globalAlpha = 0.35;
+    g.globalAlpha = this.dark ? 0 : 0.35;
     g.strokeStyle = '#6fe0ff';
     g.lineWidth = 2;
     g.setLineDash([5, 4]);
@@ -1363,7 +1421,7 @@ export class View {
   }
 
   drawFlame(g, cx, i, ph, nextPh, stop) {
-    if (nextPh === 2 && ph !== 2) {
+    if (nextPh === 2 && ph !== 2 && !this.dark) {
       // onion skin of the coming flare
       g.save();
       g.globalAlpha = 0.3;
@@ -1583,7 +1641,8 @@ export class View {
       g.fillText(t, px, y + 4);
     });
     g.textAlign = 'left';
-    // chalk on the bench: what the next pose wants
+    // chalk on the bench: what the next pose wants (lost in a power cut)
+    if (this.dark) return;
     g.strokeStyle = 'rgba(255,248,230,0.55)';
     g.lineWidth = 2.5;
     g.beginPath();
@@ -1648,7 +1707,7 @@ export class View {
       g.restore();
     }
     this.trimPose(g, cx, trimLow(shown), false);
-    this.trimPose(g, cx, trimLow(nextPh), true);
+    if (!this.dark) this.trimPose(g, cx, trimLow(nextPh), true);
   }
 
   // The pugmill: a clay-crusted mixing barrel with an auger mouth, grinding
@@ -2441,6 +2500,8 @@ export class View {
     this.drawShelf(g, s.pots, W - 166, 160, 146, 8);
 
     this.drawReelTag(g, s, stop);
+    this.drawCondition(g, s, stop);
+    if (s.director) this.drawApplause(g, s, stop);
     this.drawToolRow(g, s, now, stop);
     if (s.boss) this.drawPugBar(g, s, stop);
 
@@ -2618,6 +2679,319 @@ export class View {
     g.font = `16px ${CHALK}`;
     g.fillStyle = '#efe6d6';
     g.fillText(this.banner.sub, 0, 28);
+    g.restore();
+    g.textAlign = 'left';
+  }
+
+  // ------------------------------------------------------------ fourth-take extras
+
+  // The director's cue card: a little chalk slate on a stick over the frame,
+  // showing the pose to hold as the shutter fires there.
+  drawCue(g, s, col, cx, i, stop) {
+    if (!s.director) return;
+    const past = i <= s.pos;
+    const near = i - s.pos;
+    const y = FY - 196 + ((stop >> 2) % 2) * 2;
+    g.save();
+    g.globalAlpha = past ? 0.35 : 1;
+    g.strokeStyle = '#6b4a35';
+    g.lineWidth = 4;
+    g.beginPath();
+    g.moveTo(cx, y + 28);
+    g.lineTo(cx, BENCH_BACK + 4);
+    g.stroke();
+    g.beginPath();
+    roundRectPath(g, cx - 26, y - 24, 52, 52, 6);
+    clayFill(g, this.tex, cx, y + 2, 26, 26, near === 1 ? '#3a4a44' : '#2c3230', { wet: 0, texAlpha: 0.12, seed: i, light: [0.5, -0.8] });
+    g.strokeStyle = near === 1 && !past ? '#ffe27a' : 'rgba(239,230,214,0.6)';
+    g.lineWidth = 2;
+    g.beginPath();
+    roundRectPath(g, cx - 26, y - 24, 52, 52, 6);
+    g.stroke();
+    // the pose, in chalk
+    g.fillStyle = '#efe6d6';
+    g.strokeStyle = '#efe6d6';
+    g.lineWidth = 3;
+    if (col.cue === 'ball') {
+      g.beginPath();
+      g.arc(cx, y + 4, 12, 0, TAU);
+      g.fill();
+    } else if (col.cue === 'flat') {
+      g.beginPath();
+      g.ellipse(cx, y + 10, 18, 6, 0, 0, TAU);
+      g.fill();
+    } else {
+      // a leap: a coil with an arc over it
+      g.beginPath();
+      g.ellipse(cx, y + 12, 8, 4, 0, 0, TAU);
+      g.ellipse(cx, y + 4, 7, 4, 0, 0, TAU);
+      g.stroke();
+      g.beginPath();
+      g.arc(cx, y + 6, 18, Math.PI * 1.15, Math.PI * 1.85);
+      g.stroke();
+    }
+    g.font = `bold 9px ${MONO}`;
+    g.textAlign = 'center';
+    g.fillStyle = '#f0b44a';
+    g.fillText(col.cue === 'spring' ? 'LEAP' : col.cue.toUpperCase(), cx, y - 12);
+    g.textAlign = 'left';
+    g.restore();
+  }
+
+  // The director: a clay figure in a beret with a megaphone, perched on a
+  // tall chair at the right of the picture. Mood follows the applause.
+  drawDirector(g, s, now, stop) {
+    const d = s.director;
+    if (!d) return;
+    const x = W - 84;
+    const y = FY - 70;
+    const happy = d.applause >= 4;
+    const cross = d.applause <= 1;
+    const shout = now - this.cueT < 0.5;
+    g.save();
+    // drawn a size up, anchored where the chair legs meet the bench
+    g.translate(x, FY + 6);
+    g.scale(1.35, 1.35);
+    g.translate(-x, -FY - 6);
+    // chair
+    g.strokeStyle = '#4a3020';
+    g.lineWidth = 5;
+    g.beginPath();
+    g.moveTo(x - 24, FY + 6);
+    g.lineTo(x - 18, y + 30);
+    g.moveTo(x + 24, FY + 6);
+    g.lineTo(x + 18, y + 30);
+    g.stroke();
+    g.fillStyle = '#6b2a24';
+    g.fillRect(x - 30, y + 22, 60, 10);
+    g.fillRect(x + 22, y - 24, 8, 50);
+    // body and head
+    const bob = (stop >> 2) % 2;
+    lump(g, this.tex, x, y + 2 - bob, 22, 26, '#3a3d4a', 81, stop >> 2, { wet: 0.2, light: this.L.key });
+    lump(g, this.tex, x - 4, y - 34 - bob, 18, 17, '#d99a78', 82, stop >> 2, { wet: 0.3, light: this.L.key });
+    // beret
+    lump(g, this.tex, x - 2, y - 50 - bob, 18, 7, '#b02a2a', 83, 0, { wet: 0.2, light: this.L.key });
+    g.fillStyle = '#b02a2a';
+    g.fillRect(x - 3, y - 60 - bob, 3, 5);
+    // face toward the action
+    g.fillStyle = '#1a1010';
+    g.fillRect(x - 15, y - 37 - bob, 3, cross ? 2 : 3);
+    g.fillRect(x - 7, y - 37 - bob, 3, cross ? 2 : 3);
+    g.strokeStyle = '#1a1010';
+    g.lineWidth = 2;
+    g.beginPath();
+    if (cross) {
+      g.moveTo(x - 17, y - 42 - bob);
+      g.lineTo(x - 11, y - 40 - bob);
+      g.moveTo(x - 3, y - 42 - bob);
+      g.lineTo(x - 9, y - 40 - bob);
+    }
+    g.stroke();
+    g.beginPath();
+    if (happy) g.arc(x - 10, y - 30 - bob, 4, 0.1, Math.PI - 0.1);
+    else if (cross) g.arc(x - 10, y - 25 - bob, 4, Math.PI + 0.2, -0.2);
+    else {
+      g.moveTo(x - 13, y - 28 - bob);
+      g.lineTo(x - 6, y - 28 - bob);
+    }
+    g.stroke();
+    // megaphone, raised when calling a cue
+    g.save();
+    g.translate(x - 20, y - 22 - bob);
+    g.rotate(shout ? -0.5 : 0.35);
+    g.beginPath();
+    g.moveTo(0, -4);
+    g.lineTo(-30, -14);
+    g.lineTo(-30, 14);
+    g.lineTo(0, 4);
+    g.closePath();
+    clayFill(g, this.tex, -15, 0, 15, 12, '#e8e0cc', { wet: 0.1, light: this.L.key });
+    g.restore();
+    if (shout) {
+      g.strokeStyle = 'rgba(255,248,230,0.8)';
+      g.lineWidth = 2;
+      for (let k = 0; k < 3; k++) {
+        g.beginPath();
+        g.arc(x - 56, y - 46, 8 + k * 8, Math.PI * 0.9, Math.PI * 1.3);
+        g.stroke();
+      }
+    }
+    g.restore();
+  }
+
+  drawApplause(g, s, stop) {
+    const d = s.director;
+    const x = W / 2 - 150;
+    const y = s.boss ? H - 92 : H - 58;
+    g.fillStyle = 'rgba(20,12,16,0.6)';
+    roundRect(g, x, y, 300, 30, 8);
+    g.font = `bold 12px ${MONO}`;
+    g.fillStyle = d.applause <= 1 && stop % 2 ? '#ffffff' : '#ffe27a';
+    g.fillText('APPLAUSE', x + 10, y + 19);
+    for (let k = 0; k < APPLAUSE_MAX; k++) {
+      const on = k < d.applause;
+      const cx = x + 100 + k * 20;
+      const cy = y + 15;
+      g.fillStyle = on ? (d.applause <= 1 ? '#ff7a5a' : '#ffe27a') : 'rgba(255,255,255,0.14)';
+      g.beginPath();
+      for (let p = 0; p < 10; p++) {
+        const r = p % 2 ? 3.2 : 7.5;
+        const a = -Math.PI / 2 + (p * Math.PI) / 5;
+        p ? g.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r) : g.moveTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+      }
+      g.closePath();
+      g.fill();
+    }
+    g.textAlign = 'right';
+    g.fillStyle = '#efe6d6';
+    g.fillText(`${d.hits} hit`, x + 290, y + 19);
+    g.textAlign = 'left';
+  }
+
+  // a small chalk tag for this reel's studio condition, under the reel number
+  drawCondition(g, s, stop) {
+    const c = conditionInfo(s.cond);
+    if (!c) return;
+    g.font = `bold 13px ${CHALK}`;
+    const w = g.measureText(c.name).width + 22;
+    g.fillStyle = 'rgba(38,44,42,0.82)';
+    roundRect(g, W / 2 - w / 2, 128, w, 22, 6);
+    g.fillStyle = { humid: '#9fd8ff', draught: '#cfe6ff', rush: '#ffb25a', heatwave: '#ff8a5a', powercut: '#d7c8ff', critic: '#ffe27a' }[c.id];
+    g.textAlign = 'center';
+    g.fillText(c.name, W / 2, 144);
+    g.textAlign = 'left';
+  }
+
+  // rain on the windows on a humid day (the wall hides it everywhere else)
+  drawRain(g, stop) {
+    g.save();
+    g.strokeStyle = 'rgba(210,230,255,0.45)';
+    g.lineWidth = 1.2;
+    const k = stop >> 1;
+    for (let i = 0; i < 90; i++) {
+      const x = (hash(i, 61) * (W + 100) + k * 7) % (W + 100) - 50;
+      const y = STRIP + ((hash(i, 62) * 300 + k * 37) % 300);
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x - 5, y + 16);
+      g.stroke();
+    }
+    g.fillStyle = 'rgba(40,50,70,0.18)';
+    g.fillRect(0, STRIP, W, 300);
+    g.restore();
+  }
+
+  // The studio cat, asleep on top of the warm kiln. It wakes when Slip gets
+  // hot or the pugmill comes close, and jumps at a bite or a booing.
+  drawCat(g, kx, ky, s, now, stop) {
+    const alarm = now - this.pugT < 1.2 || now - this.booT < 1.2;
+    const awake = alarm || s.heat >= 75 || (s.boss && s.boss.gap < 2.5) || (s.director && now - this.cueT < 0.6);
+    const hop = alarm ? [0, -14, -20, -12, -4, 0][clamp(Math.floor((now - Math.max(this.pugT, this.booT)) * 12), 0, 5)] : 0;
+    const x = kx + 30;
+    const y = ky - 2 + hop;
+    const fur = '#5a4a44';
+    g.save();
+    // tail, flicking on twos
+    g.strokeStyle = fur;
+    g.lineWidth = 5;
+    g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(x + 18, y - 6);
+    const flick = (stop >> 1) % 4 === 0 ? -10 : (stop >> 1) % 4 === 2 ? 6 : 0;
+    g.quadraticCurveTo(x + 34, y - 4, x + 36 + flick * 0.3, y - 16 + flick);
+    g.stroke();
+    // body
+    lump(g, this.tex, x, y - 10, 22, 11, fur, 91, stop >> 3, { wet: 0.1, light: this.L.key, amt: 0.06 });
+    // head
+    const hy = awake ? y - 24 : y - 14;
+    const hx = x - 18;
+    lump(g, this.tex, hx, hy, 11, 9, fur, 92, stop >> 3, { wet: 0.1, light: this.L.key });
+    g.fillStyle = fur;
+    g.beginPath();
+    g.moveTo(hx - 9, hy - 4);
+    g.lineTo(hx - 6, hy - 15);
+    g.lineTo(hx - 1, hy - 7);
+    g.moveTo(hx + 2, hy - 7);
+    g.lineTo(hx + 7, hy - 15);
+    g.lineTo(hx + 9, hy - 3);
+    g.fill();
+    if (awake) {
+      g.fillStyle = alarm ? '#ffffff' : '#d8e86a';
+      g.beginPath();
+      g.arc(hx - 4, hy - 1, alarm ? 3 : 2.2, 0, TAU);
+      g.arc(hx + 4, hy - 1, alarm ? 3 : 2.2, 0, TAU);
+      g.fill();
+      g.fillStyle = '#111';
+      g.fillRect(hx - 4.5, hy - 2.5, 1, 3);
+      g.fillRect(hx + 3.5, hy - 2.5, 1, 3);
+    } else {
+      g.strokeStyle = '#2a201c';
+      g.lineWidth = 1.2;
+      g.beginPath();
+      g.arc(hx - 4, hy - 1, 2.5, 0.2, Math.PI - 0.2);
+      g.moveTo(hx + 6.5, hy - 1);
+      g.arc(hx + 4, hy - 1, 2.5, 0.2, Math.PI - 0.2);
+      g.stroke();
+      // a z drifting up every so often
+      if ((stop >> 3) % 3 === 0) {
+        g.fillStyle = 'rgba(255,248,230,0.7)';
+        g.font = `bold 11px ${ROUND}`;
+        g.fillText('z', hx + 8, hy - 16 - ((stop >> 1) % 4) * 2);
+      }
+    }
+    g.restore();
+  }
+
+  // a power cut: the room goes dark around a pool of torchlight on Slip
+  drawPowerCut(g, stop) {
+    const flick = 0.92 + hash(stop >> 1, 71) * 0.08;
+    const gr = g.createRadialGradient(PX + 60, FY - 60, 40, PX + 60, FY - 60, 420 * flick);
+    gr.addColorStop(0, 'rgba(10,6,14,0)');
+    gr.addColorStop(0.55, 'rgba(10,6,14,0.45)');
+    gr.addColorStop(1, 'rgba(10,6,14,0.82)');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, W, H);
+  }
+
+  drawNotebook(g, now, stop, ui) {
+    this.dim(g, 0.45);
+    const x = 70;
+    const y = 64;
+    const w = 820;
+    const h = 440;
+    this.slate(g, now, stop, x, y, w, h, -10);
+    g.save();
+    g.translate(x, y);
+    clayText(g, 'STUDIO NOTEBOOK', 36, 50, 32, '#f0a860', 1, 'left');
+    const done = ui.goals.filter((q) => q.done).length;
+    this.footer(g, `${done} OF ${ui.goals.length} DONE`, w - 36, 46, 'right');
+    const half = Math.ceil(ui.goals.length / 2);
+    ui.goals.forEach((q, k) => {
+      const cx = k < half ? 36 : w / 2 + 12;
+      const cy = 86 + (k % half) * 32;
+      g.strokeStyle = q.done ? '#9fe8d8' : 'rgba(239,230,214,0.45)';
+      g.lineWidth = 2;
+      g.strokeRect(cx, cy, 16, 16);
+      if (q.done) {
+        g.beginPath();
+        g.moveTo(cx + 3, cy + 8);
+        g.lineTo(cx + 7, cy + 13);
+        g.lineTo(cx + 15, cy + 2);
+        g.stroke();
+      }
+      g.font = `15px ${CHALK}`;
+      g.fillStyle = q.done ? 'rgba(239,230,214,0.55)' : '#efe6d6';
+      g.fillText(q.text, cx + 26, cy + 14);
+      g.font = `bold 12px ${MONO}`;
+      g.fillStyle = q.done ? 'rgba(159,232,216,0.7)' : '#f0b44a';
+      g.textAlign = 'right';
+      g.fillText(`+${q.coins}`, cx + w / 2 - 54, cy + 14);
+      g.textAlign = 'left';
+    });
+    g.textAlign = 'center';
+    g.font = `bold 14px ${ROUND}`;
+    g.fillStyle = (stop >> 3) % 2 ? '#ffffff' : 'rgba(255,255,255,0.6)';
+    g.fillText(ui.touch ? 'tap to close' : 'any shape key to close', w / 2, h - 16);
     g.restore();
     g.textAlign = 'left';
   }
@@ -2942,9 +3316,9 @@ export class View {
   drawTitle(g, now, stop, ui) {
     this.dim(g, 0.35);
     const x = 130;
-    const y = 66;
+    const y = 62;
     const w = 700;
-    const h = 432;
+    const h = 444;
     this.slate(g, now, stop, x, y, w, h, ui.clapT ?? -10);
     g.save();
     g.translate(x, y);
@@ -2954,14 +3328,25 @@ export class View {
     g.fillStyle = '#efe6d6';
     g.fillText('a stop-motion clay runner, in three acts', w / 2, 80);
     g.textAlign = 'left';
+    // two columns: where to start on the left, the studio on the right
     const m = ui.menu;
-    this.drawMenu(g, m.items, ui.sel, x, y, 40, 90, w - 80, 41, now, stop);
+    const split = m.items.findIndex((i) => i.id === 'shop');
+    const left = m.items.slice(0, split);
+    const right = m.items.slice(split);
+    const rowH = 56;
+    const cw = (w - 84) / 2;
+    g.font = `bold 11px ${MONO}`;
+    g.fillStyle = 'rgba(240,180,74,0.8)';
+    g.fillText('SHOOT', 40, 104);
+    g.fillText('STUDIO', 52 + cw, 104);
+    this.drawMenu(g, left, ui.sel, x, y, 30, 110, cw, rowH, now, stop, { size: 18 });
+    this.drawMenu(g, right, ui.sel - split, x, y, 54 + cw, 110, cw, rowH, now, stop, { size: 18 });
     // Slip, in the chosen clay, rolling beside its row
-    const ci = m.items.findIndex((i) => i.id === 'skin');
+    const ci = right.findIndex((i) => i.id === 'skin');
     if (ci >= 0) {
-      const ly = 90 + ci * 41 + 20;
+      const ly = 110 + ci * rowH + rowH / 2;
       const wob = ((stop >> 2) % 2) * 0.06;
-      lump(g, this.tex, w - 150, ly, 17 * (1 + wob), 15 * (1 - wob), this.clayColor({ heat: 8 }), 17, stop >> 1, { wet: 0.7, light: [0.5, -0.8] });
+      lump(g, this.tex, 54 + cw * 2 - 104, ly, 15 * (1 + wob), 13 * (1 - wob), this.clayColor({ heat: 8 }), 17, stop >> 1, { wet: 0.7, light: [0.5, -0.8] });
     }
     g.strokeStyle = 'rgba(239,230,214,0.35)';
     g.lineWidth = 1.5;
@@ -3024,7 +3409,7 @@ export class View {
     g.font = `14px ${CHALK}`;
     g.fillStyle = 'rgba(239,230,214,0.9)';
     g.fillText(`reel ${Math.min(reelOf(s.step), s.won ? CAMPAIGN_REELS : 99)}  ·  ${s.step - s.start} frames  ·  jobs ${s.jobs}  ·  beetles squished ${s.squished}  ·  best streak x${s.bestCombo}`, w / 2, 160);
-    g.fillText(`pugmills outrun ${s.escapes}  ·  bites ${s.bites}  ·  stamps ${s.stamps}  ·  cracks ${s.cracks}  ·  tools ${Object.keys(s.perks).length}`, w / 2, 178);
+    g.fillText(`pugmills outrun ${s.escapes}  ·  cues hit ${s.cues}  ·  flourishes ${s.flourishes}  ·  perfect pots ${s.perfects}  ·  tools ${Object.keys(s.perks).length}`, w / 2, 178);
     // reel grades, stamped one per stop frame
     if (s.grades.length) {
       const n = s.grades.length;
@@ -3246,7 +3631,9 @@ export class View {
       g.save();
       g.globalAlpha = a;
       g.font = `14px ${CHALK}`;
-      const bw = Math.max(320, g.measureText(t.sub).width + 40);
+      const subW = g.measureText(t.sub).width;
+      g.font = `900 17px ${ROUND}`;
+      const bw = Math.max(320, subW + 40, g.measureText(t.text).width + 40);
       g.fillStyle = 'rgba(30,44,42,0.94)';
       roundRect(g, W / 2 - bw / 2, y, bw, 48, 10);
       g.strokeStyle = 'rgba(159,232,216,0.8)';

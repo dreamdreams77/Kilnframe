@@ -17,6 +17,10 @@ and **trimming arms** that ask for timing, a **tool draft** after every reel tha
 of the take, **reel grades**, and a **tool rack** where the kiln coins you earn buy upgrades that last. Wrap
 all nine reels and an endless **Overtime** opens up. Progress saves in the browser.
 
+Each reel can roll a **studio condition** that bends its rules, the Act II finale brings **the Director** and
+his cue cards, **perfect pots** and **flourishes** reward finer play, a **studio notebook** of goals pays
+coins, and a **daily take** gives everyone the same bench for the day. The studio cat naps on the kiln.
+
 It runs in any modern browser, on desktop or phone, with no install and no build step.
 
 | | |
@@ -25,6 +29,7 @@ It runs in any modern browser, on desktop or phone, with no install and no build
 | ![A finale: the pugmill grinding down the bench, an ember beetle walking in](docs/finale.jpg) | ![Ducking flat under a trimming arm's high sweep](docs/trim.jpg) |
 | ![Morning light: soggy after a slip puddle](docs/reel1.jpg) | ![Golden hour: a bone-dry pot fired on the ware board](docs/reel3.jpg) |
 | ![Blue dusk: coiled for a leap](docs/jump.jpg) | ![Lamp-lit night: glazed, heading for a spinning wheel](docs/reel5.jpg) |
+| ![The Director's finale: cue cards call a pose, applause along the bottom](docs/director.jpg) | ![A power cut: no onion skins to read the next pose](docs/powercut.jpg) |
 | ![Stamped by a press](docs/stamp.jpg) | ![That's a wrap: all nine reels, graded, with the pots you fired](docs/wrap.jpg) |
 
 ## How to play
@@ -149,6 +154,16 @@ skims the bench, so leap over it, +25) and **HIGH** (lump height, so go flat und
 **L** pips on the post show the pose, the blue onion skin shows the next one, and the chalk on the bench
 draws a leap or a flat line for what the next frame wants.
 
+### Perfect pots
+
+Fire a pot at the ware board at **88 degrees or more** and it's a perfect pot, worth half again. It's the
+sharpest risk in the game: one more hot plate and you're fired.
+
+### Flourishes
+
+Pull off **three different kinds of bonus inside six frames** (say, a slide under a wire, a bridge and a
+stamp) and it's a flourish: +150, before the streak. The same trick three times doesn't count.
+
 ### Sponges
 
 From Act II a yellow studio sponge turns up now and then. Roll over it in any shape to lose 45 degrees,
@@ -163,10 +178,10 @@ with no thermal shock.
 | | 3 **finale** | Golden hour | ember beetles, and the pugmill |
 | **II · Night Class** | 4 | Blue dusk | kiln vents, two-frame gaps, paired presses, trimming arms, sponges |
 | | 5 | Lamp-lit night | gap-then-plate, wire runs, puddle-then-gap, wheel runs |
-| | 6 **finale** | Midnight | beetle runs, and the pugmill again |
+| | 6 **finale** | Midnight | beetle runs, and the Director |
 | **III · Firing Day** | 7 | Firing dawn | trimmer runs, gap-then-beetle |
 | | 8 | Kiln-light | everything |
-| | 9 **finale** | Last light | everything, fastest, and the pugmill one last time |
+| | 9 **finale** | Last light | everything, fastest, and the pugmill and the Director together |
 
 Each act's newest tricks turn up more often in that act. Every reel ends with a ware board and comes with
 its own commission. Finish reel 9 and the take is **a wrap**: you've beaten the campaign.
@@ -174,9 +189,23 @@ its own commission. Finish reel 9 and the take is **a wrap**: you've beaten the 
 Reaching a new act unlocks it on the title slate, so next time you can start a take there. Starting later
 gives you two tool picks for each act you skipped, so you aren't under-equipped.
 
+### Studio conditions
+
+Reel 1 and the finales are calm. Most other reels roll a condition, shown on a chalk tag under the shutter
+and on the reel's title card. Each one has an upside and a catch:
+
+| Condition | Upside | Catch |
+|---|---|---|
+| Humid day | water cools 10 more, the kiln warms you 15% slower, rain on the windows | the shutter is a little quicker |
+| Cold draught | you heat up 40% slower | pots pay a third less |
+| Rush job | every point pays half again | the shutter is 0.15 s quicker |
+| Heatwave | pots pay half again | the kiln runs 40% hotter |
+| Power cut | every point pays a quarter more | the room is dark and there are no onion skins or chalk warnings to read the next pose by |
+| Visiting critic | bonuses pay half again | every hit also costs 150 points |
+
 ### Finales: the pugmill
 
-Every third reel, a clay-crusted pugmill (the machine potters use to mix and push out clay) grinds down the
+The Act I finale (and every ninth reel in Overtime) belongs to a clay-crusted pugmill (the machine potters use to mix and push out clay) grinds down the
 bench behind Slip. The bar at the bottom of the screen shows how far back it is.
 
 * It **creeps forward** a little every frame, a bit faster each act.
@@ -186,6 +215,17 @@ bench behind Slip. The bar at the bottom of the screen shows how far back it is.
 
 Survive to the end of the reel to outrun it for `500 × act` (less 200 per bite). Escaping without a single
 bite unlocks a new clay colour.
+
+### Finales: the Director
+
+The Act II finale belongs to the Director, a clay figure in a beret on a tall chair at the right of the
+picture. Every few frames a **cue card** on a stick over the bench calls a pose for that frame: **BALL**,
+**FLAT** or **LEAP** (be in the air as you pass it). Hit the cue for `75 × act` and a star of applause; miss it
+and you lose a star. Run out of applause and you're **booed off a pellet** (then he gives you two stars to
+try again). At the end of the reel each star pays `100 × act`, and a full six stars is a **standing ovation**.
+
+The Act III finale has both: the pugmill grinding behind you **and** the Director's cues, which also push
+the pugmill back when you hit them.
 
 ### Reel grades
 
@@ -219,6 +259,9 @@ same tool twice.
 | Metronome | your streak climbs every 6 clean frames, not 8 |
 | Wooden mallet | squishing a beetle pays triple, and beetles skip pancakes |
 | Oil can | the pugmill grinds forward half as fast |
+| Megaphone | the Director's cues pay double, and a missed cue costs no applause |
+| Kiln gloves | a perfect pot only needs 82 degrees, and sheds 10 more heat |
+| Clay cushion | once a reel, a hit costs no clay |
 
 The tools you carry sit in a row under the job card.
 
@@ -242,6 +285,16 @@ straight from the cut slate):
 Slip comes in five clay bodies. Change it on the title slate once you've found more:
 **Terracotta** (from the start), **Porcelain** (reach Act II), **Stoneware** (fire 25 pots in all),
 **Raku black** (outrun a pugmill without a bite) and **Celadon** (wrap the campaign).
+
+### The studio notebook
+
+Twenty goals, from firing your first pot to reaching reel 5 in Overtime, each worth 5 to 30 kiln coins the
+first time. Open it from the title slate to see what's ticked.
+
+### The daily take
+
+A campaign take on a bench built from today's date, so it's the same for anyone who plays it that day, with
+no shop upgrades. It keeps its own best for the day.
 
 ### Overtime
 
@@ -308,9 +361,9 @@ npm test
 The rules are pure and deterministic, so the tests check each shape against each hazard, the heat and
 scoring rules, the puddle, wheel, ware board, glaze, quench and commission rules, beetles, trimming arms,
 the pugmill, the campaign wrap and Overtime, grades, every studio tool and shop upgrade, starting at a
-later act, and wages. A simple bot plays 40 seeds to make sure the generator never builds an impossible
+later act, wages, studio conditions, the Director's cues and ovations, perfect pots, flourishes and the new tools. A simple bot plays 40 seeds to make sure the generator never builds an impossible
 stretch. A second suite drives the whole game flow (title, clapper, shutter, drafts, pause, the cut slate,
-the shop, unlocks, saving and loading an older save) with no browser at all.
+the shop, unlocks, the notebook, the daily take, saving and loading an older save) with no browser at all.
 
 ## Layout
 
