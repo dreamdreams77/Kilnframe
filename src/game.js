@@ -276,7 +276,8 @@ export class Game {
     while (L.shots < SCENES[k].shots && t >= L.sceneAt + 0.3 + L.shots * SHOT_GAP && s.alive) {
       const ev = shoot(s, demoPick(s), 0.6);
       this.view.onShot(s, ev, t);
-      this.sound.shot(ev, s);
+      // the replay on an idle title keeps quiet: only the music plays
+      if (!L.attract) this.sound.shot(ev, s);
       L.shots++;
     }
   }

@@ -390,7 +390,7 @@ the light keeps cycling, every third reel is a finale, and it keeps its own best
 At launch the game plays a short film before the clay pinch: a 3-2-1 countdown leader, then four scenes of
 the game playing itself on real benches, each with a title card. It's drawn live by the game (no video file
 to download), and a tap or any key skips to the title. Leave the title alone for 40 seconds and the film
-plays again; a tap brings you back. It's left out when reduced motion is on, and **Opening film** in the
+plays again, quietly (music only, no sound effects); a tap brings you back. It's left out when reduced motion is on, and **Opening film** in the
 options turns it off. Add `?noleader` to the address to skip it once.
 
 ### The flipbook and GIFs
@@ -542,7 +542,9 @@ great kiln's blasts and firing, the rehearsal's rewinds, and bench codes. A simp
 stretch. A second suite drives the whole game flow (title, clapper, shutter, drafts, pause, the cut slate,
 the shop, unlocks, the notebook, the daily take, the rehearsal, the bench editor and its codes, the closing
 scene, the opening, the flipbook, which theme plays when, ghost races, the letters, the options and their
-defaults, saving and loading an older save) with no browser at all. A third checks the GIF encoder's LZW
+defaults, the opening film, saving and loading an older save) with no browser at all. A layout suite draws
+the slates with a stand-in canvas and checks that every menu row lands inside the picture, where it can be
+tapped, and that the whole opening film draws. A third checks the GIF encoder's LZW
 against an independent decoder, and a fourth round-trips ghost codes. The coil, posts, slots, rope work and
 the slower shutter have rule tests of their own, and every reel's job is checked to be doable on the
 bench it comes with, across 120 seeds and every starting act. Saves from earlier versions, and damaged

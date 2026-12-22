@@ -719,3 +719,19 @@ test('the title left alone plays the film again, and a tap comes back', async ()
   wait(40);
   assert.equal(game.mode, 'title');
 });
+
+test('the idle replay keeps quiet: no shot sounds while nobody is playing', () => {
+  const shotsHeard = [];
+  const mem = { save: { letters: READ } };
+  const store = { get: (k, d) => (k in mem ? mem[k] : d), set: (k, v) => (mem[k] = v) };
+  const sound = { wake() {}, play() {}, shot: (ev) => shotsHeard.push(ev), setMuted() {}, setMusic() {} };
+  const view = { reset() {}, onShot() {}, wipe() {}, nudge() {}, onPerk() {} };
+  let now = 1;
+  const game = new Game({ store, view, sound, seed: 5, clock: () => now });
+  for (let i = 0; i < 70 * 20; i++) {
+    now += 0.05;
+    game.tick(0.05);
+  }
+  assert.ok(game.leader?.attract || game.mode === 'title');
+  assert.equal(shotsHeard.length, 0);
+});

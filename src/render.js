@@ -4520,7 +4520,17 @@ export class View {
     g.fillStyle = '#ffe27a';
     if (s.mode !== 'rehearsal' && s.mode !== 'custom') g.fillText(`+${counted} KILN COINS   ·   ${ui.coins} IN THE JAR`, w / 2, py + 26);
     g.textAlign = 'left';
-    if (t > 1.3) this.drawMenu(g, ui.menu.items, ui.sel, x, y, 150, py + 34, w - 300, 40, now, stop, { subs: false, size: 18 });
+    if (t > 1.3) {
+      // up to three rows fit under the pots, so a longer menu goes in two columns
+      const items = ui.menu.items;
+      if (items.length <= 3) this.drawMenu(g, items, ui.sel, x, y, 150, py + 34, w - 300, 38, now, stop, { subs: false, size: 18 });
+      else {
+        const half = Math.ceil(items.length / 2);
+        const cw = (w - 100) / 2;
+        this.drawMenu(g, items.slice(0, half), ui.sel, x, y, 40, py + 34, cw, 38, now, stop, { subs: false, size: 17 });
+        this.drawMenu(g, items.slice(half), ui.sel - half, x, y, 60 + cw, py + 34, cw, 38, now, stop, { subs: false, size: 17 });
+      }
+    }
     g.restore();
     g.textAlign = 'left';
   }
@@ -4656,7 +4666,9 @@ export class View {
     g.textAlign = 'right';
     g.fillText('KILN COINS', w - 30, 72);
     g.textAlign = 'left';
-    this.drawMenu(g, ui.menu.items, ui.sel, x, y, 30, 84, w - 60, 47, now, stop, { size: 18 });
+    // every row has to fit on the slate, however many upgrades there are
+    const rowH = Math.min(47, Math.floor((h - 84 - 10) / ui.menu.items.length));
+    this.drawMenu(g, ui.menu.items, ui.sel, x, y, 30, 84, w - 60, rowH, now, stop, { size: rowH < 42 ? 16 : 18 });
     g.textAlign = 'center';
     g.font = `bold 13px ${ROUND}`;
     g.fillStyle = 'rgba(255,255,255,0.7)';
