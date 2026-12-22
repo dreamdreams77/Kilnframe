@@ -8,6 +8,9 @@
     <meta name="description" content="Kilnframe: a stop-motion claymation arcade runner. The world moves one frame each time you pick a shape." />
     <title>Kilnframe</title>
     <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <style>
       :root {
         --ink: #141012;
@@ -140,8 +143,54 @@
         -webkit-user-select: text;
         user-select: text;
       }
-      #codebox[hidden] {
+      #codebox[hidden],
+      #gifbox[hidden] {
         display: none;
+      }
+      #gifbox {
+        position: absolute;
+        inset: 6% 10%;
+        padding: 12px;
+        border-radius: 12px;
+        background: rgba(30, 26, 28, 0.97);
+        border: 2px solid rgba(240, 180, 74, 0.7);
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        align-items: center;
+        touch-action: auto;
+        -webkit-touch-callout: default;
+      }
+      #gifbox p {
+        margin: 0;
+        font-size: 14px;
+        text-align: center;
+      }
+      #gifbox img {
+        flex: 1;
+        min-height: 0;
+        max-width: 100%;
+        object-fit: contain;
+        image-rendering: auto;
+        border-radius: 4px;
+      }
+      #gifbox .row {
+        display: flex;
+        gap: 10px;
+        width: 100%;
+      }
+      #gifbox button {
+        flex: 1;
+        min-height: 44px;
+        border-radius: 10px;
+        border: 0;
+        font: 900 15px 'Arial Rounded MT Bold', 'Nunito', system-ui, sans-serif;
+        background: var(--teal);
+        color: #fff6e6;
+        cursor: pointer;
+      }
+      #gifbox #gifclose {
+        background: rgba(243, 231, 211, 0.18);
       }
       #codebox p {
         margin: 0;
@@ -238,6 +287,14 @@
     <div class="stage">
       <canvas id="game" width="960" height="540" aria-label="Kilnframe game"></canvas>
       <button id="pause" type="button" aria-label="Pause">II</button>
+      <div id="gifbox" hidden>
+        <p id="gifmsg"></p>
+        <img id="gifimg" alt="Your take as an animated GIF" />
+        <div class="row">
+          <button id="gifsave" type="button">Save or share</button>
+          <button id="gifclose" type="button">Close</button>
+        </div>
+      </div>
       <div id="codebox" hidden>
         <p id="codemsg"></p>
         <input id="code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Bench code" />

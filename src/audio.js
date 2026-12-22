@@ -1,11 +1,23 @@
 // Tiny synthesized sound kit: a camera shutter, wet clay, sizzles and drips.
 // No audio files; everything is built from oscillators and filtered noise.
 
+import { Music } from './music.js';
+
 export class Sound {
   constructor() {
     this.ctx = null;
     this.muted = false;
     this.master = null;
+    this.music = new Music(this);
+  }
+
+  setMusic(on) {
+    this.music.on = !!on;
+  }
+
+  // keep the soundtrack in step with the screen; called every frame
+  score(theme, tension = 0, duck = false) {
+    this.music.update(theme, tension, duck);
   }
 
   // Browsers only allow audio after a user gesture, so this runs on first input.
@@ -31,7 +43,7 @@ export class Sound {
     if (this.master) this.master.gain.value = m ? 0 : 0.55;
   }
 
-  _noise(t, dur, freq, q, gain, type = 'bandpass') {
+  _noise(t, dur, freq, q, gain, type = 'bandpass', out = this.master) {
     const c = this.ctx;
     const src = c.createBufferSource();
     src.buffer = this.noise;
@@ -42,12 +54,12 @@ export class Sound {
     const g = c.createGain();
     g.gain.setValueAtTime(gain, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-    src.connect(f).connect(g).connect(this.master);
+    src.connect(f).connect(g).connect(out);
     src.start(t, Math.random() * 0.5, dur + 0.05);
     return f;
   }
 
-  _tone(t, dur, f0, f1, gain, type = 'sine') {
+  _tone(t, dur, f0, f1, gain, type = 'sine', out = this.master) {
     const c = this.ctx;
     const o = c.createOscillator();
     o.type = type;
@@ -57,7 +69,7 @@ export class Sound {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(gain, t + 0.01);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g).connect(this.master);
+    o.connect(g).connect(out);
     o.start(t);
     o.stop(t + dur + 0.02);
   }
@@ -242,29 +254,9 @@ export class Sound {
     }
   }
 
-  // A bassline that walks one note per frame, so the music runs at whatever
-  // pace you shoot. The finale adds the pugmill's grind underneath.
-  beat(s) {
-    if (!this.ctx || this.muted || !s) return;
-    const t = this.ctx.currentTime + 0.01;
-    const reel = Math.floor(s.step / 48) + 1;
-    const keys = [0, 5, 3, 7, 2, 10, 8, 0, 3];
-    const root = 55 * 2 ** (keys[(reel - 1) % keys.length] / 12);
-    const line = s.boss ? [0, 0, 1, 0, 0, 0, 1, 3, 0, 0, 1, 0, 6, 5, 3, 1] : [0, 0, 7, 5, 0, 0, 10, 7, 0, 3, 5, 7, 10, 7, 5, 3];
-    const n = root * 2 ** (line[s.step % 16] / 12);
-    this._tone(t, 0.2, n, n * 0.995, s.boss ? 0.11 : 0.07, 'triangle');
-    if (s.step % 4 === 0) this._tone(t, 0.12, 110, 45, 0.18);
-    if (s.step % 2 === 1) this._noise(t, 0.03, 8000, 1, 0.04, 'highpass');
-    if (s.boss) {
-      const close = Math.max(0, 1 - s.boss.gap / 7);
-      this._noise(t, 0.22, 90 + close * 120, 1.2, 0.08 + close * 0.25, 'lowpass');
-    }
-  }
-
   // Map one shot's events to sounds.
-  shot(events, s) {
+  shot(events) {
     this.play('shutter');
-    if (s?.alive) this.beat(s);
     for (const e of events) {
       switch (e.k) {
         case 'morph':

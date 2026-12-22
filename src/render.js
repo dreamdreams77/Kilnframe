@@ -175,6 +175,7 @@ export class View {
     this.hits = [];
     this.wipeT = quiet ? -10 : now;
     this.rewindT = -10;
+    this.prints = []; // the animator's fingerprints, pressed into Slip by each reshape
     this.nudgeT = -10;
     this.perkT = -10;
     this.pugT = -10;
@@ -243,6 +244,15 @@ export class View {
     for (const k of this.smears.keys()) if (k < s.pos - 14) this.smears.delete(k);
     for (const k of this.boardPots.keys()) if (k < s.pos - 14) this.boardPots.delete(k);
     const mood = (m) => (this.face = { mood: m, t0: now });
+    // every time the animator reshapes Slip, a fingertip leaves a print; water smooths them out
+    for (const e of ev) {
+      if (e.k === 'morph' || e.k === 'land') {
+        const r = makeRng((s.step * 7919) >>> 0);
+        this.prints.push({ u: r() * 1.2 - 0.6, v: r() * 1.0 - 0.6, a: r() * TAU, size: 0.7 + r() * 0.5 });
+        if (this.prints.length > 7) this.prints.shift();
+      }
+      if (e.k === 'drink' || e.k === 'soak' || e.k === 'sponge') this.prints.splice(0, 3);
+    }
     for (const e of ev) {
       switch (e.k) {
         case 'cut':
@@ -653,7 +663,9 @@ export class View {
       this.pendingBanner = null;
     }
     const cam = this.cam(now);
-    const L = this.light(now);
+    const L0 = this.light(now);
+    // the studio lamps never sit quite still between frames
+    const L = { ...L0, key: [L0.key[0] + (hash(stop >> 1, 41) - 0.5) * 0.05, L0.key[1] + (hash(stop >> 1, 42) - 0.5) * 0.04] };
     this.L = L;
     const heat = s.heat;
 
@@ -672,7 +684,7 @@ export class View {
     this.drawRoom(g, cam, now, stop, L, heat);
     this.drawBench(g, s, cam, stop);
     this.drawTrack(g, s, cam, now, stop, 'back');
-    const slate = ['title', 'shop', 'help', 'notebook', 'editor'].includes(ui.mode);
+    const slate = ['title', 'shop', 'help', 'notebook', 'editor', 'intro', 'flipbook'].includes(ui.mode);
     if (!slate) this.drawPlayer(g, s, cam, now, stop, L);
     this.drawTrack(g, s, cam, now, stop, 'front');
     if (!slate) this.drawPugmill(g, s, cam, now, stop);
@@ -717,6 +729,12 @@ export class View {
         break;
       case 'ending':
         this.drawEnding(g, s, now, stop, ui);
+        break;
+      case 'intro':
+        this.drawIntro(g, now, stop, ui);
+        break;
+      case 'flipbook':
+        this.drawFlipbook(g, now, stop, ui);
         break;
     }
     this.drawToasts(g, now, ui.toasts || []);
@@ -1034,6 +1052,11 @@ export class View {
       const prevPh = phaseAt(col, s.step - 1);
       const nextPh = phaseAt(col, s.step + 1);
       const isNext = i === s.pos + 1;
+      // stop-motion boil: every prop is a hair out of place each time it's set down again
+      const jx = (hash(i, stop >> 1, 3) - 0.5) * 1.4;
+      const jy = (hash(i, stop >> 1, 4) - 0.5) * 0.9;
+      g.save();
+      g.translate(jx, jy);
       if (layer === 'back') {
         if (!this.editing) this.drawLabel(g, s, col, cx, i);
         if (col.tile === T.PUDDLE) this.drawPuddle(g, cx, i, stop, i === s.pos);
@@ -1054,6 +1077,7 @@ export class View {
         if (col.tile === T.VENT) this.drawFlame(g, cx, i, ph, nextPh, stop);
         if (col.tile === T.TRIM) this.drawTrim(g, cx, i, ph, prevPh, nextPh, p);
       }
+      g.restore();
     }
     // beetles walk in from further out than the bench draws, so they get their own pass
     if (layer === 'back') {
@@ -2116,6 +2140,28 @@ export class View {
         g.quadraticCurveTo(x, cy + k * ry * 0.22 - ry * 0.25, x + rx * 0.8, cy + k * ry * 0.22 - ry * 0.1);
         g.stroke();
       }
+    }
+    // fingerprints: a shallow dent with a whorl of ridges, lit from the key light
+    for (const pr of this.prints) {
+      const px = x + pr.u * rx * (form === 'flat' ? 0.9 : 0.75);
+      const py = cy + pr.v * ry * 0.8;
+      const pw = rx * 0.16 * pr.size;
+      const ph = ry * (form === 'flat' ? 0.34 : 0.13) * pr.size;
+      g.fillStyle = rgb(shade(base, -0.3), 0.22);
+      g.beginPath();
+      g.ellipse(px, py + 1, pw, ph, pr.a * 0.2, 0, TAU);
+      g.fill();
+      g.strokeStyle = rgb(shade(base, -0.45), 0.3);
+      g.lineWidth = 0.8;
+      for (let k = 1; k <= 3; k++) {
+        g.beginPath();
+        g.ellipse(px, py, pw * k * 0.3, ph * k * 0.3, pr.a, 0.3, TAU - 0.6);
+        g.stroke();
+      }
+      g.strokeStyle = rgb(shade(base, 0.5), 0.3);
+      g.beginPath();
+      g.ellipse(px - 0.8, py - 0.8, pw, ph, pr.a * 0.2, Math.PI * 1.1, Math.PI * 1.7);
+      g.stroke();
     }
     if (s.stamps > 0) {
       g.strokeStyle = 'rgba(70,30,20,0.35)';
@@ -3358,6 +3404,198 @@ export class View {
     g.fillStyle = 'rgba(255,255,255,0.7)';
     g.fillText(ui.touch ? 'tap a frame to pick it  ·  ● TILE flips through the tiles' : '← → pick a frame  ·  Enter flips the tile  ·  Esc done', W / 2, H - 34);
     g.textAlign = 'left';
+  }
+
+  // ------------------------------------------------------------ sixth-take extras
+
+  // The opening: two clay thumbs pinch a raw lump into Slip, its eyes pop
+  // open, it hops, and the title stamps down letter by letter.
+  drawIntro(g, now, stop, ui) {
+    const t = now - ui.introAt;
+    const f = Math.floor(t * 12); // stop frames
+    const cx = W / 2;
+    const base = FY - 2;
+    g.fillStyle = 'rgba(15,10,14,0.25)';
+    g.fillRect(0, STRIP, W, H - STRIP * 2);
+    const clay = this.clayColor({ heat: 6 });
+    // the lump's shape for each moment of the pinch, stepped
+    const keys = [
+      [0, 1.35, 0.8, 0.16], // raw, wide, lumpy
+      [0.9, 1.9, 0.42, 0.1], // pressed flat
+      [1.2, 1.5, 0.7, 0.08],
+      [1.5, 0.78, 1.35, 0.07], // squeezed tall
+      [1.8, 1.0, 1.05, 0.06],
+      [2.1, 1.25, 0.72, 0.05], // pinched round
+      [2.4, 1.0, 1.0, 0.045],
+    ];
+    let k = keys[0];
+    for (const key of keys) if (t >= key[0]) k = key;
+    let [, sx, sy, amt] = k;
+    let hop = 0;
+    if (t > 2.9 && t < 3.5) hop = [0, 30, 52, 60, 52, 30, 0][Math.min(6, Math.floor((t - 2.9) * 12))];
+    if (t > 3.5 && t < 3.7) {
+      sx *= 1.25;
+      sy *= 0.8;
+    }
+    const R = 44;
+    const rx = R * sx;
+    const ry = R * sy;
+    const cy = base - ry - hop;
+    castShadow(g, cx, base + 2, rx, ry * 2 + 10, this.L.key, 0.25);
+    contact(g, cx, base + 2, rx * 1.1 * (1 - hop / 160), 0.4);
+    lump(g, this.tex, cx, cy, rx, ry, clay, 17, f >> 1, { wet: 0.8, light: this.L.key, amt, sss: 1, bounce: [217, 195, 160] });
+    // a fingerprint left by each pinch
+    if (t > 0.9) {
+      g.strokeStyle = 'rgba(90,40,25,0.35)';
+      g.lineWidth = 1;
+      for (let r = 1; r <= 3; r++) {
+        g.beginPath();
+        g.ellipse(cx - rx * 0.35, cy - ry * 0.1, r * 3, r * 2, 0.4, 0.3, TAU - 0.5);
+        g.stroke();
+      }
+    }
+    if (t > 1.5) {
+      g.strokeStyle = 'rgba(90,40,25,0.3)';
+      for (let r = 1; r <= 3; r++) {
+        g.beginPath();
+        g.ellipse(cx + rx * 0.4, cy + ry * 0.15, r * 3, r * 2, -0.5, 0.3, TAU - 0.5);
+        g.stroke();
+      }
+    }
+    // the animator's two thumbs, coming in from either side on twos
+    if (t > 0.5 && t < 2.6) {
+      const into = Math.min(1, (Math.floor((t - 0.5) * 6) / 6) * 2);
+      const out = t > 2.3 ? Math.min(1, Math.floor((t - 2.3) * 12) / 3) : 0;
+      const reach = into * (1 - out);
+      const squeeze = Math.sin(t * 10.5) > 0 ? 6 : 0;
+      for (const side of [-1, 1]) {
+        const hx = cx + side * (rx + 40 - reach * 30 - squeeze);
+        const hy = cy - 20 - (1 - reach) * 160;
+        g.save();
+        g.translate(hx, hy);
+        g.rotate(side * 0.5);
+        lump(g, this.tex, 0, -50, 30, 60, '#e0a888', 40 + side, f >> 1, { wet: 0.2, light: this.L.key, amt: 0.06 });
+        lump(g, this.tex, -side * 4, 6, 20, 26, '#e8b494', 42 + side, f >> 1, { wet: 0.3, light: this.L.key });
+        g.fillStyle = 'rgba(255,240,230,0.7)';
+        g.beginPath();
+        g.ellipse(-side * 4, -6, 10, 8, 0, 0, TAU);
+        g.fill();
+        g.restore();
+      }
+    }
+    // eyes pop open
+    if (t > 2.9) {
+      const blink = t > 4.6 && t < 4.75;
+      const ex = cx + rx * 0.3;
+      const ey = cy - ry * 0.2;
+      for (const dx of [-10, 10]) {
+        g.fillStyle = '#fffaf0';
+        g.beginPath();
+        g.ellipse(ex + dx, ey, 8, blink ? 1.5 : 9, 0, 0, TAU);
+        g.fill();
+        if (!blink) {
+          g.fillStyle = '#1a1010';
+          g.beginPath();
+          g.arc(ex + dx + 2, ey + 1, 4, 0, TAU);
+          g.fill();
+        }
+      }
+      if (t > 3.6) {
+        g.strokeStyle = '#3a1a14';
+        g.lineWidth = 2.5;
+        g.beginPath();
+        g.arc(ex, ey + 14, 8, 0.2, Math.PI - 0.2);
+        g.stroke();
+      }
+    }
+    // the title, one clay letter a stop frame
+    if (t > 4) {
+      const word = 'KILNFRAME';
+      const shown = Math.min(word.length, Math.floor((t - 4) * 12) >> 1);
+      g.font = `900 60px ${ROUND}`;
+      const total = g.measureText(word).width;
+      let x = cx - total / 2;
+      for (let i = 0; i < word.length; i++) {
+        const ch = word[i];
+        const w = g.measureText(ch).width;
+        if (i < shown) {
+          const drop = i === shown - 1 ? -10 : 0;
+          clayText(g, ch, x, 150 + drop, 60, '#f0a860', 1, 'left');
+        }
+        x += w;
+      }
+      if (t > 5.3) {
+        g.textAlign = 'center';
+        g.font = `18px ${CHALK}`;
+        g.fillStyle = '#fff1d6';
+        g.fillText('a stop-motion clay runner', cx, 186);
+        g.textAlign = 'left';
+      }
+    }
+    g.textAlign = 'center';
+    g.font = `bold 13px ${ROUND}`;
+    g.fillStyle = 'rgba(255,255,255,0.6)';
+    g.fillText(ui.touch ? 'tap to skip' : 'any key to skip', W - 90, H - 34);
+    g.textAlign = 'left';
+  }
+
+  // The flipbook: the take played back a frame at a time, in a film gate.
+  drawFlipbook(g, now, stop, ui) {
+    const fb = ui.flip;
+    g.fillStyle = '#0d080b';
+    g.fillRect(0, 0, W, H);
+    const fw = 704;
+    const fh = 396;
+    const x = (W - fw) / 2;
+    const y = 36;
+    // film edge with sprockets that move with the frame number
+    g.fillStyle = '#1e1618';
+    g.fillRect(x - 40, 0, fw + 80, H);
+    g.fillStyle = '#0d080b';
+    for (let k = -1; k < 12; k++) {
+      const yy = ((k * 48 - (fb.idx % 2) * 24) % (H + 48)) - 12;
+      g.fillRect(x - 30, yy, 18, 26);
+      g.fillRect(x + fw + 12, yy, 18, 26);
+    }
+    const frame = fb.frames[fb.idx];
+    if (frame) {
+      g.imageSmoothingEnabled = true;
+      g.drawImage(frame, x, y, fw, fh);
+    }
+    // gate flicker and grain
+    g.fillStyle = `rgba(255,250,235,${(hash(stop, 77) * 0.05).toFixed(3)})`;
+    g.fillRect(x, y, fw, fh);
+    g.strokeStyle = 'rgba(255,248,230,0.25)';
+    g.lineWidth = 2;
+    g.strokeRect(x, y, fw, fh);
+    g.font = `bold 14px ${MONO}`;
+    g.fillStyle = '#f0b44a';
+    g.fillText(`FRAME ${String(fb.idx + 1).padStart(3, '0')} / ${fb.frames.length}`, x, y + fh + 26);
+    g.textAlign = 'right';
+    g.fillText(fb.playing ? 'PLAYING · 12 FPS' : 'II PAUSED', x + fw, y + fh + 26);
+    g.textAlign = 'left';
+    // scrubber
+    g.fillStyle = 'rgba(255,255,255,0.15)';
+    g.fillRect(x, y + fh + 36, fw, 6);
+    g.fillStyle = '#f0b44a';
+    g.fillRect(x, y + fh + 36, (fw * (fb.idx + 1)) / Math.max(1, fb.frames.length), 6);
+    // chips
+    let cx = x + fw - 260;
+    for (const it of ui.menu.items) {
+      const w = it.id === 'gif' ? 150 : 100;
+      g.fillStyle = it.id === 'gif' ? '#2f8f88' : 'rgba(239,230,214,0.18)';
+      roundRect(g, cx, y + fh + 52, w, 40, 10);
+      g.textAlign = 'center';
+      g.font = `bold 15px ${ROUND}`;
+      g.fillStyle = '#fff6e6';
+      g.fillText(it.label, cx + w / 2, y + fh + 77);
+      g.textAlign = 'left';
+      this.hits.push({ id: it.id, x: cx, y: y + fh + 52, w, h: 40 });
+      cx += w + 10;
+    }
+    g.font = `bold 13px ${ROUND}`;
+    g.fillStyle = 'rgba(255,255,255,0.6)';
+    g.fillText(ui.touch ? 'tap the picture to pause' : '● pause   ◀ ▶ step a frame', x, y + fh + 77);
   }
 
   // ------------------------------------------------------------ hud extras

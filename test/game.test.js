@@ -316,3 +316,90 @@ test('wrapping the campaign plays the closing scene, then the wrap slate', () =>
   game.press('ball');
   assert.equal(game.mode, 'over');
 });
+
+test('the soundtrack follows the screen: acts, bosses, rehearsal, ending', async () => {
+  const { themeFor } = await import('../src/game.js');
+  const { newRun } = await import('../src/rules.js');
+  const { THEMES, degree } = await import('../src/music.js');
+  assert.equal(themeFor('title', null), 'title');
+  assert.equal(themeFor('play', newRun(1)), 'act1');
+  assert.equal(themeFor('play', newRun(1, { startReel: 4 })), 'act2');
+  assert.equal(themeFor('play', newRun(1, { startReel: 7 })), 'act3');
+  assert.equal(themeFor('play', newRun(1, { startReel: 3 })), 'pugmill');
+  assert.equal(themeFor('play', newRun(1, { startReel: 6 })), 'director');
+  assert.equal(themeFor('play', newRun(1, { startReel: 9 })), 'kiln');
+  assert.equal(themeFor('play', newRun(1, { mode: 'rehearsal' })), 'rehearsal');
+  assert.equal(themeFor('ending', null), 'ending');
+  assert.equal(themeFor('over', null), null);
+  for (const [id, th] of Object.entries(THEMES)) {
+    assert.equal(th.melody.length, 32, id);
+    assert.equal(th.chords.length, 4, id);
+    assert.ok(typeof th.melody[0] === 'number', `${id} starts on a note`);
+  }
+  assert.equal(degree(THEMES.act1, 7), THEMES.act1.root + 12);
+});
+
+test('the intro plays at launch and any tap skips it', () => {
+  const mem = {};
+  const store = { get: (k, d) => (k in mem ? mem[k] : d), set: (k, v) => (mem[k] = v) };
+  const sounds = [];
+  const sound = { wake() {}, play: (n) => sounds.push(n), shot() {}, setMuted() {}, setMusic() {} };
+  const view = { reset() {}, onShot() {}, wipe() {}, nudge() {}, onPerk() {} };
+  let now = 1;
+  const game = new Game({ store, view, sound, seed: 5, clock: () => now, intro: true });
+  assert.equal(game.mode, 'intro');
+  for (let i = 0; i < 40; i++) {
+    now += 0.05;
+    game.tick(0.05);
+  }
+  assert.ok(sounds.includes('squish'), 'the pinch makes a sound');
+  game.press('ball');
+  assert.equal(game.mode, 'title');
+  const g2 = new Game({ store, view, sound, seed: 5, clock: () => now, intro: true });
+  for (let i = 0; i < 140; i++) {
+    now += 0.05;
+    g2.tick(0.05);
+  }
+  assert.equal(g2.mode, 'title', 'and it ends on its own');
+});
+
+test('the flipbook plays back the take and can be stepped through', async () => {
+  const flip = { frames: [], count: 0, reset() { this.frames = []; this.count = 0; } };
+  const mem = {};
+  const store = { get: (k, d) => (k in mem ? mem[k] : d), set: (k, v) => (mem[k] = v) };
+  const sound = { wake() {}, play() {}, shot() {}, setMuted() {}, setMusic() {} };
+  const view = { reset() {}, onShot() {}, wipe() {}, nudge() {}, onPerk() {} };
+  let now = 1;
+  const game = new Game({ store, view, sound, seed: 5, clock: () => now, flip });
+  const wait = (sec) => {
+    for (let i = 0; i < sec * 20; i++) {
+      now += 0.05;
+      game.tick(0.05);
+    }
+  };
+  game.choose('act1');
+  wait(0.5);
+  flip.frames = Array.from({ length: 10 }, (_, i) => i);
+  flip.count = 10;
+  game.run.mass = 1;
+  game.run.cols[game.run.pos + 1] = { tile: T.WIRE, item: null, phase0: 0 };
+  game.press('ball');
+  wait(1.5);
+  const row = game.menu().items.find((i) => i.id === 'flipbook');
+  assert.ok(row, 'the cut slate offers the flipbook');
+  game.choose('flipbook');
+  assert.equal(game.mode, 'flipbook');
+  wait(0.5);
+  assert.ok(game.flipIdx > 0, 'it plays at 12 frames a second');
+  game.press('ball'); // pause
+  const at = game.flipIdx;
+  game.press('spring');
+  assert.equal(game.flipIdx, (at + 1) % 10);
+  game.press('flat');
+  game.press('flat');
+  assert.equal(game.flipIdx, (at + 9) % 10);
+  game.choose('gif');
+  assert.equal(game.gifWanted, true);
+  game.back();
+  assert.equal(game.mode, 'over');
+});

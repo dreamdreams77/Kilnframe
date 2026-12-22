@@ -23,7 +23,31 @@ import {
   itemFits,
   benchCode,
   parseBench,
+  reelOf,
 } from './rules.js';
+
+// Which piece of the soundtrack fits what's on screen.
+export function themeFor(mode, run) {
+  switch (mode) {
+    case 'over':
+      return null;
+    case 'ending':
+      return 'ending';
+    case 'play':
+    case 'paused':
+    case 'draft': {
+      if (!run) return 'title';
+      if (run.mode === 'rehearsal') return 'rehearsal';
+      if (run.boss) return 'pugmill';
+      if (run.director) return 'director';
+      if (run.kiln) return 'kiln';
+      const r = ((reelOf(run.step) - 1) % 9) + 1;
+      return r <= 3 ? 'act1' : r <= 6 ? 'act2' : 'act3';
+    }
+    default:
+      return 'title';
+  }
+}
 
 // names for the editor's palette
 export const TILE_NAMES = {
@@ -194,11 +218,13 @@ const DEFAULT_SAVE = {
   daily: { date: '', best: 0 },
   rehearsed: false,
   bench: STARTER_BENCH, // the bench in the editor, as a code
+  music: true,
 };
 
 export class Game {
-  constructor({ store, view, sound, seed = null, clock = () => 0, today = () => '2026-01-01' }) {
+  constructor({ store, view, sound, seed = null, clock = () => 0, today = () => '2026-01-01', intro = false, flip = null }) {
     this.today = today;
+    this.flip = flip;
     this.store = store;
     this.view = view;
     this.sound = sound;
@@ -223,6 +249,13 @@ export class Game {
     this.earned = 0;
     this.muted = !!store.get('muted', false);
     sound.setMuted(this.muted);
+    sound.setMusic?.(this.save.music);
+    // the opening: Slip pinched out of a lump of clay
+    if (intro) {
+      this.mode = 'intro';
+      this.introAt = clock();
+      this.introCue = 0;
+    }
   }
 
   // ------------------------------------------------------------ save
@@ -332,6 +365,8 @@ export class Game {
           items: [
             { id: 'resume', label: 'Keep shooting' },
             { id: 'sound', label: this.muted ? 'Sound: off' : 'Sound: on' },
+            { id: 'music', label: this.save.music ? 'Music: on' : 'Music: off' },
+            { id: 'fullscreen', label: 'Full screen' },
             { id: 'restart', label: 'Restart this take' },
             { id: 'quit', label: 'Back to the title' },
           ],
@@ -356,17 +391,24 @@ export class Game {
               { id: 'quit', label: 'Title' },
             ],
           };
-        return {
-          title: this.run.won ? "THAT'S A WRAP!" : 'CUT!',
-          items: [
-            { id: 'again', label: this.run.won ? 'Shoot it again' : 'Another take' },
-            { id: 'shop', label: 'Tool rack', right: `${sv.coins} coins` },
-            { id: 'quit', label: 'Title' },
-          ],
-        };
+        const items = [
+          { id: 'again', label: this.run.won ? 'Shoot it again' : 'Another take' },
+          { id: 'shop', label: 'Tool rack', right: `${sv.coins} coins` },
+          { id: 'quit', label: 'Title' },
+        ];
+        if ((this.flip?.count || 0) > 4) items.splice(1, 0, { id: 'flipbook', label: 'Watch the flipbook', right: `${this.flip.count} frames` });
+        return { title: this.run.won ? "THAT'S A WRAP!" : 'CUT!', items };
       }
       case 'editor':
         return { title: 'BENCH EDITOR', items: this.editorItems() };
+      case 'flipbook':
+        return {
+          title: 'FLIPBOOK',
+          items: [
+            { id: 'gif', label: 'Make a GIF' },
+            { id: 'back', label: 'Done' },
+          ],
+        };
       case 'shop': {
         const items = UPGRADES.map((u) => {
           const lvl = sv.upg[u.id] || 0;
@@ -400,7 +442,8 @@ export class Game {
     if (this.mode === 'help') return { flat: ['▶ NEXT', ''], ball: ['● DONE', ''], spring: ['◀ BACK', ''] };
     if (this.mode === 'notebook') return { flat: ['● DONE', ''], ball: ['● DONE', ''], spring: ['● DONE', ''] };
     if (this.mode === 'editor') return { flat: ['◀ LEFT', '← / S'], ball: ['● TILE', 'Enter'], spring: ['RIGHT ▶', '→ / W'] };
-    if (this.mode === 'ending') return { flat: ['● SKIP', ''], ball: ['● SKIP', ''], spring: ['● SKIP', ''] };
+    if (this.mode === 'ending' || this.mode === 'intro') return { flat: ['● SKIP', ''], ball: ['● SKIP', ''], spring: ['● SKIP', ''] };
+    if (this.mode === 'flipbook') return { flat: ['◀ STEP', ''], ball: [this.flipPlay ? '● PAUSE' : '● PLAY', ''], spring: ['STEP ▶', ''] };
     if (this.mode === 'draft') return { flat: ['▶ NEXT', ''], ball: ['● TAKE', ''], spring: ['◀ PREV', ''] };
     return { flat: ['▼ DOWN', ''], ball: ['● PICK', ''], spring: ['▲ UP', ''] };
   }
@@ -422,6 +465,19 @@ export class Game {
       case 'ending':
         if (t - this.endAt > 1.5) this.toOver();
         return;
+      case 'intro':
+        return this.endIntro();
+      case 'flipbook': {
+        const n = this.flip?.count || 0;
+        if (!n) return;
+        if (form === 'ball') this.flipPlay = !this.flipPlay;
+        else {
+          this.flipPlay = false;
+          this.flipIdx = (this.flipIdx + (form === 'flat' ? n - 1 : 1)) % n;
+        }
+        this.sound.play('page');
+        return;
+      }
       case 'editor':
         if (this.codeBox) return;
         if (form === 'ball') return this.choose('cycle');
@@ -468,6 +524,10 @@ export class Game {
         return this.choose('back');
       case 'ending':
         return this.toOver();
+      case 'intro':
+        return this.endIntro();
+      case 'flipbook':
+        return this.choose('back');
     }
   }
 
@@ -476,6 +536,7 @@ export class Game {
     const sv = this.save;
     const t = this.clock();
     if (this.mode === 'clapping') return;
+    if (this.mode === 'intro') return this.endIntro();
     if (this.mode === 'draft' && t < this.draftAt) return;
     if (this.mode === 'editor' && this.editorChoose(id)) return;
     if (this.mode === 'over' && t - this.overAt < 1.3) return;
@@ -518,6 +579,24 @@ export class Game {
       return this.nextDraftOrPlay();
     }
     switch (id) {
+      case 'flipbook':
+        this.mode = 'flipbook';
+        this.flipIdx = 0;
+        this.flipPlay = true;
+        this.flipT = 0;
+        this.view.wipe?.(t);
+        return;
+      case 'gif':
+        this.gifWanted = true;
+        return;
+      case 'music':
+        sv.music = !sv.music;
+        this.sound.setMusic?.(sv.music);
+        this.persist();
+        return;
+      case 'fullscreen':
+        this.onFullscreen?.();
+        return;
       case 'reroll':
         this.run.rerolls--;
         this.rerollNonce++;
@@ -553,6 +632,13 @@ export class Game {
         this.persist();
         return;
       case 'back':
+        if (this.mode === 'flipbook') {
+          this.mode = 'over';
+          this.overAt = t - 2;
+          this.sel = 1;
+          this.view.wipe?.(t);
+          return;
+        }
         if (this.mode === 'shop' && this.from === 'over') {
           this.mode = 'over';
           this.sel = 1;
@@ -605,6 +691,7 @@ export class Game {
     const plain = daily || mode === 'rehearsal' || mode === 'custom';
     this.run = newRun(seed, { mode, startReel, upg: plain ? {} : this.save.upg, daily: !!daily, bench });
     this.goalCoins = 0;
+    this.flip?.reset();
     this.wait = 0;
     this.waiting = true;
     this.newBest = false;
@@ -697,6 +784,12 @@ export class Game {
     }
     this.checkGoals(true);
     this.checkUnlocks();
+  }
+
+  endIntro() {
+    this.mode = 'title';
+    this.sel = this.defaultTitleSel();
+    this.view.wipe?.(this.clock());
   }
 
   toOver() {
@@ -837,6 +930,26 @@ export class Game {
     if (this.mode === 'clapping' && t >= this.clapUntil) this.startTake();
     let frac = 0;
     if (this.mode === 'ending' && t - this.endAt > 16) this.toOver();
+    if (this.mode === 'intro') {
+      // the sounds of the pinch, timed to the pictures
+      const cues = [
+        [0.9, 'squish'],
+        [1.5, 'squish'],
+        [2.1, 'squelch'],
+        [2.9, 'boing'],
+        [3.6, 'point'],
+        [4.4, 'clap'],
+      ];
+      while (this.introCue < cues.length && t - this.introAt >= cues[this.introCue][0]) this.sound.play(cues[this.introCue++][1]);
+      if (t - this.introAt > 6.4) this.endIntro();
+    }
+    if (this.mode === 'flipbook' && this.flipPlay && this.flip?.count) {
+      this.flipT += dt;
+      while (this.flipT >= 1 / 12) {
+        this.flipT -= 1 / 12;
+        this.flipIdx = (this.flipIdx + 1) % this.flip.count;
+      }
+    }
     if (this.mode === 'play' && !this.waiting && this.run.mode !== 'rehearsal') {
       const T = shutterFor(this.run);
       this.wait += dt;
@@ -874,6 +987,9 @@ export class Game {
       page: this.page,
       help: HELP,
       edit: this.mode === 'editor' ? this.edit : null,
+      introAt: this.introAt,
+      flip: this.mode === 'flipbook' ? { frames: this.flip?.frames || [], idx: this.flipIdx, playing: this.flipPlay } : null,
+      theme: themeFor(this.mode === 'clapping' ? 'title' : this.mode, s),
       endAt: this.endAt,
       goals: GOALS.map((g) => ({ text: g.text, coins: g.coins, done: !!this.save.goals[g.id] })),
       goalCoins: this.goalCoins || 0,

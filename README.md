@@ -25,7 +25,11 @@ New players start with a **rehearsal**: a guided practice bench where mistakes c
 with **the great kiln**, a boss of its own, and the campaign closes with a **credits scene**. The
 **bench editor** lets you build your own benches and share them as a short code.
 
-It runs in any modern browser, on desktop or phone, with no install and no build step.
+The game opens with Slip being **pinched out of a lump** of clay. Every act and every boss has its own
+**soundtrack**, and after a take you can watch it back as a **flipbook** and save it as a **GIF** to share.
+Put it on your phone's **home screen** and it plays full screen, even offline.
+
+It runs in any modern browser, on desktop or phone, with no build step.
 
 | | |
 |---|---|
@@ -36,6 +40,7 @@ It runs in any modern browser, on desktop or phone, with no install and no build
 | ![The Director's finale: cue cards call a pose, applause along the bottom](docs/director.jpg) | ![A power cut: no onion skins to read the next pose](docs/powercut.jpg) |
 | ![The rehearsal: a chalk tip for every lesson, and the shutter waits](docs/rehearsal.jpg) | ![The great kiln: its door glows the frame before it blasts](docs/kiln.jpg) |
 | ![The bench editor: tap a frame, pick a tile, share the code](docs/editor.jpg) | ![The closing scene: the kiln opens on every pot you fired](docs/ending.jpg) |
+| ![The opening: Slip pinched out of a lump of clay](docs/intro.jpg) | ![Watching the take back as a flipbook, ready to save as a GIF](docs/flipbook.jpg) |
 | ![Stamped by a press](docs/stamp.jpg) | ![That's a wrap: all nine reels, graded, with the pots you fired](docs/wrap.jpg) |
 
 ## How to play
@@ -363,6 +368,21 @@ no shop upgrades. It keeps its own best for the day.
 Once you've wrapped the campaign, **Overtime** on the title slate is an endless take: the reels keep coming,
 the light keeps cycling, every third reel is a finale, and it keeps its own best score.
 
+### The flipbook and GIFs
+
+The camera keeps the last 120 frames of every take (one per shot). On the cut slate, **Watch the
+flipbook** plays them back at 12 frames a second in a film gate. Tap the picture to pause, use **▼** and
+**▲** to step a frame, and **Make a GIF** turns the last 96 frames into a looping GIF. On a phone, **Save
+or share** opens the share sheet (or downloads the file); where neither works, long-press the picture to
+save it.
+
+### Music
+
+Each act has its own theme (a bright C major shuffle for Act I, a slow swung A dorian for Act II, a driving
+D mixolydian for Act III), the rehearsal has a gentle one, and each boss has a fight theme that speeds up
+as it closes in. The title and the closing scene have their own too. It's all synthesized live, no audio
+files. Turn the music off (and keep the sound effects) in the pause menu.
+
 ### Saving
 
 Everything saves in the browser on its own: coins, upgrades, unlocked acts and colours, best scores and the
@@ -396,6 +416,10 @@ Everything is drawn live on a canvas, with no image files:
 * **Camera feel**: film strip borders with sprockets that advance one hole per shot, a one-frame shutter
   blink and flash, gate weave, exposure flicker between frames, grain, a vignette, a light leak that
   burns across the frame as each new reel loads, and the odd hair caught in the gate.
+* **Fingerprints**: every time Slip changes shape or lands, the animator's thumb leaves a little whorled
+  dent in the clay. Water and sponges smooth them out again.
+* **Stop-motion boil**: each column of the set shifts a pixel or so between shots, the key light drifts a
+  touch, and the clay re-sculpts, the way real models never sit exactly still between frames.
 * **Light changes every reel** from morning to night, and the kiln's glow (and its controller readout)
   climbs with your heat.
 
@@ -409,10 +433,23 @@ npm start            # serves on http://localhost:8080 (Node 18+, no dependencie
 python3 -m http.server 8080
 ```
 
-Add `?seed=1234` to the URL to replay the same bench layout (and the same tool drafts).
+Add `?seed=1234` to the URL to replay the same bench layout (and the same tool drafts), and `?nointro`
+to skip the opening.
 
-To play on a phone, host it with GitHub Pages: repository **Settings → Pages → Deploy from a branch →
+### On a phone, full screen and offline
+
+Kilnframe is an installable web app (it has a manifest, icons and a service worker). To get that, host it
+on any normal https site, for example GitHub Pages: repository **Settings → Pages → Deploy from a branch →
 `main` / root**. The game will be at `https://<your-user>.github.io/<repo>/`.
+
+Open that address on the phone, then:
+
+* **Android (Chrome)**: menu **⋮ → Add to Home screen** (or **Install app**).
+* **iPhone (Safari)**: **Share → Add to Home Screen**.
+
+It then opens from its own icon, full screen and in landscape, and works with no connection once it has
+loaded once. The pause menu also has a **Full screen** switch for playing in the browser. A preview frame
+that blocks service workers (like an embedded page) still plays fine, it just can't be installed there.
 
 ## Tests
 
@@ -427,7 +464,8 @@ later act, wages, studio conditions, the Director's cues and ovations, perfect p
 great kiln's blasts and firing, the rehearsal's rewinds, and bench codes. A simple bot plays 40 seeds to make sure the generator never builds an impossible
 stretch. A second suite drives the whole game flow (title, clapper, shutter, drafts, pause, the cut slate,
 the shop, unlocks, the notebook, the daily take, the rehearsal, the bench editor and its codes, the closing
-scene, saving and loading an older save) with no browser at all.
+scene, the opening, the flipbook, which theme plays when, saving and loading an older save) with no browser
+at all. A third checks the GIF encoder's LZW against an independent decoder.
 
 ## Layout
 
@@ -439,9 +477,13 @@ src/game.js       the game around them: title, acts, drafts, shop, pause, unlock
 src/render.js     the camera: room, bench, Slip, hazards, the pugmill, effects, HUD, slates and menus
 src/textures.js   procedural fingerprints, crackle, grain, clay lighting, cast shadows, pots, and the
                   pre-drawn parallax layers
-src/audio.js      synthesized sounds, plus a bassline that steps one note per frame you shoot
-src/main.js       keys, buttons, swipes and taps, and the frame loop
-test/             node:test suite for the rules
+src/audio.js      synthesized sound effects
+src/music.js      the soundtrack: a theme per act, boss and scene, scheduled on the audio clock
+src/flipbook.js   keeps the take's frames for the flipbook
+src/gif.js        a small GIF encoder (palette, dithering, LZW)
+src/main.js       keys, buttons, swipes and taps, the frame loop, GIF saving, full screen
+manifest.webmanifest, sw.js, icons/   what makes it installable and offline
+test/             node:test suites
 tools/serve.mjs   tiny static server for local play
 ```
 

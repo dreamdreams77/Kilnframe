@@ -3,6 +3,7 @@
 import { Game } from './game.js';
 import { View, W, H } from './render.js';
 import { Sound } from './audio.js';
+import { Flipbook } from './flipbook.js';
 
 const canvas = document.getElementById('game');
 const params = new URLSearchParams(location.search);
@@ -42,7 +43,8 @@ const today = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
-const game = new Game({ store, view, sound, seed: seedParam, clock: now, today });
+const flip = new Flipbook();
+const game = new Game({ store, view, sound, seed: seedParam, clock: now, today, intro: !params.has('nointro'), flip });
 
 const muteBtn = document.getElementById('mute');
 const pauseBtn = document.getElementById('pause');
@@ -162,8 +164,15 @@ canvas.addEventListener('pointerup', (e) => {
     else game.press('ball');
     return;
   }
-  if (game.mode === 'notebook' || game.mode === 'ending') {
+  if (game.mode === 'notebook' || game.mode === 'ending' || game.mode === 'intro') {
     game.press('ball');
+    return;
+  }
+  if (game.mode === 'flipbook') {
+    const p = toCanvas(e);
+    const hit = view.hitAt(p.x, p.y);
+    if (hit) game.choose(hit);
+    else game.press('ball');
     return;
   }
   if (game.mode === 'help') {
@@ -219,6 +228,76 @@ codeGo.addEventListener('click', () => {
 });
 document.getElementById('codeclose').addEventListener('click', () => game.closeCode());
 
+// ------------------------------------------------------------------ the flipbook's GIF
+
+const gifBox = document.getElementById('gifbox');
+const gifImg = document.getElementById('gifimg');
+const gifMsg = document.getElementById('gifmsg');
+const gifSave = document.getElementById('gifsave');
+let gifFile = null;
+function makeGif() {
+  game.gifWanted = false;
+  gifMsg.textContent = 'Developing the film...';
+  gifBox.hidden = false;
+  gifImg.removeAttribute('src');
+  // let the message paint before the (short) encode
+  setTimeout(() => {
+    try {
+      const bytes = flip.gif();
+      const blob = new Blob([bytes], { type: 'image/gif' });
+      gifFile = new File([blob], 'kilnframe-take.gif', { type: 'image/gif' });
+      gifImg.src = URL.createObjectURL(blob);
+      gifMsg.textContent = 'Your take as a GIF. Save or share it, or long-press the picture to save it.';
+    } catch {
+      gifMsg.textContent = "The GIF couldn't be made here.";
+    }
+  }, 30);
+}
+gifSave.addEventListener('click', async () => {
+  if (!gifFile) return;
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [gifFile] })) {
+      await navigator.share({ files: [gifFile], title: 'Kilnframe' });
+      return;
+    }
+  } catch {
+    /* fall through to a download */
+  }
+  try {
+    const a = document.createElement('a');
+    a.href = gifImg.src;
+    a.download = 'kilnframe-take.gif';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    gifMsg.textContent = 'Saved, if your browser allows downloads here. If not, long-press the picture.';
+  } catch {
+    gifMsg.textContent = 'Long-press the picture to save it.';
+  }
+});
+document.getElementById('gifclose').addEventListener('click', () => {
+  gifBox.hidden = true;
+});
+
+// ------------------------------------------------------------------ full screen and install
+
+game.onFullscreen = () => {
+  const el = document.documentElement;
+  const req = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!req) return;
+  Promise.resolve(req.call(el))
+    .then(() => screen.orientation?.lock?.('landscape'))
+    .catch(() => {});
+};
+// installable and playable offline when served from a normal site (GitHub Pages)
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  try {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  } catch {
+    /* a sandboxed frame: no offline play here */
+  }
+}
+
 muteBtn.addEventListener('click', () => {
   sound.wake();
   game.toggleMute();
@@ -232,6 +311,7 @@ document.addEventListener('visibilitychange', () => {
 // ------------------------------------------------------------------ loop
 
 let last = now();
+let shotSeen = -1;
 function frame() {
   const t = now();
   const dt = Math.min(0.1, t - last);
@@ -239,7 +319,17 @@ function frame() {
   game.tick(dt);
   syncButtons();
   syncCodeBox();
-  view.draw(game.run, t, game.ui(touch));
+  if (game.gifWanted) makeGif();
+  const ui = game.ui(touch);
+  view.draw(game.run, t, ui);
+  // one flipbook frame per shot, once the shot has settled
+  if ((game.mode === 'play' || game.mode === 'over' || game.mode === 'draft') && view.sprocket !== shotSeen && view.shotProgress(t) >= 1) {
+    shotSeen = view.sprocket;
+    if (game.run.step > game.run.start) flip.capture(canvas);
+  }
+  const s = game.run;
+  const tension = s.boss ? Math.max(0, 1 - s.boss.gap / 7) : s.kiln ? 0.4 : 0;
+  sound.score(ui.theme, tension, game.mode === 'paused');
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
