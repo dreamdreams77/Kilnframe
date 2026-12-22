@@ -33,6 +33,12 @@ import {
   APPLAUSE_START,
   APPLAUSE_MAX,
   PERFECT_HEAT,
+  blastAt,
+  KILN_NEED,
+  REHEARSAL,
+  benchCode,
+  parseBench,
+  EDIT_TILES,
 } from '../src/rules.js';
 
 // Put a hand-made strip of columns in front of Slip.
@@ -576,9 +582,12 @@ test('wages grow with the score, jobs, pots and finales', () => {
   s.jobs = 2;
   s.pots.push({ tier: 2 });
   s.escapes = 1;
-  assert.equal(wagesFor(s), 10 + 6 + 2 + 8);
+  assert.equal(wagesFor(s), 11 + 4 + 1 + 6);
   s.won = true;
-  assert.ok(wagesFor(s) > 26);
+  assert.ok(wagesFor(s) > 22);
+  assert.ok(wagesFor(s, { jar: 1 }) > wagesFor(s), 'the coin jar pays more');
+  s.score = 100000;
+  assert.ok(wagesFor(s) < 120, 'a huge score does not flood the shop');
 });
 
 test('the new hazards never leave a leap without somewhere to land', () => {
@@ -646,10 +655,10 @@ test('humid air cools more; a draught cools the kiln but cheapens pots', () => {
   assert.ok(pot('heatwave') > pot(null));
 });
 
-test('the finales go pugmill, director, then both', () => {
+test('the finales go pugmill, director, then the great kiln', () => {
   assert.equal(finaleKind(3), 'pugmill');
   assert.equal(finaleKind(6), 'director');
-  assert.equal(finaleKind(9), 'both');
+  assert.equal(finaleKind(9), 'kiln');
   assert.equal(finaleKind(12), 'pugmill');
   assert.equal(finaleKind(5), null);
   const s = newRun(3, { startReel: 6 });
@@ -692,7 +701,7 @@ test('a full house at the end of a director reel is a standing ovation', () => {
 test('cue cards only sit on plain floor in director reels, never on the runway', () => {
   for (let seed = 1; seed <= 20; seed++) {
     const s = newRun(seed, { mode: 'endless' });
-    column(s, SHOTS_PER_REEL * 9);
+    column(s, SHOTS_PER_REEL * 16);
     let cues = 0;
     s.cols.forEach((c, i) => {
       if (!c.cue) return;
@@ -748,4 +757,112 @@ test('the clay cushion soaks one hit a reel; the megaphone keeps the applause', 
   takePerk(m, 'megaphone');
   shoot(m, 'ball');
   assert.equal(m.director.applause, 3);
+});
+
+// ------------------------------------------------------------------ fifth take
+
+test('the great kiln blasts every sixth frame: flat braces, airborne rides it, a ball gets scorched', () => {
+  const at = (form) => {
+    const s = rigged(Array(12).fill(T.FLOOR));
+    s.kiln = { pots: 0, blasts: 0 };
+    s.step = s.pos = 0;
+    s.step = 5; // the next shot lands on a blast frame
+    s.pos = 0;
+    assert.ok(blastAt(6));
+    if (form === 'air') {
+      s.step = 4;
+      shoot(s, 'spring');
+    }
+    shoot(s, form === 'air' ? 'ball' : form);
+    return s;
+  };
+  const ball = at('ball');
+  assert.ok(ball.last.some((e) => e.k === 'blast'));
+  assert.equal(ball.mass, 3);
+  const flat = at('flat');
+  assert.ok(flat.last.some((e) => e.k === 'brace'));
+  assert.equal(flat.mass, 4);
+  const air = at('air');
+  assert.ok(air.last.some((e) => e.k === 'updraft'));
+  assert.equal(air.mass, 4);
+});
+
+test('the kiln finale brings extra ware boards and pays for the great firing', () => {
+  const s = newRun(9, { startReel: 7 });
+  column(s, SHOTS_PER_REEL * 9);
+  const boards = s.cols.filter((c, i) => c.tile === T.BOARD && reelOf(i) === 9).length;
+  assert.ok(boards >= KILN_NEED, `reel 9 has ${boards} boards`);
+
+  const r = newRun(9, { startReel: 9 });
+  assert.ok(r.kiln);
+  r.step = r.pos = 9 * SHOTS_PER_REEL - 1;
+  r.cols = Array.from({ length: r.pos + 10 }, () => ({ tile: T.FLOOR, item: null, phase0: 0 }));
+  r.kiln.pots = KILN_NEED;
+  shoot(r, 'flat');
+  const f = r.last.find((e) => e.k === 'firing');
+  assert.ok(f && f.success && f.pts > 0);
+  assert.equal(r.won, true);
+  assert.equal(r.firings, 1);
+});
+
+test('the rehearsal costs nothing and winds the film back to the lesson', () => {
+  const s = newRun(1, { mode: 'rehearsal' });
+  assert.equal(s.commission, null);
+  const wire = s.start + 3 + REHEARSAL.findIndex((c) => c.tile === T.WIRE);
+  while (s.pos < wire - 1) shoot(s, 'ball');
+  shoot(s, 'ball'); // into the wire
+  assert.ok(s.last.some((e) => e.k === 'rewind'));
+  assert.equal(s.mass, 4, 'nothing lost');
+  assert.ok(s.pos < wire);
+  while (s.pos < wire - 1) shoot(s, 'ball');
+  shoot(s, 'flat');
+  assert.ok(s.last.some((e) => e.k === 'under'));
+});
+
+test('a careful player finishes the rehearsal', () => {
+  const s = newRun(1, { mode: 'rehearsal' });
+  let n = 0;
+  while (s.alive && n < 400) {
+    shoot(s, bot(s), 0.5);
+    n++;
+  }
+  assert.equal(s.cause, 'rehearsed');
+  assert.equal(wagesFor(s), 0);
+});
+
+test('bench codes round-trip, and junk is refused', () => {
+  const cols = [
+    { tile: T.FLOOR, item: 'drop', phase0: 0 },
+    { tile: T.PRESS, item: null, phase0: 2 },
+    { tile: T.GAP, item: null, phase0: 0 },
+    { tile: T.TRIM, item: null, phase0: 1 },
+    { tile: T.PLATE, item: 'drop', phase0: 0 },
+    { tile: T.BEETLE, item: null, phase0: 0 },
+  ];
+  const code = benchCode(cols);
+  assert.match(code, /^KF1-/);
+  assert.deepEqual(parseBench(code), cols);
+  assert.equal(parseBench('hello'), null);
+  assert.equal(parseBench('KF1-R9'), null, 'a press only has four poses');
+  assert.equal(parseBench('KF1-Wd'), null, 'nothing sits on a wire');
+  assert.equal(parseBench('KF1-' + 'F'.repeat(80)), null, 'too long');
+  assert.equal(EDIT_TILES.length, 11);
+});
+
+test('a custom bench plays between a runway and a finish line', () => {
+  const bench = parseBench('KF1-FGFFWFF');
+  const s = newRun(3, { mode: 'custom', bench });
+  assert.equal(column(s, s.pos + RUNWAY + 1).tile, T.GAP);
+  let n = 0;
+  while (s.alive && n < 100) {
+    shoot(s, bot(s), 0.5);
+    n++;
+  }
+  assert.equal(s.cause, 'cleared');
+  assert.equal(s.won, true);
+});
+
+test('the apprentice owes a free tool at the start of a take', () => {
+  assert.equal(newRun(2, { upg: { apprentice: 1 } }).draftsOwed, 1);
+  assert.equal(newRun(2).draftsOwed, 0);
 });

@@ -14,7 +14,33 @@ import {
   wagesFor,
   ACTS,
   actOf,
+  T,
+  RUNWAY,
+  EDIT_TILES,
+  EDIT_ITEMS,
+  CYCLES,
+  BENCH_MAX,
+  itemFits,
+  benchCode,
+  parseBench,
 } from './rules.js';
+
+// names for the editor's palette
+export const TILE_NAMES = {
+  [T.FLOOR]: 'Bench',
+  [T.GAP]: 'Gap',
+  [T.PLATE]: 'Hot plate',
+  [T.WIRE]: 'Wire',
+  [T.PRESS]: 'Press',
+  [T.VENT]: 'Vent',
+  [T.PUDDLE]: 'Slip',
+  [T.WHEEL]: 'Wheel',
+  [T.BOARD]: 'Ware board',
+  [T.BEETLE]: 'Beetle',
+  [T.TRIM]: 'Trimmer',
+};
+export const ITEM_NAMES = { drop: 'Water', scrap: 'Scrap', glaze: 'Glaze', sponge: 'Sponge' };
+const STARTER_BENCH = 'KF1-FFWFFGFFUFFFR2FFFEFFFFH1FFFB';
 
 export const SKINS = [
   { id: 'terracotta', name: 'Terracotta', need: 'yours from the start' },
@@ -61,6 +87,9 @@ export const GOALS = [
   { id: 'kiln50', text: 'Fire 50 pots in all', coins: 20, save: (sv) => sv.kiln >= 50 },
   { id: 'daily', text: 'Finish a daily take', coins: 5, end: (s) => s.daily },
   { id: 'overtime5', text: 'Reach reel 5 in Overtime', coins: 20, take: (s) => s.mode === 'endless' && s.step >= 4 * 48 },
+  { id: 'rehearsal', text: 'Finish the rehearsal', coins: 10, end: (s) => s.cause === 'rehearsed' },
+  { id: 'firing', text: 'Complete the great firing', coins: 20, take: (s) => s.firings >= 1 },
+  { id: 'bench', text: 'Clear a bench you built', coins: 5, end: (s) => s.cause === 'cleared' },
 ];
 
 // one seed a day, the same for everyone who plays that day
@@ -134,6 +163,18 @@ export const HELP = [
       'gives everyone the same bench for a day.',
     ],
   },
+  {
+    title: 'The great kiln, and your own benches',
+    lines: [
+      'The Act III finale is the great kiln. Every sixth frame it blasts heat down',
+      'the bench: its door glows the frame before. Be FLAT to brace, or be in the air.',
+      'Ware boards come by often. Fire 3 pots into it for the great firing.',
+      '',
+      'The rehearsal teaches every move with no cost: a mistake winds the film back.',
+      'The bench editor builds your own bench. Share it as a code that starts KF1-,',
+      'and load a friend\'s the same way.',
+    ],
+  },
 ];
 
 const DEFAULT_SAVE = {
@@ -151,6 +192,8 @@ const DEFAULT_SAVE = {
   seenHelp: false,
   goals: {}, // notebook goals done
   daily: { date: '', best: 0 },
+  rehearsed: false,
+  bench: STARTER_BENCH, // the bench in the editor, as a code
 };
 
 export class Game {
@@ -243,6 +286,8 @@ export class Game {
   // ------------------------------------------------------------ menus
 
   defaultTitleSel() {
+    // a new player starts on the rehearsal
+    if (!this.save.rehearsed && this.save.act <= 1) return this.menu()?.items.findIndex((i) => i.id === 'rehearsal') ?? 0;
     return Math.min(this.save.act, ACTS.length) - 1;
   }
 
@@ -270,13 +315,15 @@ export class Game {
           label: `Daily take  ·  ${niceDate(today)}`,
           sub: daily ? `today's best ${daily}` : 'a new bench every day, no upgrades',
         });
-        items.push({ id: 'shop', label: 'Tool rack', sub: 'spend kiln coins on upgrades', right: `${sv.coins} coins` });
+        items.push({ id: 'rehearsal', label: 'Rehearsal', sub: sv.rehearsed ? 'practise every move, no cost' : 'new? learn the moves here', col: 2 });
+        items.push({ id: 'shop', label: 'Tool rack', sub: 'spend kiln coins on upgrades', right: `${sv.coins} coins`, col: 2 });
         const done = GOALS.filter((g) => sv.goals[g.id]).length;
-        items.push({ id: 'notebook', label: 'Studio notebook', sub: 'goals that pay kiln coins', right: `${done}/${GOALS.length}` });
+        items.push({ id: 'notebook', label: 'Studio notebook', sub: 'goals that pay kiln coins', right: `${done}/${GOALS.length}`, col: 2 });
+        items.push({ id: 'editor', label: 'Bench editor', sub: 'build a bench, share it as a code', col: 2 });
         const sk = SKINS.find((k) => k.id === sv.skin);
         const owned = SKINS.filter((k) => skinUnlocked(sv, k.id)).length;
-        items.push({ id: 'skin', label: `Clay: ${sk.name}`, sub: `${owned} of ${SKINS.length} colours found`, right: 'change' });
-        items.push({ id: 'help', label: 'How to play', sub: sv.seenHelp ? '' : 'start here if you are new' });
+        items.push({ id: 'skin', label: `Clay: ${sk.name}`, sub: `${owned} of ${SKINS.length} colours found`, right: 'change', col: 2 });
+        items.push({ id: 'help', label: 'How to play', sub: 'the rules, page by page', col: 2 });
         return { title: 'KILNFRAME', items };
       }
       case 'paused':
@@ -289,7 +336,26 @@ export class Game {
             { id: 'quit', label: 'Back to the title' },
           ],
         };
-      case 'over':
+      case 'over': {
+        const m = this.run.mode;
+        if (m === 'rehearsal')
+          return {
+            title: 'REHEARSAL DONE',
+            items: [
+              { id: 'act1', label: 'Start Act I' },
+              { id: 'again', label: 'Rehearse again' },
+              { id: 'quit', label: 'Title' },
+            ],
+          };
+        if (m === 'custom')
+          return {
+            title: this.run.won ? 'BENCH CLEARED' : 'CUT!',
+            items: [
+              { id: 'editor', label: 'Back to the editor' },
+              { id: 'again', label: 'Play it again' },
+              { id: 'quit', label: 'Title' },
+            ],
+          };
         return {
           title: this.run.won ? "THAT'S A WRAP!" : 'CUT!',
           items: [
@@ -298,6 +364,9 @@ export class Game {
             { id: 'quit', label: 'Title' },
           ],
         };
+      }
+      case 'editor':
+        return { title: 'BENCH EDITOR', items: this.editorItems() };
       case 'shop': {
         const items = UPGRADES.map((u) => {
           const lvl = sv.upg[u.id] || 0;
@@ -330,6 +399,8 @@ export class Game {
     if (this.mode === 'play' || this.mode === 'clapping') return { flat: ['▼ FLAT', '↓ / S'], ball: ['● BALL', '→ / D'], spring: ['▲ SPRING', '↑ / SPACE'] };
     if (this.mode === 'help') return { flat: ['▶ NEXT', ''], ball: ['● DONE', ''], spring: ['◀ BACK', ''] };
     if (this.mode === 'notebook') return { flat: ['● DONE', ''], ball: ['● DONE', ''], spring: ['● DONE', ''] };
+    if (this.mode === 'editor') return { flat: ['◀ LEFT', '← / S'], ball: ['● TILE', 'Enter'], spring: ['RIGHT ▶', '→ / W'] };
+    if (this.mode === 'ending') return { flat: ['● SKIP', ''], ball: ['● SKIP', ''], spring: ['● SKIP', ''] };
     if (this.mode === 'draft') return { flat: ['▶ NEXT', ''], ball: ['● TAKE', ''], spring: ['◀ PREV', ''] };
     return { flat: ['▼ DOWN', ''], ball: ['● PICK', ''], spring: ['▲ UP', ''] };
   }
@@ -348,6 +419,16 @@ export class Game {
         return;
       case 'notebook':
         return this.choose('back');
+      case 'ending':
+        if (t - this.endAt > 1.5) this.toOver();
+        return;
+      case 'editor':
+        if (this.codeBox) return;
+        if (form === 'ball') return this.choose('cycle');
+        this.edit.cur = Math.max(0, Math.min(this.edit.cols.length - 1, this.edit.cur + (form === 'flat' ? -1 : 1)));
+        this.syncEditor();
+        this.sound.play('menu');
+        return;
       case 'help':
         if (form === 'ball' || (form === 'flat' && this.page === HELP.length - 1)) return this.choose('back');
         this.page = (this.page + (form === 'flat' ? 1 : HELP.length - 1)) % HELP.length;
@@ -382,6 +463,11 @@ export class Game {
       case 'help':
       case 'notebook':
         return this.choose('back');
+      case 'editor':
+        if (this.codeBox) return this.closeCode();
+        return this.choose('back');
+      case 'ending':
+        return this.toOver();
     }
   }
 
@@ -391,6 +477,7 @@ export class Game {
     const t = this.clock();
     if (this.mode === 'clapping') return;
     if (this.mode === 'draft' && t < this.draftAt) return;
+    if (this.mode === 'editor' && this.editorChoose(id)) return;
     if (this.mode === 'over' && t - this.overAt < 1.3) return;
     const m = this.menu();
     const item = m?.items.find((i) => i.id === id);
@@ -400,6 +487,8 @@ export class Game {
       this.view.nudge?.();
       return;
     }
+    if (id === 'rehearsal') return this.clap({ mode: 'rehearsal', startReel: 1 });
+    if (id === 'editor') return this.openEditor();
     if (id.startsWith('act') || id === 'endless' || id === 'daily') {
       const start =
         id === 'endless'
@@ -511,9 +600,10 @@ export class Game {
   }
 
   startTake() {
-    const { mode, startReel, daily } = this.lastStart;
+    const { mode, startReel, daily, bench } = this.lastStart;
     const seed = daily ? dailySeed(daily) : this.seed ?? undefined;
-    this.run = newRun(seed, { mode, startReel, upg: daily ? {} : this.save.upg, daily: !!daily });
+    const plain = daily || mode === 'rehearsal' || mode === 'custom';
+    this.run = newRun(seed, { mode, startReel, upg: plain ? {} : this.save.upg, daily: !!daily, bench });
     this.goalCoins = 0;
     this.wait = 0;
     this.waiting = true;
@@ -583,14 +673,20 @@ export class Game {
     this.mode = 'over';
     this.overAt = this.clock();
     this.sel = 0;
-    this.earned = wagesFor(s);
+    if (s.cause === 'rehearsed') sv.rehearsed = true;
+    this.earned = wagesFor(s, sv.upg);
+    // the campaign gets its closing scene before the wrap slate
+    if (s.won && s.mode === 'campaign') {
+      this.mode = 'ending';
+      this.endAt = this.clock();
+    }
     sv.coins += this.earned;
     const key = s.mode === 'endless' ? 'bestEndless' : 'best';
-    if (s.score > sv[key]) {
+    if (s.mode !== 'rehearsal' && s.mode !== 'custom' && s.score > sv[key]) {
       sv[key] = s.score;
       this.newBest = true;
     }
-    if (s.won && !sv.won) {
+    if (s.won && s.mode === 'campaign' && !sv.won) {
       sv.won = true;
       this.toast('Overtime unlocked', 'an endless take, from the title slate');
     }
@@ -603,13 +699,145 @@ export class Game {
     this.checkUnlocks();
   }
 
+  toOver() {
+    this.mode = 'over';
+    this.overAt = this.clock();
+    this.view.wipe?.(this.overAt);
+  }
+
+  // ------------------------------------------------------------ the bench editor
+
+  openEditor() {
+    const cols = parseBench(this.save.bench) || parseBench(STARTER_BENCH);
+    this.edit = { cols, cur: Math.min(2, cols.length - 1) };
+    this.mode = 'editor';
+    this.codeBox = null;
+    this.sel = -1;
+    this.syncEditor();
+    this.view.wipe?.(this.clock());
+  }
+
+  // the bench is shown with the real art: a preview run, parked so the
+  // selected frame sits two squares ahead of Slip
+  syncEditor() {
+    const e = this.edit;
+    this.save.bench = benchCode(e.cols);
+    this.persist();
+    const run = newRun(1, { mode: 'custom', bench: e.cols });
+    run.step = run.pos = run.start + RUNWAY + e.cur - 2;
+    this.run = run;
+    this.view.reset(this.clock(), run, true);
+  }
+
+  editorItems() {
+    const e = this.edit;
+    const c = e.cols[e.cur];
+    const items = EDIT_TILES.map((t) => ({ id: 'tile_' + t, label: TILE_NAMES[t], on: c.tile === t, group: 'tile' }));
+    EDIT_ITEMS.forEach((it) =>
+      items.push({ id: 'item_' + (it || 'none'), label: it ? ITEM_NAMES[it] : 'Nothing', on: (c.item || null) === it, locked: !itemFits(c.tile, it), group: 'item' }),
+    );
+    items.push({ id: 'phase', label: CYCLES[c.tile] ? `Pose ${(c.phase0 || 0) + 1} of ${CYCLES[c.tile]}` : 'No pose', locked: !CYCLES[c.tile], group: 'tool' });
+    items.push({ id: 'ins', label: 'Add frame', locked: e.cols.length >= BENCH_MAX, group: 'tool' });
+    items.push({ id: 'del', label: 'Cut frame', locked: e.cols.length <= 1, group: 'tool' });
+    items.push({ id: 'play', label: 'Play it', group: 'act' });
+    items.push({ id: 'share', label: 'Share code', group: 'act' });
+    items.push({ id: 'load', label: 'Load code', group: 'act' });
+    items.push({ id: 'clear', label: 'Clear', group: 'act' });
+    items.push({ id: 'back', label: 'Done', group: 'act' });
+    return items;
+  }
+
+  // returns true when it handled the pick
+  editorChoose(id) {
+    const e = this.edit;
+    const c = e.cols[e.cur];
+    const ok = () => {
+      this.syncEditor();
+      this.sound.play('squish');
+      return true;
+    };
+    if (id.startsWith('col_')) {
+      const k = Number(id.slice(4));
+      if (k >= 0 && k < e.cols.length) e.cur = k;
+      this.syncEditor();
+      this.sound.play('menu');
+      return true;
+    }
+    if (id.startsWith('tile_') || id === 'cycle') {
+      const t = id === 'cycle' ? EDIT_TILES[(EDIT_TILES.indexOf(c.tile) + 1) % EDIT_TILES.length] : id.slice(5);
+      e.cols[e.cur] = { tile: t, phase0: 0, item: itemFits(t, c.item) ? c.item : null };
+      return ok();
+    }
+    if (id.startsWith('item_')) {
+      const it = id === 'item_none' ? null : id.slice(5);
+      if (!itemFits(c.tile, it)) {
+        this.sound.play('nope');
+        return true;
+      }
+      c.item = it;
+      return ok();
+    }
+    switch (id) {
+      case 'phase':
+        if (!CYCLES[c.tile]) return true;
+        c.phase0 = ((c.phase0 || 0) + 1) % CYCLES[c.tile];
+        return ok();
+      case 'ins':
+        if (e.cols.length >= BENCH_MAX) return true;
+        e.cols.splice(e.cur + 1, 0, { tile: T.FLOOR, phase0: 0, item: null });
+        e.cur++;
+        return ok();
+      case 'del':
+        if (e.cols.length <= 1) return true;
+        e.cols.splice(e.cur, 1);
+        e.cur = Math.min(e.cur, e.cols.length - 1);
+        return ok();
+      case 'clear':
+        e.cols = Array.from({ length: 12 }, () => ({ tile: T.FLOOR, phase0: 0, item: null }));
+        e.cur = 0;
+        return ok();
+      case 'play':
+        this.clap({ mode: 'custom', startReel: 1, bench: e.cols.map((x) => ({ ...x })) });
+        return true;
+      case 'share':
+        this.codeBox = { mode: 'share', code: benchCode(e.cols) };
+        return true;
+      case 'load':
+        this.codeBox = { mode: 'load', code: '' };
+        return true;
+      case 'back':
+        return false; // the usual back to the title
+    }
+    return false;
+  }
+
+  // a code typed or pasted into the load box
+  loadCode(code) {
+    const cols = parseBench(code);
+    if (!cols) {
+      this.sound.play('nope');
+      return false;
+    }
+    this.edit = { cols, cur: 0 };
+    this.codeBox = null;
+    this.syncEditor();
+    this.toast('Bench loaded', `${cols.length} frames`);
+    this.sound.play('page');
+    return true;
+  }
+
+  closeCode() {
+    this.codeBox = null;
+  }
+
   // ------------------------------------------------------------ clock
 
   tick(dt) {
     const t = this.clock();
     if (this.mode === 'clapping' && t >= this.clapUntil) this.startTake();
     let frac = 0;
-    if (this.mode === 'play' && !this.waiting) {
+    if (this.mode === 'ending' && t - this.endAt > 16) this.toOver();
+    if (this.mode === 'play' && !this.waiting && this.run.mode !== 'rehearsal') {
       const T = shutterFor(this.run);
       this.wait += dt;
       frac = this.wait / T;
@@ -645,6 +873,8 @@ export class Game {
       sel: this.sel,
       page: this.page,
       help: HELP,
+      edit: this.mode === 'editor' ? this.edit : null,
+      endAt: this.endAt,
       goals: GOALS.map((g) => ({ text: g.text, coins: g.coins, done: !!this.save.goals[g.id] })),
       goalCoins: this.goalCoins || 0,
       toasts: this.toasts,
@@ -653,7 +883,9 @@ export class Game {
       save: this.save,
       touch,
       hints:
-        s.step - s.start < 24
+        s.mode === 'rehearsal'
+          ? null
+          : s.step - s.start < 24
           ? touch
             ? 'swipe up to leap, down to flatten, tap to roll'
             : '→ ball   ↓ flat   ↑ / space spring   ·   M mute   P pause'

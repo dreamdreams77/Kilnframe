@@ -75,7 +75,14 @@ const KEYS = {
 // the tool cards), and Enter, Space or → to pick
 const MENU_KEYS = { Enter: 'ball', Space: 'ball', ArrowLeft: 'spring' };
 const DRAFT_KEYS = { ArrowLeft: 'spring', ArrowRight: 'flat', Enter: 'ball', Space: 'ball', ArrowUp: 'spring', ArrowDown: 'flat' };
+const EDITOR_KEYS = { ArrowLeft: 'flat', ArrowRight: 'spring', KeyA: 'flat', KeyD: 'spring', Enter: 'ball', Space: 'ball' };
 addEventListener('keydown', (e) => {
+  // typing a bench code: leave the keys alone
+  if (document.activeElement && document.activeElement.tagName === 'INPUT') {
+    if (e.code === 'Escape') game.back();
+    if (e.code === 'Enter' && game.codeBox?.mode === 'load') loadTyped();
+    return;
+  }
   if (e.code === 'KeyM') {
     game.toggleMute();
     return;
@@ -85,7 +92,12 @@ addEventListener('keydown', (e) => {
     game.back();
     return;
   }
-  const f = game.mode === 'play' ? KEYS[e.code] : (game.mode === 'draft' ? DRAFT_KEYS : MENU_KEYS)[e.code] || KEYS[e.code];
+  const f =
+    game.mode === 'play'
+      ? KEYS[e.code]
+      : game.mode === 'editor'
+        ? EDITOR_KEYS[e.code]
+        : (game.mode === 'draft' ? DRAFT_KEYS : MENU_KEYS)[e.code] || KEYS[e.code];
   if (!f) return;
   e.preventDefault();
   if (e.repeat) return;
@@ -150,7 +162,7 @@ canvas.addEventListener('pointerup', (e) => {
     else game.press('ball');
     return;
   }
-  if (game.mode === 'notebook') {
+  if (game.mode === 'notebook' || game.mode === 'ending') {
     game.press('ball');
     return;
   }
@@ -162,6 +174,50 @@ canvas.addEventListener('pointerup', (e) => {
   const hit = view.hitAt(p.x, p.y);
   if (hit) game.choose(hit);
 });
+
+// the bench code box: shows a code to copy, or takes one to load
+const box = document.getElementById('codebox');
+const codeIn = document.getElementById('code');
+const codeMsg = document.getElementById('codemsg');
+const codeGo = document.getElementById('codego');
+let boxShown = null;
+function syncCodeBox() {
+  const cb = game.mode === 'editor' ? game.codeBox : null;
+  if (cb === boxShown) return;
+  boxShown = cb;
+  box.hidden = !cb;
+  if (!cb) {
+    codeIn.blur();
+    return;
+  }
+  if (cb.mode === 'share') {
+    codeMsg.textContent = 'Your bench as a code. Copy it and send it to a friend.';
+    codeIn.value = cb.code;
+    codeIn.readOnly = true;
+    codeGo.textContent = 'Copy';
+  } else {
+    codeMsg.textContent = 'Paste a bench code (it starts KF1-).';
+    codeIn.value = '';
+    codeIn.readOnly = false;
+    codeGo.textContent = 'Load';
+    codeIn.focus();
+  }
+}
+function loadTyped() {
+  if (!game.loadCode(codeIn.value)) codeMsg.textContent = "That isn't a bench code. It should start KF1-.";
+}
+codeGo.addEventListener('click', () => {
+  if (game.codeBox?.mode === 'load') return loadTyped();
+  codeIn.select();
+  const done = () => (codeMsg.textContent = 'Copied.');
+  const fail = () => (codeMsg.textContent = 'Select the code above and copy it.');
+  try {
+    navigator.clipboard.writeText(codeIn.value).then(done, fail);
+  } catch {
+    fail();
+  }
+});
+document.getElementById('codeclose').addEventListener('click', () => game.closeCode());
 
 muteBtn.addEventListener('click', () => {
   sound.wake();
@@ -182,6 +238,7 @@ function frame() {
   last = t;
   game.tick(dt);
   syncButtons();
+  syncCodeBox();
   view.draw(game.run, t, game.ui(touch));
   requestAnimationFrame(frame);
 }

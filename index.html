@@ -123,6 +123,56 @@
       body[data-mode='play'] #pause {
         display: flex;
       }
+      #codebox {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        width: min(92%, 520px);
+        padding: 16px;
+        border-radius: 12px;
+        background: rgba(30, 26, 28, 0.96);
+        border: 2px solid rgba(240, 180, 74, 0.7);
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        touch-action: auto;
+        -webkit-user-select: text;
+        user-select: text;
+      }
+      #codebox[hidden] {
+        display: none;
+      }
+      #codebox p {
+        margin: 0;
+        font-size: 15px;
+      }
+      #codebox input {
+        font: 16px/1.4 'Courier New', ui-monospace, monospace;
+        padding: 10px;
+        border-radius: 8px;
+        border: 1px solid rgba(243, 231, 211, 0.4);
+        background: #141012;
+        color: var(--cream);
+        width: 100%;
+      }
+      #codebox .row {
+        display: flex;
+        gap: 10px;
+      }
+      #codebox button {
+        flex: 1;
+        min-height: 44px;
+        border-radius: 10px;
+        border: 0;
+        font: 900 15px 'Arial Rounded MT Bold', 'Nunito', system-ui, sans-serif;
+        background: var(--teal);
+        color: #fff6e6;
+        cursor: pointer;
+      }
+      #codebox #codeclose {
+        background: rgba(243, 231, 211, 0.18);
+      }
       .turn {
         display: none;
         margin: 0;
@@ -188,6 +238,14 @@
     <div class="stage">
       <canvas id="game" width="960" height="540" aria-label="Kilnframe game"></canvas>
       <button id="pause" type="button" aria-label="Pause">II</button>
+      <div id="codebox" hidden>
+        <p id="codemsg"></p>
+        <input id="code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Bench code" />
+        <div class="row">
+          <button id="codego" type="button">Copy</button>
+          <button id="codeclose" type="button">Close</button>
+        </div>
+      </div>
     </div>
     <p class="turn">Turn your phone sideways for a bigger picture.</p>
     <div class="controls">

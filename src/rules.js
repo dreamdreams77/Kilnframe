@@ -57,9 +57,19 @@
 //   the director - the Act II finale's boss. Cue cards over the bench call a
 //                  pose for a frame (ball, flat or in the air). Hit it for
 //                  applause; miss it and the applause drops. Run out and you
-//                  get booed off a pellet. Reel 9 has the pugmill AND cues.
+//                  get booed off a pellet.
 //   perfect pots - fire a pot at 88 degrees or more for half again.
 //   flourishes   - three different bonus moves inside six frames pay extra.
+//
+// Fifth-take additions:
+//   the kiln     - the Act III finale. The great kiln breathes a blast down the
+//                  bench every sixth frame (go flat or be in the air), and
+//                  extra ware boards come by: fire four pots into it in the
+//                  reel for the great firing.
+//   rehearsal    - a hand-built practice bench with a chalk tip for each thing
+//                  on it. Mistakes cost nothing: the film winds back instead.
+//   custom bench - a bench built in the editor, saved as a short code, played
+//                  between a runway and a finish line.
 
 import { makeRng, clamp, hash } from './rng.js';
 
@@ -117,9 +127,18 @@ export const actOf = (reel) => Math.min(ACTS.length, Math.ceil(reel / 3));
 // every third reel is a finale: the pugmill (act I), the director (act II),
 // then both at once (act III). Overtime goes round the same three.
 export const isFinale = (reel) => reel % 3 === 0;
-export const finaleKind = (reel) => (!isFinale(reel) ? null : reel % 9 === 3 ? 'pugmill' : reel % 9 === 6 ? 'director' : 'both');
-export const hasPugmill = (reel) => ['pugmill', 'both'].includes(finaleKind(reel));
-export const hasDirector = (reel) => ['director', 'both'].includes(finaleKind(reel));
+export const finaleKind = (reel) => (!isFinale(reel) ? null : reel % 9 === 3 ? 'pugmill' : reel % 9 === 6 ? 'director' : 'kiln');
+export const hasPugmill = (reel) => finaleKind(reel) === 'pugmill';
+export const hasDirector = (reel) => finaleKind(reel) === 'director';
+export const hasKiln = (reel) => finaleKind(reel) === 'kiln';
+
+// ------------------------------------------------------------------ the kiln
+
+export const BLAST_EVERY = 6;
+export const KILN_NEED = 3;
+// the great kiln breathes on every sixth frame of its reel
+export const blastAt = (step) => step % BLAST_EVERY === 0 && step % SHOTS_PER_REEL !== 0;
+export const firingBonus = (reel, pots) => (pots >= KILN_NEED ? 1000 * actOf(reel) : 300 * pots);
 
 // ------------------------------------------------------------------ conditions
 
@@ -236,6 +255,7 @@ const PATTERNS = {
     const p = r.int(WHEEL_CYCLE);
     return [{ tile: T.WHEEL, phase0: p }, floorCol(), { tile: T.WHEEL, phase0: (p + 1) % WHEEL_CYCLE }];
   },
+  boardPat: () => [floorCol(), { tile: T.BOARD }, floorCol()],
   // a beetle has to be leapt or landed on, so it always has room to land after it
   beetle: () => [{ tile: T.BEETLE }, floorCol(), floorCol()],
   beetleRun: () => [{ tile: T.BEETLE }, floorCol(), floorCol(), { tile: T.BEETLE }, floorCol(), floorCol()],
@@ -290,6 +310,15 @@ export function generate(state, upTo) {
 }
 
 function generateCols(state, r, cols, upTo) {
+  // a scripted bench (the rehearsal, or one from the editor): play it as written, then plain floor
+  if (state.script) {
+    while (cols.length <= upTo) {
+      const k = cols.length - state.start;
+      const c = k >= 0 && k < state.script.length ? state.script[k] : null;
+      cols.push(c ? { phase0: 0, item: null, ...c } : floorCol());
+    }
+    return;
+  }
   while (cols.length <= upTo) {
     const idx = cols.length;
     if (idx < (state.start || 0) + RUNWAY) {
@@ -323,7 +352,9 @@ function generateCols(state, r, cols, upTo) {
         ),
       );
     }
-    const name = r.pick(available(reel));
+    // the great firing wants pots: every other stretch of its reel is a ware board
+    let name = r.pick(available(reel));
+    if (hasKiln(reel) && (state.kilnPat = (state.kilnPat || 0) + 1) % 2 === 0) name = 'boardPat';
     for (const c of PATTERNS[name](r)) {
       const col = { phase0: 0, item: null, ...c };
       // a water drop sizzling on a hot plate: worth it, if you can stand the heat
@@ -392,27 +423,33 @@ export const streakOf = (s) => comboMult(s.clean, streakStep(s));
 
 // Permanent upgrades bought with kiln coins between takes.
 export const UPGRADES = [
-  { id: 'clay', name: 'Bigger lump', text: 'Start every take with one more pellet of clay.', costs: [30, 80] },
-  { id: 'film', name: 'Slow film stock', text: 'The shutter waits 0.1 seconds longer, per level.', costs: [25, 70] },
-  { id: 'cool', name: 'Studio fan', text: 'Start stone cold, and heat up 10% slower.', costs: [40] },
-  { id: 'kit', name: 'Glaze kit', text: 'Start every take wearing a glaze coat.', costs: [60] },
-  { id: 'box', name: 'Bigger toolbox', text: 'Choose from four tools after each reel, not three.', costs: [90] },
-  { id: 'redo', name: 'Second opinion', text: 'Swap one tool draft for a fresh one, once a take.', costs: [50] },
+  { id: 'clay', name: 'Bigger lump', text: 'Start every take with one more pellet of clay.', costs: [30, 90, 180] },
+  { id: 'film', name: 'Slow film stock', text: 'The shutter waits 0.1 seconds longer, per level.', costs: [25, 75, 150] },
+  { id: 'cool', name: 'Studio fan', text: 'Start stone cold, and heat up 10% slower.', costs: [45] },
+  { id: 'kit', name: 'Glaze kit', text: 'Start every take wearing a glaze coat.', costs: [70] },
+  { id: 'redo', name: 'Second opinion', text: 'Swap one tool draft for a fresh one, once a take.', costs: [60] },
+  { id: 'box', name: 'Bigger toolbox', text: 'Choose from four tools after each reel, not three.', costs: [120] },
+  { id: 'jar', name: 'Coin jar', text: 'Every take pays a fifth more kiln coins.', costs: [100] },
+  { id: 'apprentice', name: 'Apprentice', text: 'Start every take with a free tool to pick.', costs: [150] },
 ];
 export const upgradeCost = (id, level) => UPGRADES.find((u) => u.id === id)?.costs[level] ?? null;
 
-// Kiln coins a finished take pays into the shop.
-export function wagesFor(s) {
-  const grades = s.grades.reduce((n, g) => n + (g.grade === 'S' ? 3 : g.grade === 'A' ? 1 : 0), 0);
-  return (
-    Math.floor(s.score / 500) +
-    3 * s.jobs +
-    2 * s.pots.length +
-    8 * s.escapes +
-    6 * (s.ovations || 0) +
+// Kiln coins a finished take pays into the shop. The score part grows with
+// the square root, so a long take pays well without dwarfing everything else.
+export function wagesFor(s, upg = {}) {
+  if (s.mode === 'rehearsal' || s.mode === 'custom') return 0;
+  const grades = s.grades.reduce((n, g) => n + (g.grade === 'S' ? 2 : g.grade === 'A' ? 1 : 0), 0);
+  const base =
+    Math.floor(Math.sqrt(s.score) / 6) +
+    2 * s.jobs +
+    s.pots.length +
+    6 * s.escapes +
+    5 * (s.ovations || 0) +
+    (s.firings || 0) * 10 +
+    s.grades.length +
     grades +
-    (s.won ? 30 : 0)
-  );
+    (s.won ? 25 : 0);
+  return Math.round(base * (upg.jar ? 1.2 : 1));
 }
 
 // ------------------------------------------------------------------ reel grades
@@ -496,8 +533,10 @@ export function newRun(seed = (Math.random() * 2 ** 32) >>> 0, opts = {}) {
     daily: !!opts.daily,
     reelStats: { hurts: 0, autos: 0 },
     grades: [], // { reel, grade, pts }
-    // tool drafts owed: one after every reel, and two per act you skip ahead
-    draftsOwed: 2 * (actOf(startReel) - 1),
+    kiln: null, // { pots, blasts } during the great firing
+    firings: 0,
+    // tool drafts owed: one after every reel, two per act you skip ahead, one from the apprentice
+    draftsOwed: 2 * (actOf(startReel) - 1) + (upg.apprentice ? 1 : 0),
     draftNo: 0,
     commission: null,
     alive: true,
@@ -509,6 +548,19 @@ export function newRun(seed = (Math.random() * 2 ** 32) >>> 0, opts = {}) {
   s.commission = pickCommission(seed, startReel);
   if (hasPugmill(startReel)) s.boss = { gap: PUG_START, bites: 0 };
   if (hasDirector(startReel)) s.director = { applause: APPLAUSE_START, hits: 0, misses: 0 };
+  if (hasKiln(startReel)) s.kiln = { pots: 0, blasts: 0 };
+  // scripted benches: the rehearsal, or a bench from the editor
+  if (s.mode === 'rehearsal' || s.mode === 'custom') {
+    const body = s.mode === 'rehearsal' ? REHEARSAL : opts.bench || [];
+    const lead = s.mode === 'rehearsal' ? 3 : RUNWAY;
+    s.script = [...Array.from({ length: lead }, () => ({ tile: T.FLOOR })), ...body];
+    s.finish = start + s.script.length + 2;
+    s.commission = null;
+    s.cond = null;
+    s.boss = s.director = s.kiln = null;
+    s.draftsOwed = 0;
+    s.heat = s.mode === 'rehearsal' ? 20 : s.heat;
+  }
   generate(s, start + 40);
   return s;
 }
@@ -519,7 +571,7 @@ export const column = (s, i) => {
 };
 
 // Bonus events: anything that shows off. They push the pugmill back.
-export const SHOWY = new Set(['bridge', 'under', 'stamp', 'close', 'clear', 'center', 'skim', 'squish', 'vault', 'duck', 'quench', 'bank', 'hop', 'cue']);
+export const SHOWY = new Set(['bridge', 'under', 'stamp', 'close', 'clear', 'center', 'skim', 'squish', 'vault', 'duck', 'quench', 'bank', 'hop', 'cue', 'brace']);
 
 // Take one shot. `choice` is the shape picked for this frame, or null when the
 // shutter fired on its own. `quick` (0..1) is how much shutter time was left,
@@ -542,6 +594,11 @@ export function shoot(s, choice, quick = 0) {
   // Losing clay. A glaze coat takes the hit instead and shatters.
   const lose = (n, k, extra = {}) => {
     hurt++;
+    if (s.mode === 'rehearsal') {
+      // practice: nothing is lost, the film winds back instead
+      ev.push({ k, ...extra, saved: true, practice: true });
+      return false;
+    }
     if (s.cond === 'critic') {
       s.score = Math.max(0, s.score - 150);
       ev.push({ k: 'tut', pts: -150 });
@@ -713,14 +770,15 @@ export function shoot(s, choice, quick = 0) {
           const t = tierOf(s.heat);
           if (t === 0) {
             ev.push({ k: 'toowet' });
-          } else if (s.mass <= 1) {
+          } else if (s.mass <= 1 && !s.kiln) {
             ev.push({ k: 'thin' });
           } else {
             const perfect = s.heat >= (P.gloves ? PERFECT_HEAT - 6 : PERFECT_HEAT);
             const condPot = s.cond === 'heatwave' ? 1.5 : s.cond === 'draught' ? 2 / 3 : 1;
             const pts = Math.round(potValue(t, s.glaze, reel) * (P.thumb ? 1.5 : 1) * (perfect ? 1.5 : 1) * condPot);
-            s.mass -= 1;
+            if (!s.kiln) s.mass -= 1; // the great kiln fires them from its own clay
             s.pots.push({ tier: t, glazed: s.glaze, reel, heat: Math.round(s.heat), perfect });
+            if (s.kiln) s.kiln.pots++;
             s.heat -= (t === 2 ? 40 : 20) + (P.gloves ? 10 : 0); // the dry skin goes with the pot
             if (perfect) s.perfects++;
             pay('bank', pts, { tier: t, glazed: s.glaze, perfect });
@@ -801,8 +859,23 @@ export function shoot(s, choice, quick = 0) {
     }
   }
 
+  // the great kiln breathes: a blast of heat down the bench
+  if (s.kiln && blastAt(s.step)) {
+    s.kiln.blasts++;
+    if (s.inAir) {
+      s.heat += 8;
+      ev.push({ k: 'updraft', heat: 8 });
+    } else if (s.form === 'flat') {
+      pay('brace', 40);
+    } else {
+      s.heat += 10;
+      lose(1, 'blast');
+    }
+  }
+
   if (!soggySet && s.soggy > 0) s.soggy--;
-  s.heat = clamp(s.heat + ambientFor(s, reel), 0, 100);
+  const ambient = s.mode === 'rehearsal' ? 0.6 : ambientFor(s, reel);
+  s.heat = clamp(s.heat + ambient, 0, 100);
 
   // the pugmill: grinds on, lunges at mistakes, falls back from a flourish
   const b = s.boss;
@@ -861,11 +934,144 @@ export function shoot(s, choice, quick = 0) {
     s.alive = false;
     s.cause = 'fired';
     ev.push({ k: 'over', cause: 'fired' });
+  } else if (s.script) {
+    if (s.mode === 'rehearsal' && hurt) rewind(s, ev);
+    if (s.pos >= s.finish) {
+      s.alive = false;
+      s.won = true;
+      s.cause = s.mode === 'rehearsal' ? 'rehearsed' : 'cleared';
+      ev.push({ k: 'over', cause: s.cause });
+    }
   } else if (reelOf(s.step) !== reel) {
     endReel(s, reel, ev);
   }
   s.last = ev;
   return ev;
+}
+
+// The rehearsal winds the film back to just before the lesson you fumbled.
+function rewind(s, ev) {
+  let i = s.pos;
+  while (i > s.start && !s.cols[i].tip) i--;
+  const to = Math.max(s.start, i - 2);
+  ev.push({ k: 'rewind', from: s.pos, to });
+  s.step -= s.pos - to;
+  s.pos = to;
+  s.air = 0;
+  s.inAir = false;
+  s.form = s.ground = 'ball';
+  s.soggy = 0;
+  s.clean = 0;
+  // put back anything the lesson needs
+  for (let k = to; k <= i + 4 && k < s.cols.length; k++) {
+    const c = s.cols[k];
+    if (c.dead) c.dead = false;
+    if (c.was) c.item = c.was;
+  }
+}
+
+// ------------------------------------------------------------------ the rehearsal
+
+// A hand-built bench: one lesson at a time, each with a chalk tip.
+export const REHEARSAL = [
+  { tile: T.FLOOR, tip: 'Each pick is one frame. Tap BALL to roll on.' },
+  { tile: T.FLOOR },
+  { tile: T.FLOOR, item: 'drop', was: 'drop', tip: 'Water cools you down. Roll over the drop as a BALL.' },
+  { tile: T.FLOOR },
+  { tile: T.FLOOR },
+  { tile: T.WIRE, tip: 'A cutting wire. Go FLAT to slide under it.' },
+  { tile: T.FLOOR },
+  { tile: T.FLOOR },
+  { tile: T.GAP, tip: 'A one-square gap. FLAT bridges it.' },
+  { tile: T.FLOOR },
+  { tile: T.FLOOR },
+  { tile: T.GAP, tip: 'Two squares wide: SPRING leaps two frames and lands on the third.' },
+  { tile: T.GAP },
+  { tile: T.FLOOR },
+  { tile: T.FLOOR },
+  { tile: T.PRESS, phase0: 3, tip: 'A press. Be FLAT on the frame its red pip is lit (down).' },
+  { tile: T.FLOOR },
+  { tile: T.FLOOR },
+  { tile: T.PUDDLE, tip: 'Slip: roll through as a BALL for clay. You are too soggy to leap for two frames.' },
+  { tile: T.FLOOR },
+  { tile: T.FLOOR },
+  { tile: T.FLOOR },
+  { tile: T.WHEEL, phase0: 0, tip: 'A banding wheel. When it spins, stay a BALL. A pancake gets flung.' },
+  { tile: T.FLOOR },
+  { tile: T.FLOOR },
+  { tile: T.BEETLE, tip: 'An ember beetle walks to meet you at the ring. SPRING over it.' },
+  { tile: T.FLOOR },
+  { tile: T.FLOOR },
+  { tile: T.FLOOR },
+  { tile: T.TRIM, phase0: 0, tip: 'A trimmer: SPRING over a LOW sweep, go FLAT under a HIGH one. Watch the pips.' },
+  { tile: T.FLOOR },
+  { tile: T.FLOOR },
+  { tile: T.PLATE, tip: 'A hot plate: rolling over it warms you up. Heat makes clay worth more.' },
+  { tile: T.PLATE },
+  { tile: T.FLOOR },
+  { tile: T.BOARD, tip: 'A ware board: go FLAT on it while warm to fire a pot.' },
+  { tile: T.FLOOR, tip: "That's the lot. Roll off the end of the bench to finish." },
+  { tile: T.FLOOR },
+];
+
+// ------------------------------------------------------------------ bench codes
+
+// The editor saves a bench as a short code: one letter per frame, a digit for
+// the pose of anything that moves, a lower-case letter for what sits on it.
+const TILE_CODE = {
+  [T.FLOOR]: 'F',
+  [T.GAP]: 'G',
+  [T.PLATE]: 'P',
+  [T.WIRE]: 'W',
+  [T.PRESS]: 'R',
+  [T.VENT]: 'V',
+  [T.PUDDLE]: 'U',
+  [T.WHEEL]: 'H',
+  [T.BOARD]: 'B',
+  [T.BEETLE]: 'E',
+  [T.TRIM]: 'T',
+};
+const CODE_TILE = Object.fromEntries(Object.entries(TILE_CODE).map(([t, c]) => [c, t]));
+const ITEM_CODE = { drop: 'd', scrap: 's', glaze: 'g', sponge: 'p' };
+const CODE_ITEM = Object.fromEntries(Object.entries(ITEM_CODE).map(([t, c]) => [c, t]));
+export const CYCLES = { [T.PRESS]: PRESS_CYCLE, [T.VENT]: VENT_CYCLE, [T.WHEEL]: WHEEL_CYCLE, [T.TRIM]: TRIM_CYCLE };
+export const EDIT_TILES = Object.keys(TILE_CODE);
+export const EDIT_ITEMS = [null, ...Object.keys(ITEM_CODE)];
+export const BENCH_MAX = 60;
+// items can sit on plain floor (and a drop can sizzle on a hot plate)
+export const itemFits = (tile, item) => !item || tile === T.FLOOR || (tile === T.PLATE && item === 'drop');
+
+export function benchCode(cols) {
+  return (
+    'KF1-' +
+    cols
+      .map((c) => TILE_CODE[c.tile] + (CYCLES[c.tile] ? String(c.phase0 || 0) : '') + (c.item && itemFits(c.tile, c.item) ? ITEM_CODE[c.item] : ''))
+      .join('')
+  );
+}
+
+// Read a code back into columns, or null if it isn't a bench code.
+export function parseBench(code) {
+  const m = String(code || '').trim().match(/^KF1-([A-Za-z0-9]+)$/);
+  if (!m) return null;
+  const src = m[1];
+  const cols = [];
+  for (let i = 0; i < src.length; ) {
+    const tile = CODE_TILE[src[i++]];
+    if (!tile) return null;
+    const col = { tile, phase0: 0, item: null };
+    if (CYCLES[tile]) {
+      const d = Number(src[i]);
+      if (!(d >= 0 && d < CYCLES[tile])) return null;
+      col.phase0 = d;
+      i++;
+    }
+    if (CODE_ITEM[src[i]]) col.item = CODE_ITEM[src[i++]];
+    if (!itemFits(tile, col.item)) return null;
+    cols.push(col);
+    if (cols.length > BENCH_MAX) return null;
+  }
+  return cols.length ? cols : null;
 }
 
 // The last frame of a reel has been shot: grade it, settle the finale, and
@@ -883,6 +1089,14 @@ function endReel(s, reel, ev) {
     if (s.boss.bites === 0) s.cleanEscapes++;
     ev.push({ k: 'escape', pts, bites: s.boss.bites, clean: s.boss.bites === 0 });
     s.boss = null;
+  }
+  if (s.kiln) {
+    const pots = s.kiln.pots;
+    const pts = firingBonus(reel, pots);
+    s.score += pts;
+    if (pots >= KILN_NEED) s.firings++;
+    ev.push({ k: 'firing', pts, pots, success: pots >= KILN_NEED });
+    s.kiln = null;
   }
   if (s.director) {
     const d = s.director;
@@ -905,6 +1119,7 @@ function endReel(s, reel, ev) {
   s.reelStats = { hurts: 0, autos: 0 };
   if (hasPugmill(next)) s.boss = { gap: PUG_START, bites: 0 };
   if (hasDirector(next)) s.director = { applause: APPLAUSE_START, hits: 0, misses: 0 };
+  if (hasKiln(next)) s.kiln = { pots: 0, blasts: 0 };
   s.cond = conditionFor(s.seed, next);
   s.cushionUsed = false;
   if (s.perks.glazer && !s.glaze) {

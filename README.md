@@ -21,6 +21,10 @@ Each reel can roll a **studio condition** that bends its rules, the Act II final
 his cue cards, **perfect pots** and **flourishes** reward finer play, a **studio notebook** of goals pays
 coins, and a **daily take** gives everyone the same bench for the day. The studio cat naps on the kiln.
 
+New players start with a **rehearsal**: a guided practice bench where mistakes cost nothing. Act III ends
+with **the great kiln**, a boss of its own, and the campaign closes with a **credits scene**. The
+**bench editor** lets you build your own benches and share them as a short code.
+
 It runs in any modern browser, on desktop or phone, with no install and no build step.
 
 | | |
@@ -30,6 +34,8 @@ It runs in any modern browser, on desktop or phone, with no install and no build
 | ![Morning light: soggy after a slip puddle](docs/reel1.jpg) | ![Golden hour: a bone-dry pot fired on the ware board](docs/reel3.jpg) |
 | ![Blue dusk: coiled for a leap](docs/jump.jpg) | ![Lamp-lit night: glazed, heading for a spinning wheel](docs/reel5.jpg) |
 | ![The Director's finale: cue cards call a pose, applause along the bottom](docs/director.jpg) | ![A power cut: no onion skins to read the next pose](docs/powercut.jpg) |
+| ![The rehearsal: a chalk tip for every lesson, and the shutter waits](docs/rehearsal.jpg) | ![The great kiln: its door glows the frame before it blasts](docs/kiln.jpg) |
+| ![The bench editor: tap a frame, pick a tile, share the code](docs/editor.jpg) | ![The closing scene: the kiln opens on every pot you fired](docs/ending.jpg) |
 | ![Stamped by a press](docs/stamp.jpg) | ![That's a wrap: all nine reels, graded, with the pots you fired](docs/wrap.jpg) |
 
 ## How to play
@@ -181,7 +187,7 @@ with no thermal shock.
 | | 6 **finale** | Midnight | beetle runs, and the Director |
 | **III · Firing Day** | 7 | Firing dawn | trimmer runs, gap-then-beetle |
 | | 8 | Kiln-light | everything |
-| | 9 **finale** | Last light | everything, fastest, and the pugmill and the Director together |
+| | 9 **finale** | Last light | everything, fastest, and the great kiln |
 
 Each act's newest tricks turn up more often in that act. Every reel ends with a ware board and comes with
 its own commission. Finish reel 9 and the take is **a wrap**: you've beaten the campaign.
@@ -224,8 +230,49 @@ picture. Every few frames a **cue card** on a stick over the bench calls a pose 
 and you lose a star. Run out of applause and you're **booed off a pellet** (then he gives you two stars to
 try again). At the end of the reel each star pays `100 × act`, and a full six stars is a **standing ovation**.
 
-The Act III finale has both: the pugmill grinding behind you **and** the Director's cues, which also push
-the pugmill back when you hit them.
+### Finales: the great kiln
+
+The Act III finale (and every ninth reel in Overtime) belongs to the great kiln, a brick arch at the right
+of the picture.
+
+* **Every sixth frame it breathes a blast** down the bench. Its door glows white and the screen says so the
+  frame before. Be **flat** and you brace against it for +40. Be **in the air** and the updraft only warms
+  you 8 degrees. Be a **ball** and you're scorched: a pellet and 10 degrees.
+* **Ware boards come by every other stretch** of bench. Each pot you fire goes into the kiln and costs
+  no clay, but you still need to be at least leather-hard.
+* Fire **3 pots** before the reel ends for **the great firing** (+3,000); fewer pay 300 each.
+
+The blasts heat you up and each pot cools you down, so the reel is a rhythm: get hot, fire, brace.
+
+### The ending
+
+Finish reel 9 and the campaign closes with a scene: the kiln door swings open on shelves of every pot you
+fired that take, Slip rolls in to look, and the credits roll. Then it's the wrap slate.
+
+## The rehearsal
+
+On the title slate, **Rehearsal** is a short hand-built bench that teaches one thing at a time: rolling,
+water, wires, gaps, leaps, presses, slip, wheels, beetles, trimmers, hot plates and the ware board. A chalk
+tip explains each one before you reach it, **the shutter never fires on its own**, and a mistake costs
+nothing: the film **winds back** to just before the lesson so you can try again. A new player's title slate
+starts with it selected.
+
+## The bench editor
+
+**Bench editor** on the title slate shows a bench with the real art, a highlighted frame, and a palette
+along the top.
+
+* Tap a frame on the bench (or use **◀ LEFT** / **RIGHT ▶**) to pick it. **● TILE** flips through the
+  tiles, or tap one in the palette: bench, gap, hot plate, wire, press, vent, slip, wheel, ware board,
+  beetle, trimmer.
+* The second row puts water, a scrap, glaze or a sponge on a plain frame, sets the **pose** of anything
+  that moves (which pose it's in on the first frame), and adds or cuts frames (up to 60).
+* **Play it** runs your bench between a runway and a finish line. **Share code** shows it as a code like
+  `KF1-FFWFFGFFR2FFE` to copy and send; **Load code** takes one back. The bench saves as you go.
+
+A code is one capital letter per frame (`F` bench, `G` gap, `P` plate, `W` wire, `R` press, `V` vent,
+`U` slip, `H` wheel, `B` board, `E` beetle, `T` trimmer), a digit for the starting pose of anything that
+moves, and a lower-case letter for what sits on it (`d` water, `s` scrap, `g` glaze, `p` sponge).
 
 ### Reel grades
 
@@ -267,18 +314,33 @@ The tools you carry sit in a row under the job card.
 
 ### Kiln coins and the tool rack
 
-Every take pays **kiln coins**: one per 500 points, 3 per job, 2 per pot, 8 per pugmill outrun, a few for
-S and A grades, and 30 for wrapping the campaign. Spend them at the **tool rack** on the title slate (or
-straight from the cut slate):
+Every take pays **kiln coins**: the square root of your score divided by 6, plus 1 per reel finished, 2 per
+job, 1 per pot, 6 per pugmill outrun, 5 per standing ovation, 10 for the great firing, a few for S and A
+grades, and 25 for wrapping the campaign. A take that ends in reel 2 or 3 pays about 15 to 25; a strong
+take that reaches Act III pays 80 to 100. Spend them at the **tool rack** on the title slate (or straight
+from the cut slate):
 
 | Upgrade | Levels | Cost | Effect |
 |---|---|---|---|
-| Bigger lump | 2 | 30, 80 | start every take with one more pellet |
-| Slow film stock | 2 | 25, 70 | the shutter waits 0.1 s longer per level |
-| Studio fan | 1 | 40 | start stone cold, and heat up 10% slower |
-| Glaze kit | 1 | 60 | start every take glazed |
-| Bigger toolbox | 1 | 90 | four tools in every draft |
-| Second opinion | 1 | 50 | redraw one tool draft per take |
+| Bigger lump | 3 | 30, 90, 180 | start every take with one more pellet |
+| Slow film stock | 3 | 25, 75, 150 | the shutter waits 0.1 s longer per level |
+| Studio fan | 1 | 45 | start stone cold, and heat up 10% slower |
+| Glaze kit | 1 | 70 | start every take glazed |
+| Second opinion | 1 | 60 | redraw one tool draft per take |
+| Bigger toolbox | 1 | 120 | four tools in every draft |
+| Coin jar | 1 | 100 | every take pays a fifth more coins |
+| Apprentice | 1 | 150 | start every take with a free tool to pick |
+
+That's about 1,100 coins of upgrades, plus about 250 more from the notebook.
+
+#### How the balance was set
+
+A look-ahead bot played 60 seeds at three skill levels (no mistakes, a missed frame 6% of the time, and
+15%). The sharp bot wraps the campaign about half the time and the sloppy one about a quarter; nearly
+nobody falls in reels 1 and 2, and losses spread across reels 3 to 8, mostly to heat. The old coin formula
+paid 130 to 270 coins a take, enough to buy out the shop in two or three takes, so the score part now
+grows with its square root and the shop got deeper. The great firing needs 3 pots because 4 succeeded only
+13% of the time.
 
 ### Clay colours
 
@@ -288,7 +350,7 @@ Slip comes in five clay bodies. Change it on the title slate once you've found m
 
 ### The studio notebook
 
-Twenty goals, from firing your first pot to reaching reel 5 in Overtime, each worth 5 to 30 kiln coins the
+Twenty-three goals, from finishing the rehearsal to reaching reel 5 in Overtime, each worth 5 to 30 kiln coins the
 first time. Open it from the title slate to see what's ticked.
 
 ### The daily take
@@ -361,9 +423,11 @@ npm test
 The rules are pure and deterministic, so the tests check each shape against each hazard, the heat and
 scoring rules, the puddle, wheel, ware board, glaze, quench and commission rules, beetles, trimming arms,
 the pugmill, the campaign wrap and Overtime, grades, every studio tool and shop upgrade, starting at a
-later act, wages, studio conditions, the Director's cues and ovations, perfect pots, flourishes and the new tools. A simple bot plays 40 seeds to make sure the generator never builds an impossible
+later act, wages, studio conditions, the Director's cues and ovations, perfect pots, flourishes, the new tools, the
+great kiln's blasts and firing, the rehearsal's rewinds, and bench codes. A simple bot plays 40 seeds to make sure the generator never builds an impossible
 stretch. A second suite drives the whole game flow (title, clapper, shutter, drafts, pause, the cut slate,
-the shop, unlocks, the notebook, the daily take, saving and loading an older save) with no browser at all.
+the shop, unlocks, the notebook, the daily take, the rehearsal, the bench editor and its codes, the closing
+scene, saving and loading an older save) with no browser at all.
 
 ## Layout
 

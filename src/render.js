@@ -23,6 +23,9 @@ import {
   CAMPAIGN_REELS,
   APPLAUSE_MAX,
   conditionInfo,
+  blastAt,
+  KILN_NEED,
+  RUNWAY,
 } from './rules.js';
 import {
   makeCanvas,
@@ -165,12 +168,13 @@ export class View {
     this.reset(0);
   }
 
-  reset(now, s = null) {
+  reset(now, s = null, quiet = false) {
     const pos = s ? s.pos : 0;
     this.camFrom = pos;
     this.camTo = pos;
     this.hits = [];
-    this.wipeT = now;
+    this.wipeT = quiet ? -10 : now;
+    this.rewindT = -10;
     this.nudgeT = -10;
     this.perkT = -10;
     this.pugT = -10;
@@ -283,7 +287,7 @@ export class View {
       }
     }
     for (const e of ev) {
-      const saved = e.cushion ? 'CUSHIONED' : e.saved ? 'GLAZE TOOK IT' : null;
+      const saved = e.practice ? 'PRACTICE: NO HARM' : e.cushion ? 'CUSHIONED' : e.saved ? 'GLAZE TOOK IT' : null;
       switch (e.k) {
         case 'soak':
           this.pop(wx, FY - 100, e.pts ? `SOAKED +${e.pts}` : 'SOAKED UP SLIP +1', '#c9a0ff', now);
@@ -325,7 +329,7 @@ export class View {
           this.burst(wx, FY - 30, 10, 'splash', '#4fc0b8', now);
           break;
         case 'shatter':
-          if (ev.some((x) => x.cushion)) break;
+          if (ev.some((x) => x.cushion || x.practice)) break;
           this.shatterT = now;
           this.burst(wx, FY - 40, 16, 'shard', '#5fd0c6', now);
           break;
@@ -452,6 +456,32 @@ export class View {
         case 'grade':
           this.reelGrade = { ...e, t0: now };
           break;
+        case 'rewind':
+          this.rewindT = now + 0.25;
+          this.pop(wx, FY - 150, 'TRY THAT AGAIN', '#9fe8d8', now);
+          break;
+        case 'blast':
+          this.hurt(now);
+          this.shake = 9;
+          this.pop(wx, FY - 150, saved || 'SCORCHED -1', '#ff5a4a', now);
+          this.burst(wx, FY - 30, 16, 'ember', '#ffb347', now);
+          break;
+        case 'brace':
+          this.shake = 5;
+          this.pop(wx, FY - 120, `BRACED +${e.pts}`, '#9fe8d8', now);
+          this.burst(wx, FY - 20, 10, 'ember', '#ffb347', now);
+          break;
+        case 'updraft':
+          this.pop(wx, FY - 220, `UPDRAFT +${e.heat}°`, '#ff9a4a', now);
+          break;
+        case 'firing':
+          this.banner = {
+            text: e.success ? 'THE GREAT FIRING!' : 'THE KILN COOLS',
+            sub: `${e.pots} pots in the great kiln  ·  +${e.pts}`,
+            t0: now,
+          };
+          this.burst(wx, FY - 160, 36, 'spark', '#ffd36a', now);
+          break;
         case 'cue':
           this.cueT = now;
           this.pop(wx, FY - 230, `ON CUE +${e.pts}`, '#ffe27a', now);
@@ -499,8 +529,8 @@ export class View {
                 ? `${info.name}  ·  outrun the pugmill!`
                 : e.finale === 'director'
                   ? `${info.name}  ·  the director is watching: hit your cues`
-                  : e.finale === 'both'
-                    ? `${info.name}  ·  the pugmill AND the director`
+                  : e.finale === 'kiln'
+                    ? `${info.name}  ·  the great kiln: fire ${KILN_NEED} pots, go flat when it blasts`
                     : e.cond
                       ? `${info.name}  ·  ${conditionInfo(e.cond).name}: ${conditionInfo(e.cond).text}`
                       : `${info.name}  ·  job: ${e.job}`,
@@ -615,6 +645,7 @@ export class View {
     this.cond = s.cond;
     this.run = s;
     this.ramp = RAMPS[ui.skin] || CLAY_RAMP;
+    this.editing = ui.mode === 'editor';
     this.dark = s.cond === 'powercut' && s.alive && (ui.mode === 'play' || ui.mode === 'paused');
     this.hits = [];
     if (ui.mode === 'play' && this.pendingBanner) {
@@ -641,11 +672,12 @@ export class View {
     this.drawRoom(g, cam, now, stop, L, heat);
     this.drawBench(g, s, cam, stop);
     this.drawTrack(g, s, cam, now, stop, 'back');
-    const slate = ui.mode === 'title' || ui.mode === 'shop' || ui.mode === 'help' || ui.mode === 'notebook';
+    const slate = ['title', 'shop', 'help', 'notebook', 'editor'].includes(ui.mode);
     if (!slate) this.drawPlayer(g, s, cam, now, stop, L);
     this.drawTrack(g, s, cam, now, stop, 'front');
     if (!slate) this.drawPugmill(g, s, cam, now, stop);
     if (!slate) this.drawDirector(g, s, now, stop);
+    if (!slate) this.drawGreatKiln(g, s, now, stop);
     this.drawParticles(g, cam, now);
     this.drawGrade(g, L);
     this.drawLabels(g);
@@ -679,6 +711,12 @@ export class View {
         break;
       case 'notebook':
         this.drawNotebook(g, now, stop, ui);
+        break;
+      case 'editor':
+        this.drawEditor(g, s, now, stop, ui);
+        break;
+      case 'ending':
+        this.drawEnding(g, s, now, stop, ui);
         break;
     }
     this.drawToasts(g, now, ui.toasts || []);
@@ -997,7 +1035,7 @@ export class View {
       const nextPh = phaseAt(col, s.step + 1);
       const isNext = i === s.pos + 1;
       if (layer === 'back') {
-        this.drawLabel(g, s, col, cx, i);
+        if (!this.editing) this.drawLabel(g, s, col, cx, i);
         if (col.tile === T.PUDDLE) this.drawPuddle(g, cx, i, stop, i === s.pos);
         if (col.tile === T.WHEEL) this.drawWheel(g, cx, i, ph, nextPh, p, stop);
         if (col.tile === T.BOARD) this.drawBoard(g, s, cx, i, stop);
@@ -1218,7 +1256,7 @@ export class View {
       g.fillText(t === 0 ? 'too wet' : `fire  +${val}`, cx, FY - 84);
       g.font = `11px ${CHALK}`;
       g.fillStyle = 'rgba(255,248,230,0.7)';
-      g.fillText(t === 0 ? 'heat up first' : '▼ flat, costs 1 clay', cx, FY - 68);
+      g.fillText(t === 0 ? 'heat up first' : s.kiln ? '▼ flat, into the kiln' : '▼ flat, costs 1 clay', cx, FY - 68);
       g.textAlign = 'left';
       g.strokeStyle = 'rgba(60,40,30,0.9)';
       g.lineWidth = 3;
@@ -2502,6 +2540,8 @@ export class View {
     this.drawReelTag(g, s, stop);
     this.drawCondition(g, s, stop);
     if (s.director) this.drawApplause(g, s, stop);
+    if (s.kiln) this.drawFiringBar(g, s, stop);
+    if (s.mode === 'rehearsal') this.drawTip(g, s, now, stop);
     this.drawToolRow(g, s, now, stop);
     if (s.boss) this.drawPugBar(g, s, stop);
 
@@ -2968,7 +3008,7 @@ export class View {
     const half = Math.ceil(ui.goals.length / 2);
     ui.goals.forEach((q, k) => {
       const cx = k < half ? 36 : w / 2 + 12;
-      const cy = 86 + (k % half) * 32;
+      const cy = 80 + (k % half) * 27;
       g.strokeStyle = q.done ? '#9fe8d8' : 'rgba(239,230,214,0.45)';
       g.lineWidth = 2;
       g.strokeRect(cx, cy, 16, 16);
@@ -2996,11 +3036,342 @@ export class View {
     g.textAlign = 'left';
   }
 
+  // ------------------------------------------------------------ fifth-take extras
+
+  // The rehearsal's chalk tip for whatever is coming up next.
+  drawTip(g, s, now, stop) {
+    let tip = null;
+    for (let k = 1; k <= 3 && !tip; k++) tip = column(s, s.pos + k).tip;
+    if (!tip) tip = column(s, s.pos).tip;
+    if (!tip) return;
+    g.save();
+    g.font = `bold 18px ${CHALK}`;
+    const lines = wrap(g, tip, 620);
+    const w = Math.min(680, Math.max(...lines.map((l) => g.measureText(l).width)) + 40);
+    const h = 20 + lines.length * 24;
+    const y = 172;
+    g.fillStyle = 'rgba(38,44,42,0.9)';
+    roundRect(g, W / 2 - w / 2, y, w, h, 10);
+    g.strokeStyle = 'rgba(240,180,74,0.8)';
+    g.lineWidth = 2;
+    g.beginPath();
+    roundRectPath(g, W / 2 - w / 2, y, w, h, 10);
+    g.stroke();
+    g.textAlign = 'center';
+    g.fillStyle = '#efe6d6';
+    lines.forEach((l, i) => g.fillText(l, W / 2, y + 30 + i * 24));
+    g.font = `bold 11px ${MONO}`;
+    g.fillStyle = '#f0b44a';
+    g.fillText('TAKE YOUR TIME: THE SHUTTER WAITS FOR YOU', W / 2, y - 8);
+    g.restore();
+    g.textAlign = 'left';
+    // after a fumble the film winds back: a scratchy, flickering rewind
+    if (now - this.rewindT < 0.6) {
+      g.save();
+      g.fillStyle = `rgba(255,255,255,${stop % 2 ? 0.08 : 0.02})`;
+      g.fillRect(0, STRIP, W, H - STRIP * 2);
+      g.strokeStyle = 'rgba(255,255,255,0.35)';
+      for (let k = 0; k < 6; k++) {
+        const x = hash(stop, k) * W;
+        g.beginPath();
+        g.moveTo(x, STRIP);
+        g.lineTo(x + 4, H - STRIP);
+        g.stroke();
+      }
+      clayText(g, '◀◀ REWIND', W / 2, H / 2 - 40, 34, '#9fe8d8', 1, 'center');
+      g.restore();
+      g.textAlign = 'left';
+    }
+  }
+
+  // The great kiln: a brick arch at the right of the picture whose door glows
+  // the frame before it breathes a blast of heat down the bench.
+  drawGreatKiln(g, s, now, stop) {
+    const k = s.kiln;
+    if (!k) return;
+    const warn = blastAt(s.step + 1);
+    const blasted = s.last && s.last.some((e) => e.k === 'blast' || e.k === 'brace' || e.k === 'updraft');
+    const t = now - this.shotT0;
+    const x = W - 150;
+    const top = FY - 250;
+    g.save();
+    // brick arch
+    g.fillStyle = '#5a2e22';
+    g.beginPath();
+    g.moveTo(x, FY);
+    g.lineTo(x, top + 80);
+    g.arc(x + 110, top + 80, 110, Math.PI, 0);
+    g.lineTo(x + 220, FY);
+    g.closePath();
+    g.fill();
+    g.strokeStyle = 'rgba(30,10,8,0.6)';
+    g.lineWidth = 2;
+    for (let r = 0; r < 9; r++) {
+      const yy = top + 90 + r * 18;
+      g.beginPath();
+      g.moveTo(x, yy);
+      g.lineTo(x + 220, yy);
+      g.stroke();
+      for (let c = 0; c < 6; c++) {
+        const xx = x + ((c * 40 + (r % 2) * 20) % 220);
+        g.beginPath();
+        g.moveTo(xx, yy);
+        g.lineTo(xx, yy + 18);
+        g.stroke();
+      }
+    }
+    // the mouth, glowing brighter when it is about to breathe
+    const heat = warn ? 1 : blasted && t < 0.3 ? 0.9 : 0.45 + ((stop >> 2) % 2) * 0.05;
+    const gr = g.createRadialGradient(x + 110, FY - 70, 10, x + 110, FY - 70, 120);
+    gr.addColorStop(0, `rgba(255,${warn ? 250 : 200},${warn ? 180 : 90},${heat})`);
+    gr.addColorStop(1, `rgba(255,80,20,${heat * 0.4})`);
+    g.fillStyle = gr;
+    g.beginPath();
+    g.moveTo(x + 40, FY);
+    g.lineTo(x + 40, FY - 110);
+    g.arc(x + 110, FY - 110, 70, Math.PI, 0);
+    g.lineTo(x + 180, FY);
+    g.closePath();
+    g.fill();
+    // pots stacked inside, as many as have gone in this reel
+    for (let p = 0; p < k.pots; p++) {
+      firedPot(g, this.tex, x + 70 + (p % 3) * 40, FY - 6 - Math.floor(p / 3) * 40, 34, 22, '#e8cfb0', false, p + 71);
+    }
+    g.restore();
+    if (warn) clayText(g, 'BLAST NEXT FRAME: GO FLAT', W / 2, 196, 24, stop % 2 ? '#ffffff' : '#ffb25a', 1, 'center');
+    g.textAlign = 'left';
+    // the blast itself: a wave of heat rolling down the bench, on twos
+    if (blasted && t < 0.4) {
+      const f = Math.floor(t * 12);
+      g.save();
+      g.globalCompositeOperation = 'lighter';
+      const wx = W - f * 260;
+      const wg = g.createLinearGradient(wx - 300, 0, wx, 0);
+      wg.addColorStop(0, 'rgba(255,120,40,0)');
+      wg.addColorStop(1, 'rgba(255,160,60,0.5)');
+      g.fillStyle = wg;
+      g.fillRect(wx - 300, FY - 110, 300, 110);
+      g.restore();
+    }
+  }
+
+  drawFiringBar(g, s, stop) {
+    const k = s.kiln;
+    const x = W / 2 - 150;
+    const y = H - 58;
+    g.fillStyle = 'rgba(20,12,16,0.6)';
+    roundRect(g, x, y, 300, 30, 8);
+    g.font = `bold 12px ${MONO}`;
+    g.fillStyle = '#ffb25a';
+    g.fillText('GREAT FIRING', x + 10, y + 19);
+    for (let p = 0; p < KILN_NEED; p++) {
+      const on = p < k.pots;
+      g.fillStyle = on ? '#ffe27a' : 'rgba(255,255,255,0.15)';
+      g.beginPath();
+      g.moveTo(x + 124 + p * 26, y + 25);
+      g.lineTo(x + 118 + p * 26, y + 8);
+      g.lineTo(x + 138 + p * 26, y + 8);
+      g.lineTo(x + 132 + p * 26, y + 25);
+      g.closePath();
+      g.fill();
+    }
+    g.textAlign = 'right';
+    g.fillStyle = '#efe6d6';
+    g.fillText(k.pots >= KILN_NEED ? 'FIRED!' : `${KILN_NEED - k.pots} more pots`, x + 290, y + 19);
+    g.textAlign = 'left';
+  }
+
+  // The closing scene: the kiln door swings open on everything Slip fired,
+  // then the credits roll.
+  drawEnding(g, s, now, stop, ui) {
+    const t = now - ui.endAt;
+    g.fillStyle = '#0d080b';
+    g.fillRect(0, 0, W, H);
+    // the kiln, filling the picture
+    const open = clamp((Math.floor(t * 6) / 6 - 0.4) / 1.6, 0, 1);
+    const cx = W / 2;
+    const glow = g.createRadialGradient(cx, 300, 20, cx, 300, 420);
+    glow.addColorStop(0, `rgba(255,190,90,${0.2 + open * 0.6})`);
+    glow.addColorStop(1, 'rgba(120,30,10,0)');
+    g.fillStyle = glow;
+    g.fillRect(0, 0, W, H);
+    g.fillStyle = '#4a2418';
+    g.fillRect(cx - 260, 90, 520, 330);
+    g.fillStyle = `rgba(255,${170 + open * 60},${80 + open * 60},${0.4 + open * 0.6})`;
+    g.fillRect(cx - 220, 120, 440, 270);
+    // the door, swinging open on stepped frames
+    g.save();
+    g.translate(cx + 220, 120);
+    g.scale(1 - open * 0.92, 1);
+    g.fillStyle = '#6a3a28';
+    g.fillRect(-440, 0, 440, 270);
+    g.fillStyle = '#3a1a10';
+    g.fillRect(-420, 120, 30, 30);
+    g.restore();
+    // shelves of fired pots, one more per stop frame
+    const pots = s.pots.slice(0, 27);
+    const shown = Math.floor(clamp(t - 2, 0, 99) * 8);
+    for (let r = 0; r < 3; r++) {
+      g.fillStyle = '#2a140c';
+      g.fillRect(cx - 220, 200 + r * 90, 440, 6);
+    }
+    pots.forEach((p, k) => {
+      if (k >= shown) return;
+      const row = Math.floor(k / 9);
+      const col = k % 9;
+      const col_ = p.glazed ? '#2f8f88' : p.tier === 2 ? '#e8cfb0' : '#c98d66';
+      firedPot(g, this.tex, cx - 190 + col * 47, 200 + row * 90, p.tier === 2 ? 50 : 40, 28, col_, p.glazed, k + 31);
+    });
+    // Slip rolls in to look, on fours
+    if (t > 3) {
+      const sx = Math.min(cx - 40, -60 + Math.floor((t - 3) * 3) * 90);
+      const wob = (stop >> 2) % 2;
+      castShadow(g, sx, 470, 40, 30, [0.5, -0.8], 0.3);
+      lump(g, this.tex, sx, 446 - wob * 3, 34 + wob * 2, 30 - wob * 2, this.clayColor({ heat: 20 }), 17, stop >> 2, { wet: 0.6, light: [0.5, -0.8] });
+      g.fillStyle = '#fff';
+      g.beginPath();
+      g.arc(sx + 8, 436, 5, 0, TAU);
+      g.arc(sx + 22, 436, 5, 0, TAU);
+      g.fill();
+      g.fillStyle = '#1a1010';
+      g.fillRect(sx + 9, 432, 3, 4);
+      g.fillRect(sx + 23, 432, 3, 4);
+    }
+    // credits
+    if (t > 5) {
+      const lines = [
+        ['KILNFRAME', 44, '#f0a860'],
+        ['', 16],
+        ['starring', 16, '#efe6d6'],
+        ['SLIP', 30, '#fff1d6'],
+        ['', 12],
+        ['the pugmill  ·  as itself', 16, '#efe6d6'],
+        ['the director  ·  as the director', 16, '#efe6d6'],
+        ['the great kiln  ·  as the great kiln', 16, '#efe6d6'],
+        ['ember beetles  ·  various', 16, '#efe6d6'],
+        ['the studio cat  ·  asleep, mostly', 16, '#efe6d6'],
+        ['', 12],
+        [`${s.pots.length} pots fired  ·  ${s.score} points  ·  ${s.step - s.start} frames`, 16, '#ffe27a'],
+        [s.firings ? 'the great firing: complete' : 'the great firing: next time', 16, '#ffe27a'],
+        ['', 16],
+        ['thanks for shooting', 20, '#9fe8d8'],
+      ];
+      const scroll = Math.floor((t - 5) * 12) * 3.5;
+      let y = H + 20 - scroll;
+      g.fillStyle = 'rgba(13,8,11,0.55)';
+      g.fillRect(W / 2 - 280, 0, 560, H);
+      for (const [text, size, col] of lines) {
+        y += size * 1.6;
+        if (!text || y < -40 || y > H + 40) continue;
+        if (size >= 30) clayText(g, text, W / 2, y, size, col, 1, 'center');
+        else {
+          g.font = `${size}px ${CHALK}`;
+          g.textAlign = 'center';
+          g.fillStyle = col;
+          g.fillText(text, W / 2, y);
+        }
+      }
+      g.textAlign = 'left';
+    }
+    if (t > 1.5) {
+      g.textAlign = 'center';
+      g.font = `bold 13px ${ROUND}`;
+      g.fillStyle = 'rgba(255,255,255,0.6)';
+      g.fillText(ui.touch ? 'tap to skip' : 'any key to skip', W - 90, H - 34);
+      g.textAlign = 'left';
+    }
+  }
+
+  // The bench editor: the real bench, a cursor on the frame being edited, and
+  // a palette of chips across the top.
+  drawEditor(g, s, now, stop, ui) {
+    const e = ui.edit;
+    if (!e) return;
+    const cam = this.cam(now);
+    const first = s.start + RUNWAY;
+    // frame numbers and tap targets along the bench
+    for (let k = 0; k < e.cols.length; k++) {
+      const i = first + k;
+      const x = this.sx(i * CW - CW / 2, cam);
+      if (x < -CW || x > W) continue;
+      const on = k === e.cur;
+      if (on) {
+        g.fillStyle = 'rgba(255,226,122,0.16)';
+        g.fillRect(x + 2, BENCH_BACK - 190, CW - 4, 190 + BENCH_FRONT - BENCH_BACK);
+        g.strokeStyle = '#ffe27a';
+        g.lineWidth = 3;
+        g.strokeRect(x + 2, BENCH_BACK - 190, CW - 4, 190 + BENCH_FRONT - BENCH_BACK);
+      }
+      g.fillStyle = on ? '#ffe27a' : 'rgba(255,248,230,0.7)';
+      g.font = `bold 14px ${MONO}`;
+      g.textAlign = 'center';
+      g.fillText(String(k + 1), x + CW / 2, BENCH_FRONT + 46);
+      this.hits.push({ id: 'col_' + k, x, y: 210, w: CW, h: BENCH_BOTTOM - 210 });
+    }
+    g.textAlign = 'left';
+    // start and finish lines
+    for (const [i, label] of [[first, 'START'], [first + e.cols.length, 'FINISH']]) {
+      const x = this.sx(i * CW - CW / 2, cam);
+      if (x < -10 || x > W + 10) continue;
+      g.strokeStyle = 'rgba(255,248,230,0.8)';
+      g.setLineDash([6, 6]);
+      g.lineWidth = 2;
+      g.beginPath();
+      g.moveTo(x, BENCH_BACK - 40);
+      g.lineTo(x, BENCH_BOTTOM);
+      g.stroke();
+      g.setLineDash([]);
+      g.font = `bold 12px ${MONO}`;
+      g.fillStyle = '#efe6d6';
+      g.fillText(label, x + 4, BENCH_BACK - 30);
+    }
+    // the palette
+    g.fillStyle = 'rgba(20,14,16,0.86)';
+    g.fillRect(0, STRIP, W, 170);
+    g.font = `bold 12px ${MONO}`;
+    g.fillStyle = '#f0b44a';
+    g.fillText(`BENCH EDITOR  ·  FRAME ${e.cur + 1} OF ${e.cols.length}`, 16, STRIP + 18);
+    const items = ui.menu.items;
+    const rows = { tile: 0, item: 1, tool: 1, act: 2 };
+    const xs = [14, 14, 14];
+    for (const it of items) {
+      const r = rows[it.group];
+      g.font = `bold 13px ${ROUND}`;
+      const w = Math.max(56, g.measureText(it.label).width + 18);
+      const y = STRIP + 28 + r * 44;
+      // the tools sit apart from the items on the second row
+      if (it.group === 'tool' && xs[1] < 440) xs[1] = 440;
+      const xx = xs[r];
+      xs[r] = xx + w + 6;
+      g.save();
+      g.globalAlpha = it.locked ? 0.35 : 1;
+      g.fillStyle = it.on ? '#f0b44a' : it.group === 'act' ? (it.id === 'play' ? '#2f8f88' : 'rgba(239,230,214,0.16)') : 'rgba(239,230,214,0.1)';
+      roundRect(g, xx, y, w, 36, 8);
+      g.fillStyle = it.on ? '#2a1a14' : '#efe6d6';
+      g.textAlign = 'center';
+      g.fillText(it.label, xx + w / 2, y + 23);
+      g.restore();
+      this.hits.push({ id: it.id, x: xx, y, w, h: 36 });
+    }
+    g.textAlign = 'center';
+    g.font = `bold 13px ${ROUND}`;
+    g.fillStyle = 'rgba(255,255,255,0.7)';
+    g.fillText(ui.touch ? 'tap a frame to pick it  ·  ● TILE flips through the tiles' : '← → pick a frame  ·  Enter flips the tile  ·  Esc done', W / 2, H - 34);
+    g.textAlign = 'left';
+  }
+
   // ------------------------------------------------------------ hud extras
 
   drawReelTag(g, s, stop) {
     const reel = reelOf(s.step);
-    const tag = s.mode === 'endless' ? `OVERTIME · REEL ${reel}` : `REEL ${reel} OF ${CAMPAIGN_REELS}`;
+    const tag =
+      s.mode === 'rehearsal'
+        ? 'REHEARSAL'
+        : s.mode === 'custom'
+          ? 'YOUR BENCH'
+          : s.mode === 'endless'
+            ? `OVERTIME · REEL ${reel}`
+            : `REEL ${reel} OF ${CAMPAIGN_REELS}`;
     g.font = `bold 11px ${MONO}`;
     g.textAlign = 'center';
     g.fillStyle = s.boss ? ((stop >> 2) % 2 ? '#ff7a5a' : '#ffb08a') : 'rgba(255,241,214,0.75)';
@@ -3330,10 +3701,10 @@ export class View {
     g.textAlign = 'left';
     // two columns: where to start on the left, the studio on the right
     const m = ui.menu;
-    const split = m.items.findIndex((i) => i.id === 'shop');
+    const split = m.items.findIndex((i) => i.col === 2);
     const left = m.items.slice(0, split);
     const right = m.items.slice(split);
-    const rowH = 56;
+    const rowH = 48;
     const cw = (w - 84) / 2;
     g.font = `bold 11px ${MONO}`;
     g.fillStyle = 'rgba(240,180,74,0.8)';
@@ -3391,11 +3762,15 @@ export class View {
     g.save();
     g.translate(x, y);
     g.textAlign = 'center';
-    clayText(g, s.won ? "THAT'S A WRAP!" : 'CUT!', w / 2, 50, s.won ? 40 : 46, s.won ? '#9fe8d8' : '#ff7a5a', 1, 'center');
+    clayText(g, ui.menu.title, w / 2, 50, s.won ? 40 : 46, s.won ? '#9fe8d8' : '#ff7a5a', 1, 'center');
     g.font = `17px ${CHALK}`;
     g.fillStyle = '#efe6d6';
     const why =
-      s.cause === 'wrapped'
+      s.cause === 'rehearsed'
+        ? 'Every move learned. The bench is all yours now.'
+        : s.cause === 'cleared'
+          ? 'You cleared a bench you built yourself.'
+          : s.cause === 'wrapped'
         ? 'All nine reels are in the can. The studio applauds.'
         : s.cause === 'fired'
           ? 'Slip was fired solid in the kiln.'
@@ -3442,7 +3817,7 @@ export class View {
     const counted = Math.min(ui.earned, Math.floor(Math.max(0, t - 1) * 40));
     g.font = `bold 15px ${MONO}`;
     g.fillStyle = '#ffe27a';
-    g.fillText(`+${counted} KILN COINS   ·   ${ui.coins} IN THE JAR`, w / 2, py + 26);
+    if (s.mode !== 'rehearsal' && s.mode !== 'custom') g.fillText(`+${counted} KILN COINS   ·   ${ui.coins} IN THE JAR`, w / 2, py + 26);
     g.textAlign = 'left';
     if (t > 1.3) this.drawMenu(g, ui.menu.items, ui.sel, x, y, 150, py + 34, w - 300, 40, now, stop, { subs: false, size: 18 });
     g.restore();
