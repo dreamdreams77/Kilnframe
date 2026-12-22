@@ -13,6 +13,17 @@ let factory = (w, h) => {
 export const setCanvasFactory = (f) => (factory = f);
 export const makeCanvas = (w, h) => factory(w, h);
 
+// Patterns are made once per drawing context and texture, then reused:
+// making one every frame copies the whole texture each time.
+const patterns = new WeakMap();
+export function patternOf(g, tex) {
+  let m = patterns.get(g);
+  if (!m) patterns.set(g, (m = new Map()));
+  let p = m.get(tex);
+  if (!p) m.set(tex, (p = g.createPattern(tex, 'repeat')));
+  return p;
+}
+
 // ------------------------------------------------------------------ colour
 
 export function hex(c) {
@@ -189,7 +200,7 @@ export function clayFill(g, tex, cx, cy, rx, ry, color, opts = {}) {
     const ox = ((seed * 53) % 200) - cx;
     const oy = ((seed * 31) % 200) - cy;
     g.translate(-ox, -oy);
-    g.fillStyle = g.createPattern(tex, 'repeat');
+    g.fillStyle = patternOf(g, tex);
     g.fillRect(cx + ox - rx * 1.2, cy + oy - ry * 1.2, rx * 2.4, ry * 2.4);
     g.translate(ox, oy);
     g.globalAlpha = 1;
@@ -239,7 +250,7 @@ export function clayFill(g, tex, cx, cy, rx, ry, color, opts = {}) {
     const t = crackleTile();
     const ox = (seed * 37) % 180;
     g.translate(-ox, 0);
-    g.fillStyle = g.createPattern(t, 'repeat');
+    g.fillStyle = patternOf(g, t);
     g.fillRect(cx + ox - rx * 1.2, cy - ry * 1.2, rx * 2.4, ry * 2.4);
     g.translate(ox, 0);
     g.globalAlpha = 1;
@@ -434,7 +445,7 @@ export function wallLayer(tex) {
     g.fill();
   }
   g.globalAlpha = 0.08;
-  g.fillStyle = g.createPattern(tex, 'repeat');
+  g.fillStyle = patternOf(g, tex);
   g.fillRect(0, 0, WALL_W, WALL_H);
   g.globalAlpha = 1;
   // clay splatters by the wheel area
@@ -568,7 +579,7 @@ export function wallLayer(tex) {
 // Out-of-focus things right in front of the lens. Drawn small, scaled up, so
 // they come out soft: cheap depth of field that works on every browser.
 export const FORE_W = 2400;
-export function foreLayer(tex) {
+export function foreLayer() {
   const k = 6;
   const c = makeCanvas(FORE_W / k, 150 / k);
   const g = c.getContext('2d');

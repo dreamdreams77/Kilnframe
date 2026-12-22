@@ -2,7 +2,7 @@
 
 ### a stop-motion clay runner
 
-![Kilnframe title slate](docs/title.jpg)
+![Kilnframe in motion: Slip pinched out of clay, coiling round a drying post, the pugmill, the Director and the great kiln, a ghost race, and the closing scene](docs/trailer.gif)
 
 You are **Slip**, a lump of fresh clay on a potter's bench, and you are being animated one frame at a time.
 Nothing in the studio moves until the camera takes a shot. Each time you pick a shape, the shutter clicks,
@@ -135,8 +135,10 @@ heat, be flat before the drop, not as you reach it.
 
 Every reel chalks up one **job** under your score: bridge two gaps, slide under three wires, skim two
 puddles, fire a pot, shoot 16 clean frames, quench while bone-dry, get stamped twice, centre on a wheel
-twice, or fire a bone-dry pot. Finish it before the reel ends for `200 + 100 × reel` points. The job for
-the next reel is shown with the reel's title card.
+twice, fire a bone-dry pot, land on two beetles, get past three trimmers, wrap round two drying posts, or
+stretch a coil over two gaps. Finish it before the reel ends for `200 + 100 × reel` points. The job for
+the next reel is shown with the reel's title card. The bench always brings enough of what the job needs
+before the ware board (a press set to come down as you reach it, a wheel set to be spinning).
 
 ### Mass
 
@@ -320,7 +322,7 @@ same tool twice.
 | Stamp collector | getting stamped pays 250, not 100 |
 | Potter's thumb | pots pay half again |
 | Glaze brush | a fresh glaze coat now and at the start of every reel |
-| Coil spring | bone-dry clay no longer cracks when it leaps |
+| Springy knees | bone-dry clay no longer cracks when it leaps |
 | Metronome | your streak climbs every 6 clean frames, not 8 |
 | Wooden mallet | squishing a beetle pays triple, and beetles skip pancakes |
 | Oil can | the pugmill grinds forward half as fast |
@@ -530,7 +532,9 @@ the shop, unlocks, the notebook, the daily take, the rehearsal, the bench editor
 scene, the opening, the flipbook, which theme plays when, ghost races, the letters, the options and their
 defaults, saving and loading an older save) with no browser at all. A third checks the GIF encoder's LZW
 against an independent decoder, and a fourth round-trips ghost codes. The coil, posts, slots, rope work and
-the slower shutter have rule tests of their own.
+the slower shutter have rule tests of their own, and every reel's job is checked to be doable on the
+bench it comes with, across 120 seeds and every starting act. Saves from earlier versions, and damaged
+ones, are checked to load.
 
 ## Layout
 
@@ -544,6 +548,7 @@ src/textures.js   procedural fingerprints, crackle, grain, clay lighting, cast s
                   pre-drawn parallax layers
 src/audio.js      synthesized sound effects
 src/music.js      the soundtrack: a theme per act, boss and scene, scheduled on the audio clock
+src/words.js      the how-to-play pages and the potter's letters
 src/flipbook.js   keeps the take's frames for the flipbook
 src/ghost.js      writes a take down as a ghost, and reads and writes ghost codes
 src/gif.js        a small GIF encoder (palette, dithering, LZW)

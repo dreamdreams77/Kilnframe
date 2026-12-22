@@ -518,7 +518,7 @@ test('studio tools bend the rules', () => {
 
   const c = rigged([T.FLOOR, T.FLOOR, T.FLOOR]);
   c.heat = 85;
-  takePerk(c, 'coil');
+  takePerk(c, 'knees');
   shoot(c, 'spring');
   assert.equal(c.mass, 4, 'a coil spring stops a bone-dry leap cracking');
 
@@ -977,4 +977,45 @@ test('the slower shutter setting stretches the wait', () => {
   const a = newRun(3);
   const b = newRun(3, { slow: 1.5 });
   assert.ok(Math.abs(shutterFor(b) - 1.5 * shutterFor(a)) < 1e-9);
+});
+
+// ------------------------------------------------------------------ eighth take: cleanup
+
+test("every reel's job can be done on the bench it comes with", async () => {
+  const { jobFor } = await import('../src/rules.js');
+  const count = {
+    under3: (c) => c.tile === T.WIRE,
+    stamp2: (c, i) => c.tile === T.PRESS && phaseAt(c, i) === 2,
+    center2: (c, i) => c.tile === T.WHEEL && wheelSpinning(phaseAt(c, i)),
+    skim2: (c) => c.tile === T.PUDDLE,
+    squish2: (c) => c.tile === T.BEETLE,
+    trim3: (c) => c.tile === T.TRIM,
+    wrap2: (c) => c.tile === T.POLE,
+  };
+  for (let seed = 1; seed <= 120; seed++) {
+    for (const startReel of [1, 4, 7]) {
+      const s = newRun(seed, { startReel });
+      column(s, 9 * SHOTS_PER_REEL + 2);
+      for (let reel = startReel; reel <= 9; reel++) {
+        const job = jobFor(s, reel);
+        if (!count[job.id]) continue;
+        let n = 0;
+        for (let i = (reel - 1) * SHOTS_PER_REEL; i < reel * SHOTS_PER_REEL; i++) if (count[job.id](s.cols[i], i)) n++;
+        assert.ok(n >= job.need, `seed ${seed} from ${startReel}: reel ${reel} job ${job.id} has ${n} of ${job.need}`);
+      }
+      if (startReel === 1) {
+        // the job chain the generator follows is the one the take really sets
+        assert.equal(s.commission.id, jobFor(s, 1).id);
+      }
+    }
+  }
+});
+
+test('the great kiln still gets enough ware boards', () => {
+  for (let seed = 1; seed <= 80; seed++) {
+    const s = newRun(seed, { startReel: 7 });
+    column(s, 9 * SHOTS_PER_REEL + 2);
+    const boards = s.cols.slice(8 * SHOTS_PER_REEL, 9 * SHOTS_PER_REEL).filter((c) => c.tile === T.BOARD).length;
+    assert.ok(boards >= KILN_NEED + 1, `seed ${seed}: ${boards} boards`);
+  }
 });

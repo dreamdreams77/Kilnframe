@@ -245,6 +245,57 @@ export function pickCommission(seed, reel, prevId = null) {
 
 // ------------------------------------------------------------------ level gen
 
+// Every reel's job has to be doable on its bench. The jobs follow from the seed,
+// so the generator knows each reel's job ahead of time, and if the bench is
+// running out of room before the ware board without enough of what the job
+// needs, the next stretch is that thing, set so it can be done.
+const JOB_PAT = {
+  under3: 'wire',
+  stamp2: 'press',
+  center2: 'wheel',
+  skim2: 'puddle',
+  bridge2: 'gap1',
+  squish2: 'beetle',
+  trim3: 'trim',
+  wrap2: 'pole',
+  stretch2: 'gap1',
+};
+// whether column i counts toward a job: a press has to be coming down as Slip
+// gets there, and a wheel spinning
+function jobCol(cols, i, id) {
+  const c = cols[i];
+  switch (id) {
+    case 'under3':
+      return c.tile === T.WIRE;
+    case 'stamp2':
+      return c.tile === T.PRESS && (c.phase0 + i) % PRESS_CYCLE === 2;
+    case 'center2':
+      return c.tile === T.WHEEL && wheelSpinning((c.phase0 + i) % WHEEL_CYCLE);
+    case 'skim2':
+      return c.tile === T.PUDDLE;
+    case 'bridge2':
+      return c.tile === T.GAP && cols[i - 1]?.tile !== T.GAP && cols[i + 1]?.tile !== T.GAP;
+    case 'squish2':
+      return c.tile === T.BEETLE;
+    case 'trim3':
+      return c.tile === T.TRIM;
+    case 'wrap2':
+      return c.tile === T.POLE;
+    case 'stretch2':
+      return c.tile === T.GAP && cols[i - 1]?.tile !== T.GAP;
+  }
+  return false;
+}
+// the job each reel will set, in the same chain endReel follows
+export function jobFor(state, reel) {
+  state.jobChain ||= {};
+  if (state.jobChain[reel]) return state.jobChain[reel];
+  const first = state.startReel || 1;
+  const job = reel <= first ? pickCommission(state.seed, first) : pickCommission(state.seed, reel, jobFor(state, reel - 1).id);
+  state.jobChain[reel] = job;
+  return job;
+}
+
 function floorCol(item = null) {
   return { tile: T.FLOOR, item, phase0: 0 };
 }
@@ -383,8 +434,25 @@ function generateCols(state, r, cols, upTo) {
     if (hasKiln(reel) && (state.kilnPat = (state.kilnPat || 0) + 1) % 2 === 0) name = 'boardPat';
     // rope work: posts and slots turn up far more often
     else if (reel >= 2 && conditionFor(state.seed, reel) === 'ropework' && r.chance(0.45)) name = r.pick(ROPE_PATS.slice(0, reel >= 5 ? 4 : 2));
+    // make sure the reel's job can be done before the ware board comes
+    const job = jobFor(state, reel);
+    let forced = false;
+    if (JOB_PAT[job.id] && name !== 'boardPat') {
+      const from = (reel - 1) * SHOTS_PER_REEL;
+      let have = 0;
+      for (let i = Math.max(from, 1); i < cols.length; i++) if (jobCol(cols, i, job.id)) have++;
+      const room = reel * SHOTS_PER_REEL - 10 - cols.length;
+      if (have < job.need && room < (job.need - have) * 10 + 12) {
+        name = JOB_PAT[job.id];
+        forced = true;
+      }
+    }
     for (const c of PATTERNS[name](r)) {
       const col = { phase0: 0, item: null, ...c };
+      // a press set to come down, or a wheel to be spinning, as Slip arrives
+      const at = cols.length;
+      if (forced && col.tile === T.PRESS) col.phase0 = (((2 - at) % PRESS_CYCLE) + PRESS_CYCLE) % PRESS_CYCLE;
+      if (forced && col.tile === T.WHEEL) col.phase0 = (((2 - at) % WHEEL_CYCLE) + WHEEL_CYCLE) % WHEEL_CYCLE;
       // a water drop sizzling on a hot plate: worth it, if you can stand the heat
       if (col.tile === T.PLATE && r.chance(0.3)) col.item = 'drop';
       cols.push(col);
@@ -407,7 +475,7 @@ export const PERKS = [
   { id: 'stamp', name: 'Stamp collector', text: 'Getting stamped pays 250, not 100.' },
   { id: 'thumb', name: "Potter's thumb", text: 'Pots fired at the ware board pay half again.' },
   { id: 'glazer', name: 'Glaze brush', text: 'A fresh glaze coat now and at the start of every reel.' },
-  { id: 'coil', name: 'Coil spring', text: 'Bone-dry clay no longer cracks when it leaps.' },
+  { id: 'knees', name: 'Springy knees', text: 'Bone-dry clay no longer cracks when it leaps.' },
   { id: 'metronome', name: 'Metronome', text: 'Your streak climbs every 6 clean frames, not 8.' },
   { id: 'mallet', name: 'Wooden mallet', text: 'Squishing a beetle pays triple, and beetles skip pancakes.' },
   { id: 'oilcan', name: 'Oil can', text: 'The pugmill grinds forward half as fast.' },
@@ -671,7 +739,7 @@ export function shoot(s, choice, quick = 0) {
     } else {
       s.air = 2;
       ev.push({ k: 'jump' });
-      if (tier === 2 && !P.coil) crack();
+      if (tier === 2 && !P.knees) crack();
     }
   }
 

@@ -29,6 +29,7 @@ import {
 } from './rules.js';
 import {
   makeCanvas,
+  patternOf,
   fingerprintTile,
   grainTiles,
   lumpPath,
@@ -177,7 +178,7 @@ export class View {
     this.wall = makeCanvas(WALL_W / 2, wall.height / 2);
     this.wall.getContext('2d').drawImage(wall, 0, 0, WALL_W / 2, wall.height / 2);
     this.wallH = wall.height;
-    this.fore = foreLayer(this.tex);
+    this.fore = foreLayer();
     const mid = midLayer(this.tex);
     this.mid = makeCanvas(Math.round(mid.width * 0.7), Math.round(mid.height * 0.7));
     this.mid.getContext('2d').drawImage(mid, 0, 0, this.mid.width, this.mid.height);
@@ -744,7 +745,7 @@ export class View {
     g.translate(ox, oy);
 
     this.drawRoom(g, cam, now, stop, L, heat);
-    this.drawBench(g, s, cam, stop);
+    this.drawBench(g, s, cam);
     this.drawTrack(g, s, cam, now, stop, 'back');
     const slate = ['title', 'shop', 'help', 'notebook', 'editor', 'intro', 'flipbook', 'ghosts', 'letter'].includes(ui.mode) || (ui.mode === 'options' && ui.optFrom !== 'paused');
     this.ghostNow = ui.mode === 'play' || ui.mode === 'paused' ? ui.ghost : null;
@@ -763,7 +764,7 @@ export class View {
     if (this.dark) this.drawPowerCut(g, stop);
     g.restore();
 
-    this.drawStrips(g, s, now, stop);
+    this.drawStrips(g, s, now);
     if (ui.mode === 'play' || ui.mode === 'paused') this.drawHud(g, s, now, stop, ui);
     if (this.banner) this.drawBanner(g, now);
     switch (ui.mode) {
@@ -975,7 +976,7 @@ export class View {
 
   // ------------------------------------------------------------ bench
 
-  drawBench(g, s, cam, stop) {
+  drawBench(g, s, cam) {
     const first = Math.floor(cam) - 3;
     const last = Math.ceil(cam) + 9;
     // canvas-covered wedging bench: top face, then the wooden front
@@ -1142,7 +1143,7 @@ export class View {
         if (col.tile === T.TRIM) this.drawTrimRig(g, cx, i, ph, nextPh);
         if (col.tile === T.POLE) this.drawPole(g, cx, i);
         if (col.tile === T.SLOT) this.drawSlotPiers(g, cx, i);
-        if (col.tile === T.BEETLE && !col.dead) this.drawMeetMark(g, s, i, cx, stop);
+        if (col.tile === T.BEETLE && !col.dead) this.drawMeetMark(g, s, i, cx);
         if (col.cue) this.drawCue(g, s, col, cx, i, stop);
         if (col.item) this.drawItem(g, s, col, cx, i, stop);
         if (isNext && s.alive) this.drawNextMarker(g, cx, stop);
@@ -1664,7 +1665,7 @@ export class View {
       g.save();
       g.clip();
       g.globalAlpha = 0.18;
-      g.fillStyle = g.createPattern(this.tex, 'repeat');
+      g.fillStyle = patternOf(g, this.tex);
       g.fillRect(cx - 60, FY - 220, 120, 220);
       g.restore();
     });
@@ -1809,7 +1810,7 @@ export class View {
   }
 
   // where a beetle and Slip will meet: a chalk ring on the bench
-  drawMeetMark(g, s, i, cx, stop) {
+  drawMeetMark(g, s, i, cx) {
     if (i <= s.pos) return;
     const near = i - s.pos;
     g.save();
@@ -2709,7 +2710,7 @@ export class View {
     // grain
     g.save();
     g.globalAlpha = 0.6;
-    g.fillStyle = g.createPattern(this.grain[stop % this.grain.length], 'repeat');
+    g.fillStyle = patternOf(g, this.grain[stop % this.grain.length]);
     g.fillRect(0, 0, W, H);
     g.restore();
     // shutter: one dark frame, then a soft flash
@@ -2729,7 +2730,7 @@ export class View {
     }
   }
 
-  drawStrips(g, s, now, stop) {
+  drawStrips(g, s, now) {
     g.fillStyle = '#141012';
     g.fillRect(0, 0, W, STRIP);
     g.fillRect(0, H - STRIP, W, STRIP);
@@ -2813,14 +2814,14 @@ export class View {
     }
 
     this.drawCones(g, s, stop);
-    this.drawShutter(g, ui.shutter, ui.waiting, stop);
+    this.drawShutter(g, ui.shutter, ui.waiting);
     this.drawJob(g, s, now, stop);
     this.drawShelf(g, s.pots, W - 166, 160, 146, 8);
 
     this.drawReelTag(g, s, stop);
-    this.drawCondition(g, s, stop);
+    this.drawCondition(g, s);
     if (s.director) this.drawApplause(g, s, stop);
-    if (s.kiln) this.drawFiringBar(g, s, stop);
+    if (s.kiln) this.drawFiringBar(g, s);
     if (s.mode === 'rehearsal') this.drawTip(g, s, now, stop);
     this.drawToolRow(g, s, now, stop);
     if (s.boss) this.drawPugBar(g, s, stop);
@@ -2934,7 +2935,7 @@ export class View {
     g.fillText(`${T_.name.toUpperCase()}  x${T_.mult}`, x0 - 6, 50);
   }
 
-  drawShutter(g, frac, waiting, stop) {
+  drawShutter(g, frac, waiting) {
     const cx = W / 2;
     const cy = 64;
     const R = 24;
@@ -3169,7 +3170,7 @@ export class View {
   }
 
   // a small chalk tag for this reel's studio condition, under the reel number
-  drawCondition(g, s, stop) {
+  drawCondition(g, s) {
     const c = conditionInfo(s.cond);
     if (!c) return;
     g.font = `bold 13px ${CHALK}`;
@@ -3460,7 +3461,7 @@ export class View {
     }
   }
 
-  drawFiringBar(g, s, stop) {
+  drawFiringBar(g, s) {
     const k = s.kiln;
     const x = W / 2 - 150;
     const y = H - 58;
@@ -4007,7 +4008,7 @@ export class View {
         g.stroke();
         lump(g, tex, x - r * 0.35, y + r * 0.45, r * 0.4, r * 0.5, '#2f8f88', 7, 0, { wet: 1, gloss: 1, light: L });
         break;
-      case 'coil':
+      case 'knees':
         for (let k = 0; k < 3; k++) {
           lump(g, tex, x, y + r * 0.55 - k * r * 0.55, r * (0.9 - k * 0.12), r * 0.3, this.clayColor({ heat: 20 }), k + 11, 0, { wet: 0.4, light: L });
         }

@@ -9,12 +9,21 @@ const canvas = document.getElementById('game');
 const params = new URLSearchParams(location.search);
 const seedParam = params.has('seed') ? Number(params.get('seed')) >>> 0 : null;
 
+// Size the picture's pixels to the screen it's shown on: a small phone gets
+// fewer pixels to fill every frame, a big screen gets sharp ones. Phones with
+// few cores are capped lower, so the game stays smooth on them.
 function fitCanvas() {
-  const dpr = Math.min(globalThis.devicePixelRatio || 1, 2);
-  canvas.width = Math.round(W * dpr);
-  canvas.height = Math.round(H * dpr);
+  const dpr = globalThis.devicePixelRatio || 1;
+  const shown = canvas.getBoundingClientRect?.().width || W;
+  const cap = (navigator.hardwareConcurrency || 8) <= 4 ? 1.5 : 2;
+  const scale = Math.max(1, Math.min(cap, (shown * dpr) / W));
+  const w = Math.round(W * scale);
+  if (canvas.width === w) return;
+  canvas.width = w;
+  canvas.height = Math.round(H * scale);
 }
 fitCanvas();
+addEventListener('resize', () => setTimeout(fitCanvas, 60));
 
 const store = {
   get(k, d) {
@@ -141,7 +150,7 @@ function flashButton(f) {
 }
 let labelled = '';
 function syncButtons() {
-  const key = game.mode;
+  const key = game.mode + (game.mode === 'flipbook' ? String(game.flipPlay) : '');
   if (key === labelled) return;
   labelled = key;
   const L = game.buttons();

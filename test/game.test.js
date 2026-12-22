@@ -600,3 +600,36 @@ test('the coil button: a shape in a take, the options on the title, a way back e
   game.press('coil');
   assert.equal(game.run.form, 'coil');
 });
+
+// ------------------------------------------------------------------ eighth take: saves
+
+test('a save from the sixth take loads, keeping its sound choice and gaining the new parts', () => {
+  const sixth = { v: 3, coins: 40, upg: { clay: 1 }, act: 2, won: false, skin: 'porcelain', best: 9000, bestEndless: 0, kiln: 12, take: 7, goals: { pot: true }, daily: { date: '2026-12-21', best: 300 }, rehearsed: true, bench: 'KF1-FFWFF', music: true };
+  const { game } = rig({ save: sixth, muted: false });
+  assert.equal(game.save.music, true);
+  assert.equal(game.muted, false);
+  assert.equal(game.save.vibrate, false, 'vibration is new, so it starts off');
+  assert.equal(game.save.coins, 40);
+  assert.equal(game.save.skin, 'porcelain');
+  assert.deepEqual(game.save.ghosts, { best: '', daily: { date: '', code: '' } });
+  assert.deepEqual(game.save.letters, {});
+  assert.equal(game.menu().items.find((i) => i.id === 'act2').locked, false);
+});
+
+test('a damaged save falls back to safe values instead of breaking the game', () => {
+  const junk = { slow: 'fast', palette: 42, motion: 'wobbly', music: 'yes', coins: 'lots', letters: 'x', ghosts: null, bench: 5, daily: null, goals: null, upg: null };
+  const { game, wait } = rig({ save: junk });
+  assert.equal(game.save.slow, 1);
+  assert.equal(game.save.palette, 'standard');
+  assert.equal(game.save.motion, null);
+  assert.equal(game.save.music, true);
+  assert.equal(game.save.coins, 0);
+  assert.equal(typeof game.save.bench, 'string');
+  game.choose('act1');
+  wait(0.5);
+  wait(1);
+  game.press('ball');
+  assert.ok(game.mode === 'play' || game.mode === 'letter');
+  assert.ok(Number.isFinite(game.run.score));
+  game.choose('ghosts');
+});
