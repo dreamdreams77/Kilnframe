@@ -715,6 +715,7 @@ export class View {
     this.run = s;
     this.ramp = RAMPS[ui.skin] || CLAY_RAMP;
     this.editing = ui.mode === 'editor';
+    this.filming = ui.mode === 'leader';
     this.dark = s.cond === 'powercut' && s.alive && (ui.mode === 'play' || ui.mode === 'paused');
     this.hits = [];
     Object.assign(SIG, SIGNALS[ui.palette] || SIGNALS.standard);
@@ -809,6 +810,9 @@ export class View {
         break;
       case 'letter':
         this.drawLetter(g, now, stop, ui);
+        break;
+      case 'leader':
+        this.drawLeader(g, now, stop, ui);
         break;
     }
     this.drawToasts(g, now, ui.toasts || []);
@@ -1132,7 +1136,7 @@ export class View {
       g.save();
       g.translate(jx, jy);
       if (layer === 'back') {
-        if (!this.editing) this.drawLabel(g, s, col, cx, i);
+        if (!this.editing && !this.filming) this.drawLabel(g, s, col, cx, i);
         if (col.tile === T.PUDDLE) this.drawPuddle(g, cx, i, stop, i === s.pos);
         if (col.tile === T.WHEEL) this.drawWheel(g, cx, i, ph, nextPh, p, stop);
         if (col.tile === T.BOARD) this.drawBoard(g, s, cx, i, stop);
@@ -4276,6 +4280,111 @@ export class View {
     for (const k of [-1, 1]) {
       g.beginPath();
       g.ellipse(gx + 8 + k * 6, 38, 3, 5, 0, 0, TAU);
+      g.fill();
+    }
+    g.restore();
+  }
+
+  // The opening film. First a countdown leader, like the start of an old reel:
+  // a sweep hand going round once a second over a big number, scratches and
+  // dust. Then the game plays itself, with a title card under each scene.
+  drawLeader(g, now, stop, ui) {
+    const L = ui.leader;
+    if (!L) return;
+    const lt = now - L.at;
+    const top = STRIP;
+    const h = H - STRIP * 2;
+    if (lt < 3) {
+      const num = 3 - Math.floor(lt);
+      // the sweep steps round at 12 frames a second
+      const sweep = (Math.floor((lt % 1) * 12) / 12) * TAU;
+      const cx = W / 2;
+      const cy = top + h / 2;
+      g.save();
+      g.beginPath();
+      g.rect(0, top, W, h);
+      g.clip();
+      g.fillStyle = '#8f877a';
+      g.fillRect(0, top, W, h);
+      g.beginPath();
+      g.moveTo(cx, cy);
+      g.arc(cx, cy, 400, -Math.PI / 2, -Math.PI / 2 + sweep);
+      g.closePath();
+      g.fillStyle = '#5f584e';
+      g.fill();
+      g.strokeStyle = '#efe6d6';
+      g.lineWidth = 3;
+      for (const r of [150, 175]) {
+        g.beginPath();
+        g.arc(cx, cy, r, 0, TAU);
+        g.stroke();
+      }
+      g.lineWidth = 2;
+      g.beginPath();
+      g.moveTo(0, cy);
+      g.lineTo(W, cy);
+      g.moveTo(cx, top);
+      g.lineTo(cx, top + h);
+      g.stroke();
+      g.fillStyle = '#efe6d6';
+      g.textAlign = 'center';
+      g.font = `bold 190px ${ROUND}`;
+      g.fillText(String(num), cx, cy + 68);
+      g.textAlign = 'left';
+      this.drawScratches(g, stop, 1);
+      // the vignette of an old projector
+      const gr = g.createRadialGradient(cx, cy, h * 0.3, cx, cy, W * 0.62);
+      gr.addColorStop(0, 'rgba(0,0,0,0)');
+      gr.addColorStop(1, 'rgba(20,10,10,0.7)');
+      g.fillStyle = gr;
+      g.fillRect(0, top, W, h);
+      g.restore();
+    } else {
+      this.drawScratches(g, stop, 0.55);
+      // a title card under each scene, like a silent film
+      if (L.caption) {
+        g.font = `bold 22px ${ROUND}`;
+        const tw = g.measureText(L.caption).width + 56;
+        const x = (W - tw) / 2;
+        const y = H - STRIP - 74;
+        g.fillStyle = 'rgba(18,12,14,0.86)';
+        roundRect(g, x, y, tw, 50, 6);
+        g.strokeStyle = 'rgba(239,230,214,0.7)';
+        g.lineWidth = 1.5;
+        g.strokeRect(x + 5, y + 5, tw - 10, 40);
+        g.fillStyle = '#f3e7d3';
+        g.textAlign = 'center';
+        g.fillText(L.caption, W / 2, y + 33);
+        g.textAlign = 'left';
+      }
+    }
+    // the way out, always in the corner
+    g.font = `bold 13px ${ROUND}`;
+    g.textAlign = 'right';
+    g.fillStyle = (stop >> 3) % 2 ? 'rgba(255,255,255,0.9)' : 'rgba(255,255,255,0.5)';
+    g.fillText(L.attract ? (ui.touch ? 'tap to play' : 'any key to play') : ui.touch ? 'tap to skip' : 'any key to skip', W - 24, top + 22);
+    g.textAlign = 'left';
+  }
+
+  // scratches, a hair and dust on the film, different every stop frame
+  drawScratches(g, stop, amount) {
+    if (this.calm) return;
+    const r = makeRng(stop * 977 + 13);
+    g.save();
+    g.lineWidth = 1;
+    for (let k = 0; k < 3; k++) {
+      if (r() > 0.55 * amount) continue;
+      const x = r() * W;
+      g.strokeStyle = r() > 0.5 ? 'rgba(255,250,235,0.35)' : 'rgba(20,10,10,0.4)';
+      g.beginPath();
+      g.moveTo(x, STRIP);
+      g.lineTo(x + (r() - 0.5) * 6, H - STRIP);
+      g.stroke();
+    }
+    for (let k = 0; k < 14 * amount; k++) {
+      g.fillStyle = r() > 0.4 ? 'rgba(20,10,10,0.55)' : 'rgba(255,250,235,0.5)';
+      g.beginPath();
+      g.arc(r() * W, STRIP + r() * (H - STRIP * 2), 0.8 + r() * 2.2, 0, TAU);
       g.fill();
     }
     g.restore();

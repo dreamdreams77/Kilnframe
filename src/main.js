@@ -54,7 +54,7 @@ const today = () => {
 };
 const flip = new Flipbook();
 const calm = !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-const game = new Game({ store, view, sound, seed: seedParam, clock: now, today, intro: !params.has('nointro'), flip, calm });
+const game = new Game({ store, view, sound, seed: seedParam, clock: now, today, intro: !params.has('nointro'), leader: !params.has('noleader'), flip, calm });
 
 const muteBtn = document.getElementById('mute');
 const pauseBtn = document.getElementById('pause');
@@ -195,7 +195,7 @@ canvas.addEventListener('pointerup', (e) => {
     game.press(Math.abs(dx) > 40 ? 'flat' : 'ball');
     return;
   }
-  if (game.mode === 'ending' || game.mode === 'intro' || game.mode === 'letter') {
+  if (game.mode === 'ending' || game.mode === 'intro' || game.mode === 'letter' || game.mode === 'leader') {
     game.press('ball');
     return;
   }

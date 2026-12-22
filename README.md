@@ -25,7 +25,9 @@ New players start with a **rehearsal**: a guided practice bench where mistakes c
 with **the great kiln**, a boss of its own, and the campaign closes with a **credits scene**. The
 **bench editor** lets you build your own benches and share them as a short code.
 
-The game opens with Slip being **pinched out of a lump** of clay. Every act and every boss has its own
+The game opens like an old film: a **3-2-1 leader** with scratches and a sweep hand, then a short reel of
+the game **playing itself** (the coil, the pugmill, the Director and the great kiln), then Slip being
+**pinched out of a lump** of clay. A tap skips straight to the title. Every act and every boss has its own
 **soundtrack**, and after a take you can watch it back as a **flipbook** and save it as a **GIF** to share.
 Put it on your phone's **home screen** and it plays full screen, even offline.
 
@@ -383,6 +385,14 @@ no shop upgrades. It keeps its own best for the day.
 Once you've wrapped the campaign, **Overtime** on the title slate is an endless take: the reels keep coming,
 the light keeps cycling, every third reel is a finale, and it keeps its own best score.
 
+### The opening film
+
+At launch the game plays a short film before the clay pinch: a 3-2-1 countdown leader, then four scenes of
+the game playing itself on real benches, each with a title card. It's drawn live by the game (no video file
+to download), and a tap or any key skips to the title. Leave the title alone for 40 seconds and the film
+plays again; a tap brings you back. It's left out when reduced motion is on, and **Opening film** in the
+options turns it off. Add `?noleader` to the address to skip it once.
+
 ### The flipbook and GIFs
 
 The camera keeps the last 120 frames of every take (one per shot). On the cut slate, **Watch the
@@ -444,6 +454,8 @@ second page of the studio notebook.
 * **Motion**: reduced motion turns off the gate weave, shake, flicker, shutter flash, light leaks and
   stop-motion boil. It follows your device's setting until you choose.
 * **Shutter**: Normal, Slower (1.5 times as long) or Slowest (twice as long).
+* **Opening film**: the countdown leader and the reel of play at launch, and the replay when the title
+  sits idle.
 * **Full screen**.
 
 Every choice is saved.
@@ -498,8 +510,8 @@ npm start            # serves on http://localhost:8080 (Node 18+, no dependencie
 python3 -m http.server 8080
 ```
 
-Add `?seed=1234` to the URL to replay the same bench layout (and the same tool drafts), and `?nointro`
-to skip the opening.
+Add `?seed=1234` to the URL to replay the same bench layout (and the same tool drafts), `?noleader` to skip
+the opening film, and `?nointro` to skip the whole opening.
 
 ### On a phone, full screen and offline
 
@@ -549,6 +561,7 @@ src/textures.js   procedural fingerprints, crackle, grain, clay lighting, cast s
 src/audio.js      synthesized sound effects
 src/music.js      the soundtrack: a theme per act, boss and scene, scheduled on the audio clock
 src/words.js      the how-to-play pages and the potter's letters
+src/demo.js       the opening film's scenes, and the little bot that plays them
 src/flipbook.js   keeps the take's frames for the flipbook
 src/ghost.js      writes a take down as a ghost, and reads and writes ghost codes
 src/gif.js        a small GIF encoder (palette, dithering, LZW)

@@ -27,6 +27,10 @@ import {
 } from './rules.js';
 import { newGhost, recordShot, ghostCode, parseGhost, ghostScore, ghostForm, ghostStart } from './ghost.js';
 import { HELP, LETTERS } from './words.js';
+import { SCENES, COUNT_SECS, SHOT_GAP, sceneSecs, sceneRun, demoPick } from './demo.js';
+
+// how long the title can sit untouched before the opening film plays again
+export const ATTRACT_SECS = 40;
 
 export { HELP, LETTERS };
 
@@ -168,12 +172,13 @@ const DEFAULT_SAVE = {
   palette: 'standard', // colour-blind palettes: standard, deutan, tritan
   motion: null, // 'full' or 'reduced'; null follows the device setting
   slow: 1, // shutter wait multiplier
+  leader: true, // the opening film at launch
   ghosts: { best: '', daily: { date: '', code: '' } },
   letters: {}, // letters read
 };
 
 export class Game {
-  constructor({ store, view, sound, seed = null, clock = () => 0, today = () => '2026-01-01', intro = false, flip = null, calm = false }) {
+  constructor({ store, view, sound, seed = null, clock = () => 0, today = () => '2026-01-01', intro = false, leader = false, flip = null, calm = false }) {
     this.today = today;
     this.deviceCalm = calm;
     this.ghost = null; // the ghost being raced
@@ -204,11 +209,75 @@ export class Game {
     this.muted = !!store.get('muted', true);
     sound.setMuted(this.muted);
     sound.setMusic?.(this.save.music);
-    // the opening: Slip pinched out of a lump of clay
-    if (intro) {
-      this.mode = 'intro';
-      this.introAt = clock();
-      this.introCue = 0;
+    this.idleAt = clock();
+    // the opening: a film leader and a reel of play, then Slip pinched out of a lump of clay
+    if (intro && leader && this.save.leader && !this.calm) this.startLeader(false);
+    else if (intro) this.startIntro();
+  }
+
+  startIntro() {
+    this.mode = 'intro';
+    this.introAt = this.clock();
+    this.introCue = 0;
+  }
+
+  // ------------------------------------------------------------ the opening film
+
+  // `attract` is the replay when the title sits idle: it goes back to the title
+  // at the end; at launch it goes on into the clay pinch
+  startLeader(attract) {
+    this.leader = { at: this.clock(), attract, scene: -1, next: 0, tick: 0 };
+    this.titleRun = this.run;
+    this.mode = 'leader';
+    this.view.wipe?.(this.clock());
+  }
+
+  endLeader() {
+    const attract = this.leader?.attract;
+    this.leader = null;
+    this.run = this.titleRun || newRun(this.seed ?? undefined);
+    this.view.reset(this.clock(), this.run);
+    this.idleAt = this.clock();
+    if (attract) {
+      this.mode = 'title';
+      this.view.wipe?.(this.clock());
+    } else {
+      this.startIntro();
+      this.view.wipe?.(this.clock());
+    }
+  }
+
+  tickLeader(t) {
+    const L = this.leader;
+    const lt = t - L.at;
+    if (lt < COUNT_SECS) {
+      // the projector's tick on each number
+      if (Math.floor(lt) > L.tick - 1 && L.tick < COUNT_SECS) {
+        L.tick++;
+        this.sound.play('tick');
+      }
+      return;
+    }
+    // which scene is showing, and its start
+    let start = COUNT_SECS;
+    let k = 0;
+    while (k < SCENES.length && lt >= start + sceneSecs(SCENES[k])) start += sceneSecs(SCENES[k++]);
+    if (k >= SCENES.length) return this.endLeader();
+    if (k !== L.scene) {
+      L.scene = k;
+      L.sceneAt = L.at + start;
+      L.shots = 0;
+      this.run = sceneRun(k);
+      this.view.reset(t, this.run);
+      this.view.wipe?.(t);
+    }
+    // the demo shoots on a steady beat, then holds the last frame
+    const s = this.run;
+    while (L.shots < SCENES[k].shots && t >= L.sceneAt + 0.3 + L.shots * SHOT_GAP && s.alive) {
+      const ev = shoot(s, demoPick(s), 0.6);
+      this.view.onShot(s, ev, t);
+      this.sound.shot(ev, s);
+      L.shots++;
     }
   }
 
@@ -236,7 +305,7 @@ export class Game {
     if (!SHUTTERS.some((x) => x.v === s.slow)) s.slow = 1;
     if (!PALETTES.some((p) => p.id === s.palette)) s.palette = 'standard';
     if (s.motion !== 'full' && s.motion !== 'reduced') s.motion = null;
-    for (const k of ['music', 'vibrate', 'won', 'rehearsed', 'seenHelp', 'cleanEscape']) s[k] = !!s[k];
+    for (const k of ['music', 'vibrate', 'won', 'rehearsed', 'seenHelp', 'cleanEscape', 'leader']) s[k] = !!s[k];
     for (const k of ['coins', 'best', 'bestEndless', 'kiln', 'take', 'act']) if (!Number.isFinite(s[k])) s[k] = DEFAULT_SAVE[k];
     if (typeof s.letters !== 'object' || !s.letters) s.letters = {};
     if (typeof s.bench !== 'string') s.bench = STARTER_BENCH;
@@ -360,6 +429,7 @@ export class Game {
             { id: 'palette', label: 'Colours', right: pal.name },
             { id: 'motion', label: 'Motion', right: this.calm ? 'reduced' : 'full' },
             { id: 'slow', label: 'Shutter', right: sh.name },
+            { id: 'leader', label: 'Opening film', right: sv.leader ? 'on' : 'off' },
             { id: 'fullscreen', label: 'Full screen' },
             { id: 'back', label: 'Done' },
           ],
@@ -453,7 +523,7 @@ export class Game {
     if (this.mode === 'help') return { flat: ['▶ NEXT', ''], ball: ['● DONE', ''], spring: ['◀ BACK', ''], coil: back };
     if (this.mode === 'notebook') return { flat: ['▶ PAGE', ''], ball: ['● DONE', ''], spring: ['◀ PAGE', ''], coil: back };
     if (this.mode === 'editor') return { flat: ['◀ LEFT', '← / S'], ball: ['● TILE', 'Enter'], spring: ['RIGHT ▶', '→ / W'], coil: back };
-    if (this.mode === 'ending' || this.mode === 'intro' || this.mode === 'letter') return { flat: ['● SKIP', ''], ball: ['● SKIP', ''], spring: ['● SKIP', ''], coil: ['● SKIP', ''] };
+    if (this.mode === 'ending' || this.mode === 'intro' || this.mode === 'letter' || this.mode === 'leader') return { flat: ['● SKIP', ''], ball: ['● SKIP', ''], spring: ['● SKIP', ''], coil: ['● SKIP', ''] };
     if (this.mode === 'flipbook') return { flat: ['◀ STEP', ''], ball: [this.flipPlay ? '● PAUSE' : '● PLAY', ''], spring: ['STEP ▶', ''], coil: back };
     if (this.mode === 'draft') return { flat: ['▶ NEXT', ''], ball: ['● TAKE', ''], spring: ['◀ PREV', ''], coil: ['', ''] };
     if (this.mode === 'title') return { flat: ['▼ DOWN', ''], ball: ['● PICK', ''], spring: ['▲ UP', ''], coil: ['⚙ OPTIONS', ''] };
@@ -466,6 +536,8 @@ export class Game {
   press(form) {
     this.sound.wake();
     const t = this.clock();
+    this.idleAt = t;
+    if (this.mode === 'leader') return this.skipLeader();
     // off the bench, the coil button is a way back (or, on the title, to the options)
     if (form === 'coil' && this.mode !== 'play') {
       if (this.mode === 'title') return this.choose('options');
@@ -530,9 +602,19 @@ export class Game {
     this.sound.play('menu');
   }
 
+  // a tap during the opening film: straight to the title
+  skipLeader() {
+    if (!this.leader || this.clock() - this.leader.at < 0.3) return;
+    this.leader.attract = true;
+    this.endLeader();
+  }
+
   // Escape / P / the pause button
   back() {
+    this.idleAt = this.clock();
     switch (this.mode) {
+      case 'leader':
+        return this.skipLeader();
       case 'play':
         this.mode = 'paused';
         this.sel = 0;
@@ -569,7 +651,9 @@ export class Game {
   choose(id) {
     const sv = this.save;
     const t = this.clock();
+    this.idleAt = t;
     if (this.mode === 'clapping') return;
+    if (this.mode === 'leader') return this.skipLeader();
     if (this.mode === 'intro') return this.endIntro();
     if (this.mode === 'letter') return this.closeLetter();
     if (this.mode === 'draft' && t < this.draftAt) return;
@@ -647,6 +731,11 @@ export class Game {
         this.sound.play('menu');
         return;
       }
+      case 'leader':
+        sv.leader = !sv.leader;
+        this.persist();
+        this.sound.play('menu');
+        return;
       case 'motion':
         sv.motion = this.calm ? 'full' : 'reduced';
         this.persist();
@@ -1000,6 +1089,7 @@ export class Game {
   }
 
   endIntro() {
+    this.idleAt = this.clock();
     this.mode = 'title';
     this.sel = this.defaultTitleSel();
     this.view.wipe?.(this.clock());
@@ -1149,6 +1239,9 @@ export class Game {
   tick(dt) {
     const t = this.clock();
     if (this.mode === 'clapping' && t >= this.clapUntil) this.startTake();
+    if (this.mode === 'leader') this.tickLeader(t);
+    // the title left alone plays the opening film again
+    else if (this.mode === 'title' && this.save.leader && !this.calm && !this.codeBox && t - this.idleAt > ATTRACT_SECS) this.startLeader(true);
     let frac = 0;
     if (this.mode === 'ending' && t - this.endAt > 16) this.toOver();
     if (this.mode === 'intro') {
@@ -1209,6 +1302,7 @@ export class Game {
       help: HELP,
       edit: this.mode === 'editor' ? this.edit : null,
       introAt: this.introAt,
+      leader: this.leader ? { at: this.leader.at, scene: this.leader.scene, caption: SCENES[this.leader.scene]?.caption, attract: this.leader.attract } : null,
       flip: this.mode === 'flipbook' ? { frames: this.flip?.frames || [], idx: this.flipIdx, playing: this.flipPlay } : null,
       theme: themeFor(this.mode === 'clapping' ? 'title' : this.mode === 'options' && this.optFrom === 'paused' ? 'paused' : this.mode, s),
       ghost: this.ghostNow(),

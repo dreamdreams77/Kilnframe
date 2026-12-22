@@ -633,3 +633,89 @@ test('a damaged save falls back to safe values instead of breaking the game', ()
   assert.ok(Number.isFinite(game.run.score));
   game.choose('ghosts');
 });
+
+// ------------------------------------------------------------------ the opening film
+
+function launch(saved = { save: { letters: READ } }, opts = {}) {
+  const mem = { ...saved };
+  const store = { get: (k, d) => (k in mem ? mem[k] : d), set: (k, v) => (mem[k] = v) };
+  const sounds = [];
+  const sound = { wake() {}, play: (n) => sounds.push(n), shot() {}, setMuted() {}, setMusic() {} };
+  const view = { reset() {}, onShot() {}, wipe() {}, nudge() {}, onPerk() {} };
+  let now = 1;
+  const game = new Game({ store, view, sound, seed: 5, clock: () => now, intro: true, leader: true, ...opts });
+  const wait = (sec) => {
+    for (let i = 0; i < sec * 20; i++) {
+      now += 0.05;
+      game.tick(0.05);
+    }
+  };
+  return { game, mem, sounds, wait };
+}
+
+test('the game opens with a film leader, plays itself, then pinches Slip out of clay', async () => {
+  const { SCENES, LEADER_SECS } = await import('../src/demo.js');
+  const { game, mem, sounds, wait } = launch();
+  assert.equal(game.mode, 'leader');
+  wait(3.05);
+  assert.equal(sounds.filter((x) => x === 'tick').length, 3, 'a tick on 3, 2 and 1');
+  const seen = new Set();
+  let shots = 0;
+  let last = -1;
+  for (let i = 0; i < LEADER_SECS * 20 && game.mode === 'leader'; i++) {
+    wait(0.05);
+    if (game.leader) seen.add(game.leader.scene);
+    if (game.run.step !== last) shots++;
+    last = game.run.step;
+    if (game.leader && game.leader.scene >= 0) assert.ok(game.run.alive, `the demo survives scene ${game.leader.scene}`);
+  }
+  assert.equal(seen.size, SCENES.length, 'every scene plays');
+  assert.ok(shots > 20, 'the demo really plays');
+  assert.equal(game.mode, 'intro');
+  // playing itself left no mark on the save
+  const sv = mem.save || {};
+  assert.ok(!sv.best && !sv.kiln, 'no score or pots saved from the demo');
+});
+
+test('a tap skips the opening film straight to the title', () => {
+  const { game, wait } = launch();
+  wait(0.5);
+  game.press('ball');
+  assert.equal(game.mode, 'title');
+  assert.equal(game.run.mode, 'campaign');
+});
+
+test('reduced motion, or the switch in the options, leaves the film out', () => {
+  assert.equal(launch(undefined, { calm: true }).game.mode, 'intro');
+  assert.equal(launch({ save: { leader: false, letters: READ } }).game.mode, 'intro');
+  const { game, mem, wait } = launch();
+  wait(0.5);
+  game.press('ball');
+  game.choose('options');
+  assert.ok(game.menu().items.some((i) => i.id === 'leader'));
+  game.choose('leader');
+  assert.equal(mem.save.leader, false);
+});
+
+test('the title left alone plays the film again, and a tap comes back', async () => {
+  const { ATTRACT_SECS } = await import('../src/game.js');
+  const { game, wait } = launch();
+  wait(0.5);
+  game.press('ball'); // skip at launch
+  assert.equal(game.mode, 'title');
+  wait(ATTRACT_SECS - 5);
+  game.press('flat'); // moving through the menu keeps it awake
+  wait(10);
+  assert.equal(game.mode, 'title');
+  wait(ATTRACT_SECS - 9);
+  assert.equal(game.mode, 'leader');
+  assert.equal(game.leader.attract, true);
+  wait(2);
+  game.press('ball');
+  assert.equal(game.mode, 'title');
+  // left to run, it ends back on the title rather than the clay pinch
+  wait(ATTRACT_SECS + 1);
+  assert.equal(game.mode, 'leader');
+  wait(40);
+  assert.equal(game.mode, 'title');
+});
