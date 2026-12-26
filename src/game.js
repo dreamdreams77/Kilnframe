@@ -104,6 +104,7 @@ export const SHUTTERS = [
   { v: 1, name: 'Normal' },
   { v: 1.5, name: 'Slower' },
   { v: 2, name: 'Slowest' },
+  { v: 0.95, name: 'Brisk' }, // no warm-up on the first reels, and a hair quicker
 ];
 export const ITEM_NAMES = { drop: 'Water', scrap: 'Scrap', glaze: 'Glaze', sponge: 'Sponge' };
 const STARTER_BENCH = 'KF1-FFWFFGFFUFFFR2FFFEFFFFH1FFFB';
@@ -219,6 +220,7 @@ const DEFAULT_SAVE = {
   palette: 'standard', // colour-blind palettes: standard, deutan, tritan
   motion: null, // 'full' or 'reduced'; null follows the device setting
   slow: 1, // shutter wait multiplier
+  film: 'smooth', // 'smooth' glides between frames; 'stop' steps like real stop motion
   leader: true, // the opening film at launch
   ghosts: { best: '', daily: { date: '', code: '' } },
   letters: {}, // letters read
@@ -359,6 +361,7 @@ export class Game {
     }
     // anything a hand-edited or damaged save got wrong falls back to the default
     if (!SHUTTERS.some((x) => x.v === s.slow)) s.slow = 1;
+    if (s.film !== 'smooth' && s.film !== 'stop') s.film = 'smooth';
     if (!PALETTES.some((p) => p.id === s.palette)) s.palette = 'standard';
     if (s.motion !== 'full' && s.motion !== 'reduced') s.motion = null;
     for (const k of ['music', 'vibrate', 'won', 'rehearsed', 'seenHelp', 'cleanEscape', 'leader', 'bonus', 'bonusSeen']) s[k] = !!s[k];
@@ -504,6 +507,7 @@ export class Game {
             { id: 'music', label: 'Music', right: sv.music ? 'on' : 'off' },
             { id: 'vibrate', label: 'Vibration', right: sv.vibrate ? 'on' : 'off' },
             { id: 'palette', label: 'Colours', right: pal.name },
+            { id: 'film', label: 'Film', right: sv.film === 'stop' ? 'stop-motion' : 'smooth' },
             { id: 'motion', label: 'Motion', right: this.calm ? 'reduced' : 'full' },
             { id: 'slow', label: 'Shutter', right: sh.name },
             { id: 'leader', label: 'Opening film', right: sv.leader ? 'on' : 'off' },
@@ -850,6 +854,11 @@ export class Game {
       }
       case 'leader':
         sv.leader = !sv.leader;
+        this.persist();
+        this.sound.play('menu');
+        return;
+      case 'film':
+        sv.film = sv.film === 'stop' ? 'smooth' : 'stop';
         this.persist();
         this.sound.play('menu');
         return;
@@ -1545,6 +1554,7 @@ export class Game {
       optFrom: this.optFrom,
       palette: this.save.palette,
       calm: this.calm,
+      film: this.save.film,
       endAt: this.endAt,
       bonusAt: this.bonusAt,
       bonus: this.save.bonus,

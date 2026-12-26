@@ -609,7 +609,13 @@ second page of the studio notebook.
   apart, and the press's danger pip gets a ring so colour is never the only clue.
 * **Motion**: reduced motion turns off the gate weave, shake, flicker, shutter flash, light leaks and
   stop-motion boil. It follows your device's setting until you choose.
-* **Shutter**: Normal, Slower (1.5 times as long) or Slowest (twice as long).
+* **Film**: Smooth (the default) or Stop-motion. Smooth film glides Slip, the camera, hops and particles
+  on every screen refresh, keeps the clay's wobble and the camera shake small, and drops the dark frame
+  from the shutter flash. Stop-motion film is the original look: everything steps 24 times a second and
+  the props boil.
+* **Shutter**: Normal, Slower (1.5 times as long), Slowest (twice as long) or Brisk. Normal, Slower and
+  Slowest give the first reels a warm-up (0.3 s more on reel 1, tapering to nothing by reel 5); Brisk
+  skips the warm-up and runs a hair quicker, for the original, harder start.
 * **Opening film**: the countdown leader and the reel of play at launch, and the replay when the title
   sits idle.
 * **Full screen**.
@@ -642,8 +648,9 @@ Everything is drawn live on a canvas, with no image files:
   heat up. Slip leaves smears, slip streaks, bone-dry dust and stamped spirals on the frames it crosses.
 * **Particles** are stepped at 12 fps: shaded clay crumbs that settle on the bench, droplets that ripple
   where they land, rising steam, glowing embers, glinting glaze shards, and gold sparks for fired pots.
-* **Motion is stepped**: the world slides on 24 fps poses after each shot, squash-and-stretch keys and
-  particles run at 12 fps, and nothing glides.
+* **Motion is stepped** on Stop-motion film: the world slides on 24 fps poses after each shot,
+  squash-and-stretch keys and particles run at 12 fps, and nothing glides. Smooth film, the default,
+  eases the same moves between those keys on every screen refresh.
 * **Depth** comes from six layers moving at different speeds: the sky in the windows, a soft-focus back
   wall of shelves and the kiln, the studio floor with clay sacks, a wheel and ware boards, the bench,
   the action, and blurred out-of-focus clutter right against the lens.
@@ -684,6 +691,12 @@ Open that address on the phone, then:
 It then opens from its own icon, full screen and in landscape, and works with no connection once it has
 loaded once. The pause menu also has a **Full screen** switch for playing in the browser. A preview frame
 that blocks service workers (like an embedded page) still plays fine, it just can't be installed there.
+
+On a touch screen a swipe counts the moment your finger has travelled far enough, not when it lifts, and
+each finger is tracked on its own, so two-thumb play doesn't drop taps. The shape buttons take a touch
+that lands just off their edge, and a small dial under Slip empties as the shutter runs out (handy while
+the ticking sound is off). If a phone can't keep a steady frame rate during a take, the game quietly
+draws fewer pixels until it can.
 
 ## Tests
 

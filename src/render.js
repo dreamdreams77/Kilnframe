@@ -70,6 +70,7 @@ const BENCH_BACK = FY - 22;
 const BENCH_FRONT = FY + 8;
 const BENCH_BOTTOM = 482;
 const SHOT_DUR = 0.18;
+const SMOOTH_DUR = 0.22; // a touch longer, so the glide reads as a glide
 
 const ROUND = "'Arial Rounded MT Bold','Nunito','Varela Round','Trebuchet MS',system-ui,sans-serif";
 const CHALK = "'Chalkboard SE','Marker Felt','Comic Neue','Segoe Print','Bradley Hand',cursive";
@@ -782,14 +783,21 @@ export class View {
 
   // ------------------------------------------------------------ helpers
 
+  // Smooth film (the default) moves things on every screen refresh; stop-motion
+  // film steps them 24 times a second, like the real thing. Phones read the
+  // stepped kind as jumpy, so it's an option now rather than the default.
+  tq(now) {
+    return this.smooth ? now : q24(now);
+  }
+
   cam(now) {
-    const p = clamp((q24(now) - this.shotT0) / SHOT_DUR, 0, 1);
-    const e = 1 - (1 - p) * (1 - p);
+    const p = this.shotProgress(now);
+    const e = this.smooth ? 1 - Math.pow(1 - p, 3) : 1 - (1 - p) * (1 - p);
     return lerp(this.camFrom, this.camTo, e);
   }
 
   shotProgress(now) {
-    return clamp((q24(now) - this.shotT0) / SHOT_DUR, 0, 1);
+    return clamp((this.tq(now) - this.shotT0) / (this.smooth ? SMOOTH_DUR : SHOT_DUR), 0, 1);
   }
 
   light(now) {
@@ -859,6 +867,14 @@ export class View {
     Object.assign(SIG, SIGNALS[ui.palette] || SIGNALS.standard);
     // reduced motion: no gate weave, shake, flicker, light leaks or boil
     this.calm = !!ui.calm;
+    this.smooth = ui.film !== 'stop';
+    // how much the lamps, the gate and the props wander between frames:
+    // a whisper on smooth film, the full stop-motion wobble on stop-motion film
+    const wob = this.calm ? 0 : this.smooth ? 0.3 : 1;
+    this.wob = wob;
+    // and how fast: smooth film lets things settle for a third of a second at a time
+    const jit = this.smooth ? Math.floor(now * 3) : stop >> 1;
+    this.jit = jit;
     if (ui.mode === 'play' && this.pendingBanner && !this.banner) {
       this.banner = { ...this.pendingBanner, t0: now + 0.1 };
       this.pendingBanner = null;
@@ -866,20 +882,30 @@ export class View {
     const cam = this.cam(now);
     const L0 = this.light(now);
     // the studio lamps never sit quite still between frames
-    const L = this.calm ? L0 : { ...L0, key: [L0.key[0] + (hash(stop >> 1, 41) - 0.5) * 0.05, L0.key[1] + (hash(stop >> 1, 42) - 0.5) * 0.04] };
+    const L = !wob ? L0 : { ...L0, key: [L0.key[0] + (hash(jit, 41) - 0.5) * 0.05 * wob, L0.key[1] + (hash(jit, 42) - 0.5) * 0.04 * wob] };
     this.L = L;
     const heat = s.heat;
 
     // gate weave + impact shake, both stepped per stop frame
-    const weave = this.calm ? 0 : ui.mode === 'play' ? 1.2 : 0.6;
+    const weave = (ui.mode === 'play' ? 1.2 : 0.6) * wob;
     if (this.calm) this.shake = 0;
-    let ox = (hash(stop >> 1, 3) - 0.5) * weave;
-    let oy = (hash(stop >> 1, 4) - 0.5) * weave;
+    let ox = (hash(jit, 3) - 0.5) * weave;
+    let oy = (hash(jit, 4) - 0.5) * weave;
     if (this.shake > 0.2) {
-      ox += (hash(stop, 5) - 0.5) * this.shake * 2;
-      oy += (hash(stop, 6) - 0.5) * this.shake * 2;
-      this.shake *= 0.86;
+      if (this.smooth) {
+        // a short, soft nudge rather than a rattle, and it fades with time, not frames
+        const dt = clamp(now - (this.shakeAt ?? now), 0, 0.1);
+        const a = this.shake * 0.45;
+        ox += Math.sin(now * 47) * a;
+        oy += Math.cos(now * 39) * a * 0.6;
+        this.shake *= Math.exp(-dt * 11);
+      } else {
+        ox += (hash(stop, 5) - 0.5) * this.shake * 2;
+        oy += (hash(stop, 6) - 0.5) * this.shake * 2;
+        this.shake *= 0.86;
+      }
     }
+    this.shakeAt = now;
     g.save();
     g.translate(ox, oy);
 
@@ -1286,8 +1312,8 @@ export class View {
       const nextPh = phaseAt(col, s.step + 1);
       const isNext = i === s.pos + 1;
       // stop-motion boil: every prop is a hair out of place each time it's set down again
-      const jx = this.calm ? 0 : (hash(i, stop >> 1, 3) - 0.5) * 1.4;
-      const jy = this.calm ? 0 : (hash(i, stop >> 1, 4) - 0.5) * 0.9;
+      const jx = (hash(i, this.jit, 3) - 0.5) * 1.4 * this.wob;
+      const jy = (hash(i, this.jit, 4) - 0.5) * 0.9 * this.wob;
       g.save();
       g.translate(jx, jy);
       if (layer === 'back') {
@@ -2351,9 +2377,11 @@ export class View {
 
   drawPlayer(g, s, cam, now, stop, L) {
     const p = this.shotProgress(now);
-    const e = p < 1 ? (p < 0.34 ? 0.3 : p < 0.67 ? 0.7 : 0.95) : 1;
+    const sm = this.smooth;
+    // a hop rises and settles in one glide on smooth film; in three held poses on stop-motion film
+    const e = sm ? 1 - Math.pow(1 - p, 3) : p < 1 ? (p < 0.34 ? 0.3 : p < 0.67 ? 0.7 : 0.95) : 1;
     let h = lerp(this.prevH, this.airH, e);
-    if (this.airH > 0 && this.prevH === 0) h = this.airH * [0.45, 0.85, 1][Math.min(2, Math.floor(p * 3))];
+    if (this.airH > 0 && this.prevH === 0) h = sm ? this.airH * Math.sin((Math.min(1, p * 1.15) * Math.PI) / 2) : this.airH * [0.45, 0.85, 1][Math.min(2, Math.floor(p * 3))];
     const mass = Math.max(s.mass, 0.6);
     const R = 20 + mass * 3.6;
     const wet = clamp(1 - s.heat / 70, 0, 1);
@@ -2363,10 +2391,17 @@ export class View {
 
     // squash-and-stretch keyframes, 12 per second
     if (this.morph) {
-      const k = Math.floor((q24(now) - this.morph.t0) * 12);
+      const kf = (this.tq(now) - this.morph.t0) * 12;
+      const k = Math.floor(kf);
       const seq = MORPHS[this.morph.key];
       if (k >= 0 && seq && k < seq.length) {
-        const [mx, my] = seq[k];
+        let [mx, my] = seq[k];
+        // smooth film blends one keyframe into the next instead of snapping
+        if (sm && k + 1 < seq.length) {
+          const u = kf - k;
+          mx = lerp(mx, seq[k + 1][0], u);
+          my = lerp(my, seq[k + 1][1], u);
+        }
         if (this.morph.key === 'hurt' || this.morph.key === 'land') {
           bx *= mx;
           by *= my;
@@ -2380,15 +2415,16 @@ export class View {
     }
     // idle breathing on fours while waiting for the shutter
     if (p >= 1 && form !== 'spring') {
-      const b = ((stop >> 2) % 2) * 0.03;
+      const b = sm ? (0.5 + 0.5 * Math.sin(now * 3.2)) * 0.03 : ((stop >> 2) % 2) * 0.03;
       bx *= 1 + b;
       by *= 1 - b;
     }
     // smear frame: the first in-between of a move stretches Slip along the bench
     const moving = p < 0.34 && form !== 'spring' && s.alive;
     if (moving) {
-      bx *= 1.14;
-      by *= 0.9;
+      const u = sm ? 1 - p / 0.34 : 1;
+      bx *= 1 + 0.14 * u;
+      by *= 1 - 0.1 * u;
     }
     // soggy clay sags
     if (s.soggy > 0 && form !== 'spring') {
@@ -2416,8 +2452,10 @@ export class View {
     // a fall drops Slip into the slot for a beat, then the animator's hand puts it back
     let sink = 0;
     if (s.last && s.last.some((ev) => ev.k === 'fall' && !ev.saved)) {
-      const k = Math.floor((q24(now) - this.shotT0) * 12);
-      sink = [30, 60, 40, 10, 0][clamp(k, 0, 4)] || 0;
+      const kf = clamp((this.tq(now) - this.shotT0) * 12, 0, 4);
+      const SINK = [30, 60, 40, 10, 0];
+      const k = Math.floor(kf);
+      sink = sm && k < 4 ? lerp(SINK[k], SINK[k + 1], kf - k) : SINK[k] || 0;
     }
 
     const lift = 1 - Math.min(h, 160) / 300;
@@ -2426,7 +2464,8 @@ export class View {
 
     const rim = [hex(L.rim), 0.22 + s.heat / 300, [-0.9, -0.2]];
     const seed = 17;
-    const boil = this.calm ? 0 : stop >> 1;
+    // the clay's surface creeps as the animator's fingers rework it; slowly on smooth film
+    const boil = this.calm ? 0 : sm ? Math.floor(now * 2) : stop >> 1;
     const look = {
       bounce: hex('#d9c3a0'),
       dry: clamp((s.heat - 62) / 30, 0, 0.85),
@@ -2515,10 +2554,10 @@ export class View {
     const air = gh.form === 'spring' ? 96 : 0;
     const rx = R * (gh.form === 'spring' ? 0.8 : bx);
     const ry = R * (gh.form === 'spring' ? 1.1 : by);
-    const cy = FY - 2 - ry - air + (this.calm ? 0 : ((stop >> 2) % 2) * 2);
+    const cy = FY - 2 - ry - air + (this.calm ? 0 : this.smooth ? Math.sin(now * 3.2) : ((stop >> 2) % 2) * 2);
     g.save();
     g.globalAlpha = 0.32;
-    lumpPath(g, x, cy, rx, ry, 23, this.calm ? 0 : stop >> 1, 0.05);
+    lumpPath(g, x, cy, rx, ry, 23, this.calm ? 0 : this.smooth ? Math.floor(now * 2) : stop >> 1, 0.05);
     g.fillStyle = '#d8e8ff';
     g.fill();
     g.globalAlpha = 0.8;
@@ -2930,10 +2969,10 @@ export class View {
   // ------------------------------------------------------------ fx
 
   drawParticles(g, cam, now) {
-    const tq = q24(now);
+    const tq = this.tq(now);
     this.parts = this.parts.filter((pt) => tq - pt.t0 < pt.life);
     for (const pt of this.parts) {
-      const t = Math.floor((tq - pt.t0) * 12) / 12; // stepped, like stop motion
+      const t = this.smooth ? tq - pt.t0 : Math.floor((tq - pt.t0) * 12) / 12; // stepped, like stop motion
       if (t < 0) continue;
       const x = this.sx(pt.wx + pt.vx * t, cam);
       let y = pt.y + pt.vy * t + 0.5 * pt.g * t * t;
@@ -3019,7 +3058,7 @@ export class View {
     this.pops = this.pops.filter((p) => now - p.t0 < 1.2);
     g.textAlign = 'center';
     for (const p of this.pops) {
-      const t = Math.floor((now - p.t0) * 12) / 12;
+      const t = this.smooth ? now - p.t0 : Math.floor((now - p.t0) * 12) / 12;
       let x = this.sx(p.wx, cam);
       const y = Math.max(STRIP + 70, p.y - t * 40);
       const a = clamp(1.4 - t * 1.4, 0, 1);
@@ -3064,7 +3103,7 @@ export class View {
       g.fillRect(0, 0, W, H);
     }
     // exposure flicker: stop-motion lights never quite match from frame to frame
-    const f = this.calm ? 0 : hash(stop, 31) - 0.5;
+    const f = (hash(this.smooth ? this.jit : stop, 31) - 0.5) * this.wob;
     g.fillStyle = f > 0 ? `rgba(255,250,235,${(f * 0.05).toFixed(3)})` : `rgba(0,0,0,${(-f * 0.06).toFixed(3)})`;
     g.fillRect(0, 0, W, H);
     // a light leak burns across the frame when a new reel is loaded
@@ -3096,14 +3135,21 @@ export class View {
     }
     // grain
     g.save();
-    g.globalAlpha = 0.6;
-    g.fillStyle = patternOf(g, this.grain[stop % this.grain.length]);
+    g.globalAlpha = this.smooth ? 0.4 : 0.6;
+    g.fillStyle = patternOf(g, this.grain[(this.smooth ? Math.floor(now * 8) : stop) % this.grain.length]);
     g.fillRect(0, 0, W, H);
     g.restore();
     // shutter: one dark frame, then a soft flash
     const dt = now - this.flashT;
     if (this.calm) {
       // no flash
+    } else if (this.smooth) {
+      // smooth film: no black frame (on a phone it read as the picture blinking
+      // every shot), just the faintest warm lift as the shutter fires
+      if (dt >= 0 && dt < 0.15) {
+        g.fillStyle = `rgba(255,252,240,${(0.05 * (1 - dt / 0.15)).toFixed(3)})`;
+        g.fillRect(0, 0, W, H);
+      }
     } else if (dt >= 0 && dt < 0.045) {
       g.fillStyle = 'rgba(10,5,10,0.35)';
       g.fillRect(0, 0, W, H);
@@ -3207,6 +3253,7 @@ export class View {
 
     this.drawCones(g, s, stop);
     this.drawShutter(g, ui.shutter, ui.waiting);
+    if (s.alive && !ui.waiting && ui.mode === 'play') this.drawShutterNear(g, ui.shutter);
     this.drawJob(g, s, now, stop);
     this.drawShelf(g, s.pots, W - 166, 160, 146, 8);
 
@@ -3456,6 +3503,27 @@ export class View {
     g.fillText(`${T_.name.toUpperCase()}  x${T_.mult}`, x0 - 6, 50);
   }
 
+  // a little dial on the bench under Slip, where your eyes already are, that
+  // empties as the shutter runs out (the ticking is off while sound is off)
+  drawShutterNear(g, frac) {
+    const left = clamp(1 - frac, 0, 1);
+    const cx = PX;
+    const cy = FY + 30;
+    const r = 9;
+    g.save();
+    g.lineCap = 'round';
+    g.lineWidth = 4;
+    g.strokeStyle = 'rgba(20,12,16,0.45)';
+    g.beginPath();
+    g.arc(cx, cy, r, 0, TAU);
+    g.stroke();
+    g.strokeStyle = left < 0.3 ? SIG.warn : 'rgba(246,231,200,0.9)';
+    g.beginPath();
+    g.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + TAU * left);
+    g.stroke();
+    g.restore();
+  }
+
   drawShutter(g, frac, waiting) {
     const cx = W / 2;
     const cy = 64;
@@ -3507,7 +3575,7 @@ export class View {
       return;
     }
     if (t < 0) return;
-    const k = Math.floor(t * 12);
+    const k = this.smooth ? t * 12 : Math.floor(t * 12);
     const y = 190 + (k < 3 ? (3 - k) * -20 : 0);
     g.save();
     g.translate(W / 2, y);
@@ -5595,7 +5663,7 @@ export class View {
   drawWipe(g, now) {
     const t = now - this.wipeT;
     if (t < 0 || t > 0.42) return;
-    const k = Math.floor(t * 24) / 24 / 0.42;
+    const k = (this.smooth ? t : Math.floor(t * 24) / 24) / 0.42;
     const r = k * k * 620;
     g.save();
     g.fillStyle = '#0d080b';

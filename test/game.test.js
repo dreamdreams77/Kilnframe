@@ -55,7 +55,7 @@ test('the shutter fires on its own when you wait', () => {
   flatten(game.run);
   game.press('ball');
   const step = game.run.step;
-  wait(1.5);
+  wait(1.8); // reel 1 gives 1.6 s, with its warm-up
   assert.ok(game.run.step > step, 'the camera kept shooting');
 });
 
@@ -1010,4 +1010,15 @@ test('wrapping the encore skips the closing film and says so', () => {
   assert.equal(s.won, true);
   assert.equal(game.mode, 'over');
   assert.equal(mem.save.encoreWon, true);
+});
+
+test('film starts smooth, and stop-motion film is an option', () => {
+  const { game } = rig();
+  assert.equal(game.ui(true).film, 'smooth');
+  game.choose('options');
+  game.choose('film');
+  assert.equal(game.save.film, 'stop');
+  assert.equal(game.ui(true).film, 'stop');
+  game.choose('film');
+  assert.equal(game.save.film, 'smooth');
 });

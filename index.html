@@ -79,13 +79,22 @@
           inset 6px -8px 14px rgba(0, 0, 0, 0.28),
           inset -6px 8px 12px rgba(255, 240, 220, 0.35),
           0 6px 0 rgba(0, 0, 0, 0.35);
-        transition: transform 60ms steps(2);
+        transition: transform 70ms ease-out;
+        position: relative;
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
         gap: 4px;
         touch-action: none;
+      }
+      /* a slightly bigger target than the button you see, so a thumb that lands
+         just off the edge (or between two buttons) still counts */
+      .form::after {
+        content: '';
+        position: absolute;
+        inset: -8px;
+        border-radius: 50px;
       }
       .form small {
         font-size: 11px;
@@ -288,8 +297,8 @@
         }
         .form {
           pointer-events: auto;
-          max-width: 110px;
-          height: 58px;
+          max-width: 120px;
+          height: 64px;
           opacity: 0.88;
         }
         .form.ball {

@@ -1632,3 +1632,13 @@ test('a beetle that stings Slip scuttles off instead of walking on through', () 
   shoot(m, 'flat');
   assert.ok(m.last.some((e) => e.k === 'skitter') && m.cols[1].fled);
 });
+
+test('the first reels give extra shutter time, unless the shutter is Brisk', async () => {
+  const { shutterFor, shutterTime, warmUp } = await import('../src/rules.js');
+  const s = rigged([T.FLOOR]);
+  s.step = 0;
+  assert.ok(Math.abs(shutterFor(s) - (shutterTime(1) + 0.3)) < 1e-9);
+  assert.equal(warmUp(5), 0);
+  s.slow = 0.95;
+  assert.ok(shutterFor(s) < shutterTime(1));
+});

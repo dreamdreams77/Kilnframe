@@ -246,10 +246,14 @@ export const comboMult = (clean, step = 8) => Math.min(5, 1 + Math.floor(clean /
 export const shutterTime = (reel) => Math.max(0.42, 1.3 - 0.1 * (reel - 1));
 // ...plus whatever this take's tools and upgrades buy you.
 // `slow` is the accessibility setting: it stretches the whole wait.
+// The first few reels give a little extra time while hands learn the bench
+// (0.3 s on reel 1, tapering to nothing by reel 5). The Brisk shutter skips it.
+export const warmUp = (reel) => Math.max(0, 0.3 - 0.075 * (reel - 1));
 export const shutterFor = (s) =>
   Math.max(
     0.36,
     shutterTime(reelOf(s.step) + (s.mode === 'encore' ? 3 : 0)) +
+      ((s.slow || 1) >= 1 ? warmUp(reelOf(s.step) + (s.mode === 'encore' ? 3 : 0)) : 0) +
       (s.shutterBonus || 0) +
       (s.perks?.steady ? 0.15 : 0) -
       (s.cond === 'rush' ? 0.15 : s.cond === 'humid' ? 0.08 : 0),

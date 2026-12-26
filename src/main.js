@@ -13,10 +13,12 @@ const seedParam = params.has('seed') ? Number(params.get('seed')) >>> 0 : null;
 // Size the picture's pixels to the screen it's shown on: a small phone gets
 // fewer pixels to fill every frame, a big screen gets sharp ones. Phones with
 // few cores are capped lower, so the game stays smooth on them.
+// `sharpCap` drops further if the phone can't keep up (see the frame loop).
+let sharpCap = (navigator.hardwareConcurrency || 8) <= 4 ? 1.5 : 2;
 function fitCanvas() {
   const dpr = globalThis.devicePixelRatio || 1;
   const shown = canvas.getBoundingClientRect?.().width || W;
-  const cap = (navigator.hardwareConcurrency || 8) <= 4 ? 1.5 : 2;
+  const cap = sharpCap;
   const scale = Math.max(1, Math.min(cap, (shown * dpr) / W));
   const w = Math.round(W * scale);
   if (canvas.width === w) return;
@@ -172,24 +174,48 @@ pauseBtn.addEventListener('pointerdown', (e) => {
 
 // the picture: in a take, swipe up = spring, down = flat, tap = ball;
 // on the slates, a tap picks whatever it lands on
-let swipe = null;
+// every finger is tracked on its own, so a tap with one thumb while the other is
+// still lifting off isn't lost
+const fingers = new Map();
+// on the bench, how far a finger has to travel to count as a swipe, in screen pixels
+const SWIPE = 22;
+const swipeForm = (dx, dy) => {
+  if (Math.abs(dy) > SWIPE && Math.abs(dy) > Math.abs(dx)) return dy < 0 ? 'spring' : 'flat';
+  if (dx < -SWIPE && Math.abs(dx) > Math.abs(dy)) return 'coil';
+  return null;
+};
 const toCanvas = (e) => {
   const r = canvas.getBoundingClientRect();
   return { x: ((e.clientX - r.left) / r.width) * W, y: ((e.clientY - r.top) / r.height) * H };
 };
 canvas.addEventListener('pointerdown', (e) => {
-  swipe = { x: e.clientX, y: e.clientY };
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, done: false });
+  canvas.setPointerCapture?.(e.pointerId);
 });
+// a swipe counts the moment the finger has travelled far enough, not when it lifts
+canvas.addEventListener('pointermove', (e) => {
+  const f = fingers.get(e.pointerId);
+  if (!f || f.done || game.mode !== 'play') return;
+  const form = swipeForm(e.clientX - f.x, e.clientY - f.y);
+  if (!form) return;
+  f.done = true;
+  sound.wake();
+  game.press(form);
+  flashButton(form);
+});
+const lift = (e) => fingers.delete(e.pointerId);
+canvas.addEventListener('pointercancel', lift);
 canvas.addEventListener('pointerup', (e) => {
-  if (!swipe) return;
+  const swipe = fingers.get(e.pointerId);
+  lift(e);
+  if (!swipe || swipe.done) return;
   const dy = e.clientY - swipe.y;
   const dx = e.clientX - swipe.x;
-  swipe = null;
   sound.wake();
   if (game.mode === 'play') {
-    if (Math.abs(dy) > 30 && Math.abs(dy) > Math.abs(dx)) game.press(dy < 0 ? 'spring' : 'flat');
-    else if (dx < -30 && Math.abs(dx) > Math.abs(dy)) game.press('coil');
-    else game.press('ball');
+    const form = swipeForm(dx, dy) || 'ball';
+    game.press(form);
+    flashButton(form);
     return;
   }
   if (game.mode === 'notebook') {
@@ -402,8 +428,24 @@ document.addEventListener('visibilitychange', () => {
 
 let last = now();
 let shotSeen = -1;
+// frame pacing: count the frames that came late (slower than 40 a second) while
+// a take runs; if a lot do, draw fewer pixels so the glide stays steady
+let paced = 0;
+let lagged = 0;
+function pace(gap) {
+  if (game.mode !== 'play' || gap > 0.25 || sharpCap <= 1) return;
+  paced++;
+  if (gap > 1 / 40) lagged++;
+  if (paced < 150) return;
+  if (lagged > paced * 0.25) {
+    sharpCap = Math.max(1, sharpCap - 0.25);
+    fitCanvas();
+  }
+  paced = lagged = 0;
+}
 function frame() {
   const t = now();
+  pace(t - last);
   const dt = Math.min(0.1, t - last);
   last = t;
   pollPad();
