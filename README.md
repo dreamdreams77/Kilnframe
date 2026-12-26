@@ -45,7 +45,9 @@ a **bonus scene** plays after the credits; rewatch it any time from the studio n
 
 Every tool draft also offers a **dare** for the next reel (keep it for points, break it and lose a tool
 pick), tools come in **families** that make **sets** with bonuses, and every boss gets angrier for the
-**last stretch** of its reel.
+**last stretch** of its reel. Each clay colour is its own **clay body** that plays differently, **film
+cans** let you reshoot the frame that would have ended your take, and **S grades in a row** pay more
+each time.
 
 It runs in any modern browser, on desktop or phone, with no build step.
 
@@ -65,6 +67,7 @@ It runs in any modern browser, on desktop or phone, with no build step.
 | ![Act V, the gallery: striking a new pose under a spotlight](docs/gallery.jpg) | ![Opening night: a pot falls from its plinth, CATCH it flat](docs/opening.jpg) |
 | ![The bonus scene after the credits](docs/bonus.jpg) | ![The studio notebook's bonus scene page](docs/notebook.jpg) |
 | ![The tool draft: each card shows its family and set, with a dare for the next reel underneath](docs/dare.jpg) | ![The last stretch: the slip-caster speeds up for the end of its reel](docs/laststretch.jpg) |
+| ![A frame that would end the take: reshoot it with a film can, or let it stand](docs/reshoot.jpg) | |
 | ![Stamped by a press](docs/stamp.jpg) | ![That's a wrap: every reel graded, with the pots you fired](docs/wrap.jpg) |
 
 ## How to play
@@ -363,6 +366,18 @@ At the end of every reel you get a grade:
 | **B** | three hits or fewer, or the job done | `40 × reel` |
 | **C** | anything else | none |
 
+**S grades in a row** pay more each time: the second in a row pays half again, the third double, and it
+tops out at triple. Every S grade also earns a **film can** (below).
+
+### Film cans and reshoots
+
+Real animators reshoot a frame that went wrong, and so can you. You earn a **film can** for every S grade
+and every perfect pot, and carry two at most (they show as little reels after your pellets). When a frame
+would end the take, crumbled or fired, and you have a can, the picture stops: **● Reshoot** spends the can
+and winds the film back to just before that frame so you can pick again; **✕ Let it stand** (or waiting 10
+seconds) ends the take as usual. Cans you still carry at the wrap pay `500 × act` each, so saving them is
+a choice too. The **Spare film can** at the tool rack starts every take with one.
+
 ### Studio tools
 
 After every reel the game pauses on a draft of three tools (four with the Bigger toolbox upgrade). Pick one
@@ -450,8 +465,9 @@ from the cut slate):
 | Bigger toolbox | 1 | 120 | four tools in every draft |
 | Coin jar | 1 | 100 | every take pays a fifth more coins |
 | Apprentice | 1 | 150 | start every take with a free tool to pick |
+| Spare film can | 1 | 140 | start every take with a film can for one reshoot |
 
-That's about 1,100 coins of upgrades, plus about 250 more from the notebook.
+That's about 1,250 coins of upgrades, plus about 250 more from the notebook.
 
 #### How the balance was set
 
@@ -464,13 +480,24 @@ grows with its square root and the shop got deeper. The great firing needs 3 pot
 
 ### Clay colours
 
-Slip comes in five clay bodies. Change it on the title slate once you've found more:
-**Terracotta** (from the start), **Porcelain** (reach Act II), **Stoneware** (fire 25 pots in all),
-**Raku black** (outrun a pugmill without a bite) and **Celadon** (wrap the campaign).
+Slip comes in five clay bodies, and each one plays a little differently. Change it on the title slate
+once you've found more (the row shows what the one you've picked does). The daily take always uses
+terracotta, so everyone plays the same bench the same way.
+
+| Clay | How you find it | How it plays |
+|---|---|---|
+| **Terracotta** | from the start | even-tempered: no change |
+| **Porcelain** | reach Act II | every point pays 15% more, but you start a pellet light |
+| **Stoneware** | fire 25 pots in all | heats 10% slower, but water cools you 35% less |
+| **Raku black** | outrun a pugmill without a bite | pots pay half again, but you heat 15% faster |
+| **Celadon** | wrap the campaign | water cools you fully even through a glaze coat, but you heat 10% faster |
+
+A bot played every clay body through every act: each one clears about as often as terracotta, give or
+take a few percent; raku trades survival for bigger scores.
 
 ### The studio notebook
 
-Thirty goals, from finishing the rehearsal to reaching reel 5 in Overtime, each worth 5 to 30 kiln coins the
+Thirty-two goals, from finishing the rehearsal to reaching reel 5 in Overtime, each worth 5 to 30 kiln coins the
 first time. Open it from the title slate to see what's ticked.
 
 ### The daily take
@@ -645,7 +672,7 @@ defaults, the opening film, saving and loading an older save) with no browser at
 the slates with a stand-in canvas and checks that every menu row lands inside the picture, where it can be
 tapped, and that the whole opening film draws. A third checks the GIF encoder's LZW
 against an independent decoder, and a fourth round-trips ghost codes. The coil, posts, slots, rope work and
-the slower shutter have rule tests of their own, and so do Acts IV and V (vats, spotlights, moulds, falling pots, both new bosses and the bonus scene), and the last stretch, every dare, every tool family's sets, and which boss tools are offered when, and every reel's job is checked to be doable on the
+the slower shutter have rule tests of their own, and so do Acts IV and V (vats, spotlights, moulds, falling pots, both new bosses and the bonus scene), and the last stretch, every dare, every tool family's sets, which boss tools are offered when, each clay body, film cans and reshoots (a snapshot replays a frame exactly), and S streaks, and every reel's job is checked to be doable on the
 bench it comes with, across 120 seeds and every starting act. Saves from earlier versions, and damaged
 ones, are checked to load.
 

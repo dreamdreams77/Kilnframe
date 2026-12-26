@@ -35,6 +35,15 @@ export function recordShot(g, run) {
   g.steps = g.forms.length;
 }
 
+// Takes back the last shot, for a reshoot. `run` is the take as restored.
+export function unrecordShot(g, run) {
+  if (!g || !g.forms.length) return;
+  if (g.forms.length % GHOST_EVERY === 0 && g.scores.length > 1) g.scores.pop();
+  g.forms.pop();
+  g.final = run.score;
+  g.steps = g.forms.length;
+}
+
 function rle(forms) {
   let out = '';
   for (let i = 0; i < forms.length; ) {

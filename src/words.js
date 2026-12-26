@@ -116,6 +116,20 @@ export const HELP = [
       'Moulds, blasts, cues and falling pots come faster. Keep your head.',
     ],
   },
+  {
+    title: 'Film cans, clay bodies and S streaks',
+    lines: [
+      'Earn a FILM CAN with each S grade or perfect pot (two at most). If a frame',
+      'would end your take, spend one to RESHOOT it: the film goes back a frame',
+      'and you choose again. Cans left at the wrap pay out.',
+      '',
+      'Each clay colour is its own clay body: porcelain scores more but starts a',
+      'pellet light, stoneware heats slower but drinks less, raku fires pots for',
+      'more but runs hot, celadon drinks through glaze but runs hot.',
+      '',
+      'S grades in a row pay more each time: half again, double, then triple.',
+    ],
+  },
 ];
 
 // Letters from the potter who made Slip, left on the bench between acts.

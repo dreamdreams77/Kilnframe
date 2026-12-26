@@ -476,6 +476,13 @@ export class View {
           this.angryT = now;
           break;
         }
+        case 'can':
+          this.canT = now;
+          this.pop(wx, FY - 290, e.why === 'perfect' ? 'FILM CAN (PERFECT POT)' : 'FILM CAN (S GRADE)', '#d8e8ff', now + 0.35);
+          break;
+        case 'cansPaid':
+          this.pop(wx, FY - 300, `UNUSED FILM +${e.pts}`, '#d8e8ff', now + 0.4);
+          break;
         case 'mend':
           this.pop(wx, FY - 200, 'TOUGH CLAY: PELLET BACK', '#d08a5a', now + 0.3);
           break;
@@ -881,7 +888,8 @@ export class View {
     g.restore();
 
     this.drawStrips(g, s, now);
-    if (ui.mode === 'play' || ui.mode === 'paused') this.drawHud(g, s, now, stop, ui);
+    if (ui.mode === 'play' || ui.mode === 'paused' || ui.mode === 'brink') this.drawHud(g, s, now, stop, ui);
+    if (ui.mode === 'play') this.drawReshoot(g, now, stop);
     if (this.banner) this.drawBanner(g, now);
     switch (ui.mode) {
       case 'title':
@@ -889,6 +897,9 @@ export class View {
         break;
       case 'over':
         this.drawOver(g, s, now, stop, ui);
+        break;
+      case 'brink':
+        this.drawBrink(g, s, now, stop, ui);
         break;
       case 'paused':
         this.drawPaused(g, now, stop, ui);
@@ -3032,13 +3043,13 @@ export class View {
 
   drawHud(g, s, now, stop, ui) {
     g.fillStyle = 'rgba(20,12,16,0.45)';
-    roundRect(g, 16, 32, Math.max(190, 60 + s.maxMass * 22 + (s.glaze ? 24 : 0)), s.clean > 0 ? 100 : 74, 10);
+    roundRect(g, 16, 32, Math.max(190, 60 + s.maxMass * 22 + (s.glaze ? 24 : 0) + (s.cans || 0) * 22), s.clean > 0 ? 100 : 74, 10);
     // score in chunky clay numerals
     clayText(g, String(s.score).padStart(6, '0'), 30, 66, 34, '#fff1d6', 1, 'left');
     // the ghost being raced: its lead over you, or yours over it
     if (ui.ghost) {
       const gh = ui.ghost;
-      const gx = 16 + Math.max(190, 60 + s.maxMass * 22 + (s.glaze ? 24 : 0)) + 8;
+      const gx = 16 + Math.max(190, 60 + s.maxMass * 22 + (s.glaze ? 24 : 0) + (s.cans || 0) * 22) + 8;
       g.fillStyle = 'rgba(20,12,16,0.45)';
       roundRect(g, gx, 32, 150, 46, 10);
       g.font = `bold 11px ${MONO}`;
@@ -3068,6 +3079,11 @@ export class View {
       g.beginPath();
       g.ellipse(gx, 88, 9, 10, 0, 0, TAU);
       clayFill(g, null, gx, 88, 9, 10, '#2f8f88', { wet: 1, gloss: 1, light: [0.5, -0.8] });
+    }
+    // film cans for a reshoot: little reels after the pellets
+    for (let k = 0; k < (s.cans || 0); k++) {
+      const cx = 42 + s.maxMass * 22 + (s.glaze ? 24 : 0) + 8 + k * 22;
+      this.drawCan(g, cx, 88, 9, now - (this.canT || -9) < 1 && k === s.cans - 1 && stop % 2 === 0);
     }
     if (s.soggy > 0) {
       g.font = `bold 13px ${CHALK}`;
@@ -3164,6 +3180,96 @@ export class View {
     g.fillStyle = job.done ? (pop ? '#ffffff' : '#9fe8d8') : '#f0b44a';
     g.font = `bold 12px ${MONO}`;
     g.fillText(label, w - 10, 15);
+    g.restore();
+    g.textAlign = 'left';
+  }
+
+  // A film can: a little reel of film, for a reshoot.
+  drawCan(g, x, y, r, lit = false) {
+    g.fillStyle = lit ? '#ffe27a' : '#b8c0c8';
+    g.beginPath();
+    g.arc(x, y, r, 0, TAU);
+    g.fill();
+    g.fillStyle = 'rgba(30,24,28,0.85)';
+    for (let k = 0; k < 3; k++) {
+      const a = (k / 3) * TAU - Math.PI / 2;
+      g.beginPath();
+      g.arc(x + Math.cos(a) * r * 0.5, y + Math.sin(a) * r * 0.5, r * 0.24, 0, TAU);
+      g.fill();
+    }
+    g.beginPath();
+    g.arc(x, y, r * 0.16, 0, TAU);
+    g.fill();
+  }
+
+  // The frame that would end the take: reshoot it with a film can, or cut.
+  drawBrink(g, s, now, stop, ui) {
+    const t = now - (ui.brinkAt || now);
+    this.dim(g, Math.min(0.6, t * 2));
+    g.save();
+    g.textAlign = 'center';
+    clayText(g, s.cause === 'fired' ? 'FIRED SOLID... OR WAS IT?' : 'CRUMBLED... OR WAS IT?', W / 2, 170, 34, '#fff1d6', 1, 'center');
+    g.font = `17px ${CHALK}`;
+    g.fillStyle = '#efe6d6';
+    const left = s.cans - 1;
+    g.fillText(`Spend a film can to reshoot that frame. ${left ? `You'd keep ${left} more.` : 'It is your last one.'}`, W / 2, 206);
+    // the two choices
+    const bw = 230;
+    const bh = 56;
+    const y = 250;
+    [['reshoot', '● RESHOOT', '#2f8f88'], ['cut', '✕ LET IT STAND', 'rgba(239,230,214,0.16)']].forEach(([id, label, col], k) => {
+      const x = W / 2 - bw - 12 + k * (bw + 24);
+      g.fillStyle = col;
+      roundRect(g, x, y, bw, bh, 12);
+      if (k === 0 && (stop >> 2) % 2) {
+        g.strokeStyle = '#ffe27a';
+        g.lineWidth = 3;
+        g.beginPath();
+        roundRectPath(g, x, y, bw, bh, 12);
+        g.stroke();
+      }
+      g.font = `bold 20px ${ROUND}`;
+      g.fillStyle = '#fff1d6';
+      g.fillText(label, x + bw / 2, y + 36);
+      this.hits.push({ id, x, y, w: bw, h: bh });
+    });
+    for (let k = 0; k < s.cans; k++) this.drawCan(g, W / 2 - (s.cans - 1) * 14 + k * 28, 340, 11, k === s.cans - 1 && stop % 2 === 0);
+    // a sweep hand counting down to letting it stand
+    const frac = clamp(t / (ui.brinkSecs || 10), 0, 1);
+    g.strokeStyle = 'rgba(255,255,255,0.5)';
+    g.lineWidth = 3;
+    g.beginPath();
+    g.arc(W / 2, 390, 14, -Math.PI / 2, -Math.PI / 2 + frac * TAU);
+    g.stroke();
+    g.restore();
+    g.textAlign = 'left';
+  }
+
+  // The take goes back a frame: a scratchy rewind and the word.
+  onReshoot(s, now) {
+    this.camFrom = this.cam(now);
+    this.camTo = s.pos;
+    this.airH = s.form === 'spring' ? (s.air === 1 ? 128 : 92) : 0;
+    this.prevH = this.airH;
+    this.overT = this.firedT = -10;
+    this.reshootT = now;
+    this.shotT0 = now;
+  }
+
+  drawReshoot(g, now, stop) {
+    if (now - (this.reshootT ?? -10) > 0.8) return;
+    g.save();
+    g.fillStyle = `rgba(255,255,255,${stop % 2 ? 0.1 : 0.03})`;
+    g.fillRect(0, STRIP, W, H - STRIP * 2);
+    g.strokeStyle = 'rgba(255,255,255,0.35)';
+    for (let k = 0; k < 6; k++) {
+      const x = hash(stop, k + 9) * W;
+      g.beginPath();
+      g.moveTo(x, STRIP);
+      g.lineTo(x + 4, H - STRIP);
+      g.stroke();
+    }
+    clayText(g, 'RESHOOT!', W / 2, H / 2 - 40, 38, '#ffe27a', 1, 'center');
     g.restore();
     g.textAlign = 'left';
   }
@@ -4612,9 +4718,12 @@ export class View {
     // Slip, in the chosen clay, rolling beside its row
     const ci = right.findIndex((i) => i.id === 'skin');
     if (ci >= 0) {
-      const ly = 110 + ci * rowH + rowH / 2;
+      // beside the row's name, clear of the clay body's trait underneath
+      g.font = `bold 18px ${ROUND}`;
+      const lx = Math.min(54 + cw * 2 - 104, 54 + cw + 34 + g.measureText(right[ci].label).width + 22);
+      const ly = 110 + ci * rowH + rowH * 0.3;
       const wob = ((stop >> 2) % 2) * 0.06;
-      lump(g, this.tex, 54 + cw * 2 - 104, ly, 15 * (1 + wob), 13 * (1 - wob), this.clayColor({ heat: 8 }), 17, stop >> 1, { wet: 0.7, light: [0.5, -0.8] });
+      lump(g, this.tex, lx, ly, 12 * (1 + wob), 10 * (1 - wob), this.clayColor({ heat: 8 }), 17, stop >> 1, { wet: 0.7, light: [0.5, -0.8] });
     }
     g.strokeStyle = 'rgba(239,230,214,0.35)';
     g.lineWidth = 1.5;

@@ -244,7 +244,7 @@ export const shutterFor = (s) =>
 export const ambientHeat = (reel) => (reel >= 4 ? 1.6 : reel >= 3 ? 1.35 : 1.1);
 const COND_HEAT = { humid: 0.85, draught: 0.6, heatwave: 1.4 };
 const ambientFor = (s, reel) =>
-  ambientHeat(reel) * (s.perks.brick ? 0.75 : 1) * (hasSet(s, 'wet') ? 0.9 : 1) * (s.coolStudio ? 0.9 : 1) * (COND_HEAT[s.cond] || 1);
+  ambientHeat(reel) * (s.perks.brick ? 0.75 : 1) * (hasSet(s, 'wet') ? 0.9 : 1) * (bodyHeat[s.body] || 1) * (s.coolStudio ? 0.9 : 1) * (COND_HEAT[s.cond] || 1);
 
 export function phaseAt(col, step) {
   if (col.tile === T.PRESS) return (col.phase0 + step) % PRESS_CYCLE;
@@ -646,6 +646,43 @@ export function takePerk(s, id) {
 export const streakStep = (s) => (s.perks?.metronome ? 6 : 8) - (s.perks && hasSet(s, 'flair', 3) ? 1 : 0);
 export const streakOf = (s) => comboMult(s.clean, streakStep(s));
 
+// ------------------------------------------------------------------ clay bodies
+
+// Each clay colour is its own clay body, and each plays a little differently.
+export const BODIES = {
+  terracotta: { trait: 'even-tempered' },
+  porcelain: { trait: 'points +15%, a pellet less' },
+  stoneware: { trait: 'heats slower, drinks less' },
+  raku: { trait: 'pots +50%, heats faster' },
+  celadon: { trait: 'runs hot, drinks through glaze' },
+};
+const bodyHeat = { stoneware: 0.9, raku: 1.15, celadon: 1.1 };
+
+// ------------------------------------------------------------------ film cans
+
+// A film can lets you reshoot the frame that would have ended the take. You
+// earn one for each S grade and each perfect pot, carry two at most, and any
+// left at the wrap pay out.
+export const CAN_MAX = 2;
+export const canPay = (reel) => 500 * actOf(reel);
+// An S grade in a row pays more each time: half again, then double, up to triple.
+export const streakBonus = (n) => Math.min(3, 1 + 0.5 * Math.max(0, n - 1));
+
+// What a reshoot needs: everything about the take as it was, and the bench just ahead.
+// (The take is plain data apart from its bench and its random source, so a
+// JSON copy is a faithful one and works on every phone browser.)
+export function snapshot(s) {
+  const rest = {};
+  for (const k of Object.keys(s)) if (k !== 'cols' && k !== 'rng') rest[k] = s[k];
+  return { state: JSON.stringify(rest), pos: s.pos, cols: s.cols.slice(s.pos, s.pos + 8).map((c) => ({ ...c })) };
+}
+export function restore(s, snap) {
+  const state = JSON.parse(snap.state);
+  for (const k of Object.keys(s)) if (k !== 'cols' && k !== 'rng' && !(k in state)) delete s[k];
+  Object.assign(s, state);
+  snap.cols.forEach((c, k) => (s.cols[snap.pos + k] = { ...c }));
+}
+
 // ------------------------------------------------------------------ dares
 
 // On the tool draft you can take a dare for the coming reel. Keep it and it
@@ -689,6 +726,7 @@ export const UPGRADES = [
   { id: 'box', name: 'Bigger toolbox', text: 'Choose from four tools after each reel, not three.', costs: [120] },
   { id: 'jar', name: 'Coin jar', text: 'Every take pays a fifth more kiln coins.', costs: [100] },
   { id: 'apprentice', name: 'Apprentice', text: 'Start every take with a free tool to pick.', costs: [150] },
+  { id: 'can', name: 'Spare film can', text: 'Start every take with a film can for one reshoot.', costs: [140] },
 ];
 export const upgradeCost = (id, level) => UPGRADES.find((u) => u.id === id)?.costs[level] ?? null;
 
@@ -761,7 +799,11 @@ export function newRun(seed = (Math.random() * 2 ** 32) >>> 0, opts = {}) {
     air: 0, // columns still to pass in the air
     inAir: false,
     heat: upg.cool ? 0 : 6,
-    mass: START_MASS + (upg.clay || 0),
+    body: BODIES[opts.body] ? opts.body : 'terracotta',
+    cans: upg.can ? 1 : 0,
+    reshoots: 0,
+    sStreak: 0,
+    mass: START_MASS + (upg.clay || 0) - (opts.body === 'porcelain' ? 1 : 0),
     maxMass: MAX_MASS,
     score: 0,
     clean: 0, // shots in a row without damage
@@ -1094,12 +1136,18 @@ export function shoot(s, choice, quick = 0) {
           } else {
             const perfect = s.heat >= (P.gloves ? PERFECT_HEAT - 6 : PERFECT_HEAT);
             const condPot = s.cond === 'heatwave' ? 1.5 : s.cond === 'draught' ? 2 / 3 : 1;
-            const pts = Math.round(potValue(t, s.glaze, reel) * (P.thumb ? 1.5 : 1) * (hasSet(s, 'trade', 3) ? 1.25 : 1) * (perfect ? 1.5 : 1) * condPot);
+            const pts = Math.round(potValue(t, s.glaze, reel) * (P.thumb ? 1.5 : 1) * (hasSet(s, 'trade', 3) ? 1.25 : 1) * (s.body === 'raku' ? 1.5 : 1) * (perfect ? 1.5 : 1) * condPot);
             if (!s.kiln) s.mass -= 1; // the great kiln fires them from its own clay
             s.pots.push({ tier: t, glazed: s.glaze, reel, heat: Math.round(s.heat), perfect });
             if (s.kiln) s.kiln.pots++;
             s.heat -= (t === 2 ? 40 : 20) + (P.gloves ? 10 : 0); // the dry skin goes with the pot
-            if (perfect) s.perfects++;
+            if (perfect) {
+              s.perfects++;
+              if (s.cans < CAN_MAX) {
+                s.cans++;
+                ev.push({ k: 'can', why: 'perfect' });
+              }
+            }
             pay('bank', pts, { tier: t, glazed: s.glaze, perfect });
             if (t === 2) ev.push({ k: 'bankHot' });
             s.glaze = false;
@@ -1110,7 +1158,8 @@ export function shoot(s, choice, quick = 0) {
 
     if (col.item === 'drop') {
       let cool = (f === 'flat' ? 36 : f === 'coil' ? 30 : 26) + (P.sponge ? 12 : 0) + (s.cond === 'humid' ? 10 : 0);
-      if (s.glaze) cool = Math.round(cool / 2); // glaze seals the clay
+      if (s.glaze && s.body !== 'celadon') cool = Math.round(cool / 2); // glaze seals the clay (celadon drinks through it)
+      if (s.body === 'stoneware') cool = Math.round(cool * 0.65);
       const dry = tierOf(s.heat) === 2;
       s.heat -= cool;
       col.item = null;
@@ -1270,7 +1319,8 @@ export function shoot(s, choice, quick = 0) {
   const quickPts = choice ? Math.round(clamp(quick, 0, 1) * 15) : 0;
   const condBonus = s.cond === 'critic' ? 1.5 : 1;
   const condAll = s.cond === 'rush' ? 1.5 : s.cond === 'powercut' ? 1.25 : 1;
-  const gained = Math.round((10 * mult + bonus * condBonus + quickPts * mult) * cm * condAll);
+  const bodyAll = s.body === 'porcelain' ? 1.15 : 1;
+  const gained = Math.round((10 * mult + bonus * condBonus + quickPts * mult) * cm * condAll * bodyAll);
   s.score += gained;
   ev.push({ k: 'shot', pts: gained, auto: !choice });
 
@@ -1477,10 +1527,16 @@ export function parseBench(code) {
 // either wrap the take or set up the next reel (and owe the player a draft).
 function endReel(s, reel, ev) {
   const grade = gradeReel(s.reelStats, !!s.commission?.done);
-  const gpts = gradeBonus(grade, reel);
+  s.sStreak = grade === 'S' ? (s.sStreak || 0) + 1 : 0;
+  const streak = grade === 'S' ? s.sStreak : 0;
+  const gpts = Math.round(gradeBonus(grade, reel) * (streak ? streakBonus(streak) : 1));
   s.score += gpts;
   s.grades.push({ reel, grade, pts: gpts, cond: s.cond });
-  ev.push({ k: 'grade', reel, grade, pts: gpts });
+  ev.push({ k: 'grade', reel, grade, pts: gpts, streak });
+  if (grade === 'S' && s.cans < CAN_MAX && s.mode !== 'custom') {
+    s.cans++;
+    ev.push({ k: 'can', why: 'grade' });
+  }
   if (s.boss) {
     const pts = escapeBonus(reel, s.boss.bites);
     s.score += pts;
@@ -1533,6 +1589,12 @@ function endReel(s, reel, ev) {
     s.dare = null;
   }
   if (s.mode === 'campaign' && reel >= CAMPAIGN_REELS) {
+    // film cans left in the camera bag at the wrap
+    if (s.cans > 0) {
+      const pts = s.cans * canPay(reel);
+      s.score += pts;
+      ev.push({ k: 'cansPaid', cans: s.cans, pts });
+    }
     s.won = true;
     s.alive = false;
     s.cause = 'wrapped';

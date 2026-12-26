@@ -11,6 +11,9 @@ import {
   dareInfo,
   darePay,
   takeDare,
+  snapshot,
+  restore,
+  BODIES,
   takePerk,
   perkInfo,
   UPGRADES,
@@ -29,12 +32,14 @@ import {
   parseBench,
   reelOf,
 } from './rules.js';
-import { newGhost, recordShot, ghostCode, parseGhost, ghostScore, ghostForm, ghostStart } from './ghost.js';
+import { newGhost, recordShot, unrecordShot, ghostCode, parseGhost, ghostScore, ghostForm, ghostStart } from './ghost.js';
 import { HELP, LETTERS } from './words.js';
 import { SCENES, COUNT_SECS, SHOT_GAP, sceneSecs, sceneRun, demoPick } from './demo.js';
 
 // how long the title can sit untouched before the opening film plays again
 export const ATTRACT_SECS = 40;
+// how long the game waits on a reshoot before letting the frame stand
+export const BRINK_SECS = 10;
 export const BONUS_SECS = 13;
 
 export { HELP, LETTERS };
@@ -48,6 +53,7 @@ export function themeFor(mode, run) {
     case 'bonus':
       return 'ending';
     case 'play':
+    case 'brink':
     case 'paused':
     case 'letter':
     case 'draft': {
@@ -149,6 +155,8 @@ export const GOALS = [
   { id: 'wrap', text: 'Wrap the campaign', coins: 30, save: (sv) => sv.won },
   { id: 'kiln50', text: 'Fire 50 pots in all', coins: 20, save: (sv) => sv.kiln >= 50 },
   { id: 'daily', text: 'Finish a daily take', coins: 5, end: (s) => s.daily },
+  { id: 'reshoot', text: 'Reshoot a frame with a film can', coins: 10, take: (s) => s.reshoots >= 1 },
+  { id: 'sStreak', text: 'Earn three S grades in a row', coins: 20, take: (s) => s.sStreak >= 3 },
   { id: 'dare', text: 'Keep a dare', coins: 10, take: (s) => s.daresWon >= 1 },
   { id: 'dares3', text: 'Keep three dares in one take', coins: 20, take: (s) => s.daresWon >= 3 },
   { id: 'overtime5', text: 'Reach reel 5 in Overtime', coins: 20, take: (s) => s.mode === 'endless' && s.step >= 4 * 48 },
@@ -424,7 +432,7 @@ export class Game {
         items.push({ id: 'editor', label: 'Bench editor', sub: 'build a bench, share it as a code', col: 2 });
         const sk = SKINS.find((k) => k.id === sv.skin);
         const owned = SKINS.filter((k) => skinUnlocked(sv, k.id)).length;
-        items.push({ id: 'skin', label: `Clay: ${sk.name}`, sub: `${owned} of ${SKINS.length} colours found`, right: 'change', col: 2 });
+        items.push({ id: 'skin', label: `Clay: ${sk.name}`, sub: BODIES[sk.id]?.trait || '', right: owned > 1 ? 'change' : '', col: 2 });
         items.push({ id: 'help', label: 'How to play', sub: 'the rules, page by page', col: 2 });
         items.push({ id: 'options', label: 'Options', sub: 'sound, music, vibration, colours, motion', col: 2 });
         return { title: 'KILNFRAME', items };
@@ -558,6 +566,7 @@ export class Game {
   buttons() {
     const back = ['✕ BACK', 'Esc'];
     if (this.mode === 'play' || this.mode === 'clapping') return { flat: ['▼ FLAT', '↓ / S'], ball: ['● BALL', '→ / D'], spring: ['▲ SPRING', '↑ / SPACE'], coil: ['◆ COIL', '← / A'] };
+    if (this.mode === 'brink') return { flat: ['', ''], ball: ['● RESHOOT', ''], spring: ['', ''], coil: ['✕ CUT', ''] };
     if (this.mode === 'help') return { flat: ['▶ NEXT', ''], ball: ['● DONE', ''], spring: ['◀ BACK', ''], coil: back };
     if (this.mode === 'notebook') return { flat: ['▶ PAGE', ''], ball: ['● DONE', ''], spring: ['◀ PAGE', ''], coil: back };
     if (this.mode === 'editor') return { flat: ['◀ LEFT', '← / S'], ball: ['● TILE', 'Enter'], spring: ['RIGHT ▶', '→ / W'], coil: back };
@@ -576,6 +585,11 @@ export class Game {
     const t = this.clock();
     this.idleAt = t;
     if (this.mode === 'leader') return this.skipLeader();
+    if (this.mode === 'brink') {
+      if (form === 'ball') return this.reshoot();
+      if (form === 'coil') return this.cut();
+      return;
+    }
     // off the bench, the coil button is a way back (or, on the title, to the options)
     if (form === 'coil' && this.mode !== 'play') {
       if (this.mode === 'title') return this.choose('options');
@@ -661,6 +675,8 @@ export class Game {
         this.sel = 0;
         this.sound.play('menu');
         return;
+      case 'brink':
+        return this.cut();
       case 'paused':
         return this.choose('resume');
       case 'shop':
@@ -824,6 +840,10 @@ export class Game {
         this.sound.play(on ? 'job' : 'menu');
         return;
       }
+      case 'reshoot':
+        return this.mode === 'brink' ? this.reshoot() : undefined;
+      case 'cut':
+        return this.mode === 'brink' ? this.cut() : undefined;
       case 'reroll':
         this.run.rerolls--;
         this.rerollNonce++;
@@ -935,7 +955,8 @@ export class Game {
     const { mode, startReel, daily, bench, ghost } = this.lastStart;
     const seed = this.lastStart.seed ?? (daily ? dailySeed(daily) : this.seed ?? undefined);
     const plain = daily || this.lastStart.plain || mode === 'rehearsal' || mode === 'custom';
-    this.run = newRun(seed, { mode, startReel, upg: plain ? {} : this.save.upg, daily: !!daily, bench, slow: this.save.slow });
+    this.run = newRun(seed, { mode, startReel, upg: plain ? {} : this.save.upg, daily: !!daily, bench, slow: this.save.slow, body: plain ? 'terracotta' : this.save.skin });
+    this.snap = null;
     this.ghost = ghost || null;
     this.raced = null;
     this.letter = null;
@@ -1042,6 +1063,8 @@ export class Game {
     const t = this.clock();
     const T = shutterFor(s);
     const quick = choice ? 1 - this.wait / T : 0;
+    // with a film can in the bag, keep the frame as it was in case it has to be reshot
+    this.snap = s.cans > 0 && (s.mode === 'campaign' || s.mode === 'endless') ? snapshot(s) : null;
     const ev = shoot(s, choice, quick);
     recordShot(this.rec, s);
     this.view.onShot(s, ev, t);
@@ -1071,6 +1094,12 @@ export class Game {
     }
     if (unlocks) this.checkUnlocks();
     if (ev.length > 1) this.checkGoals();
+    if (!s.alive && s.cause !== 'wrapped' && this.snap) {
+      // the frame that ends the take: reshoot it with a film can, or let it stand
+      this.mode = 'brink';
+      this.brinkAt = t;
+      return;
+    }
     if (!s.alive) return this.finish();
     if (ev.some((e) => e.k === 'reel') && s.draftsOwed > 0) this.openDraft(0.9);
     else if (this.pendingLetter) {
@@ -1088,6 +1117,32 @@ export class Game {
     else if (ev.some((e) => e.k === 'bite')) this.haptic('bite');
     else if (ev.some((e) => HURT.has(e.k) && !e.saved)) this.haptic('hit');
     else if (ev.some((e) => e.k === 'over')) this.haptic('over');
+  }
+
+  // Spend a film can: the take goes back to just before the fatal frame.
+  reshoot() {
+    if (this.mode !== 'brink' || !this.snap) return;
+    const s = this.run;
+    restore(s, this.snap);
+    s.cans--;
+    s.reshoots++;
+    this.snap = null;
+    unrecordShot(this.rec, s);
+    this.mode = 'play';
+    this.waiting = true;
+    this.wait = 0;
+    this.ticked = 0;
+    this.view.onReshoot?.(s, this.clock());
+    this.sound.play('reel');
+    this.checkGoals();
+  }
+
+  // Let the fatal frame stand.
+  cut() {
+    if (this.mode !== 'brink') return;
+    this.snap = null;
+    this.sound.play('nope');
+    this.finish();
   }
 
   finish() {
@@ -1332,6 +1387,7 @@ export class Game {
     let frac = 0;
     if (this.mode === 'ending' && t - this.endAt > 18) this.toOver();
     if (this.mode === 'bonus' && t - this.bonusAt > BONUS_SECS) this.endBonus();
+    if (this.mode === 'brink' && t - this.brinkAt > BRINK_SECS) this.cut();
     if (this.mode === 'intro') {
       // the sounds of the pinch, timed to the pictures
       const cues = [
@@ -1407,6 +1463,8 @@ export class Game {
       goalCoins: this.goalCoins || 0,
       toasts: this.toasts,
       draftAt: this.draftAt,
+      brinkAt: this.brinkAt,
+      brinkSecs: BRINK_SECS,
       overAt: this.overAt,
       save: this.save,
       touch,

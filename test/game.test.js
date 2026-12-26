@@ -844,3 +844,73 @@ test('a kept dare pays and the draft follows; a broken one costs the tool pick',
     assert.equal(game.mode, kept ? 'draft' : 'play');
   }
 });
+
+test('a film can reshoots the frame that would end the take; without one, or by choice, it stands', () => {
+  // with a can: the game stops at the brink, and a reshoot goes back a frame
+  {
+    const { game, wait } = rig();
+    game.choose('act1');
+    wait(0.5);
+    const s = game.run;
+    flatten(s, 300);
+    s.cans = 1;
+    s.mass = 1;
+    s.cols[s.pos + 1] = { tile: T.WIRE, item: null, phase0: 0 };
+    const pos = s.pos;
+    game.press('ball');
+    assert.equal(game.mode, 'brink');
+    assert.equal(s.alive, false);
+    game.press('ball'); // reshoot
+    assert.equal(game.mode, 'play');
+    assert.equal(s.alive, true);
+    assert.equal(s.pos, pos);
+    assert.equal(s.cans, 0);
+    assert.equal(s.mass, 1);
+    assert.equal(game.rec.forms.length, 0, 'the ghost forgets the reshot frame');
+    game.press('flat');
+    assert.equal(s.alive, true, 'flat under the wire this time');
+    assert.equal(s.reshoots, 1);
+  }
+  // letting it stand, or waiting too long, ends the take
+  for (const how of ['coil', 'wait']) {
+    const { game, wait } = rig();
+    game.choose('act1');
+    wait(0.5);
+    const s = game.run;
+    flatten(s, 300);
+    s.cans = 1;
+    s.mass = 1;
+    s.cols[s.pos + 1] = { tile: T.WIRE, item: null, phase0: 0 };
+    game.press('ball');
+    assert.equal(game.mode, 'brink');
+    if (how === 'coil') game.press('coil');
+    else wait(11);
+    assert.equal(game.mode, 'over');
+  }
+  // no can, no brink
+  {
+    const { game, wait } = rig();
+    game.choose('act1');
+    wait(0.5);
+    const s = game.run;
+    flatten(s, 300);
+    s.mass = 1;
+    s.cols[s.pos + 1] = { tile: T.WIRE, item: null, phase0: 0 };
+    game.press('ball');
+    assert.equal(game.mode, 'over');
+  }
+});
+
+test('the clay colour you pick is the clay body you play, except in the daily take', () => {
+  const { game, wait } = rig({ save: { letters: READ, act: 2, skin: 'porcelain' } });
+  assert.match(game.menu().items.find((i) => i.id === 'skin').sub, /15%/);
+  game.choose('act1');
+  wait(0.5);
+  assert.equal(game.run.body, 'porcelain');
+  game.choose('quit');
+  game.back();
+  game.choose('quit');
+  game.choose('daily');
+  wait(0.5);
+  assert.equal(game.run.body, 'terracotta');
+});

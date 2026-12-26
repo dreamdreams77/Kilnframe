@@ -159,3 +159,20 @@ test('the tool draft fits, with the second-opinion and dare rows side by side', 
   assert.ok(ids.includes('dare') && ids.includes('reroll'));
   tappable(r, 'draft');
 });
+
+test('the reshoot question draws both choices where they can be tapped', () => {
+  const r = rig({ letters: READ });
+  r.game.choose('act1');
+  r.wait(0.5);
+  const s = r.game.run;
+  s.cans = 2;
+  s.mass = 1;
+  s.cols[s.pos + 1] = { tile: T.WIRE, item: null, phase0: 0 };
+  r.game.press('ball');
+  assert.equal(r.game.mode, 'brink');
+  r.draw();
+  for (const id of ['reshoot', 'cut']) {
+    const hit = r.view.hits.find((x) => x.id === id);
+    assert.ok(hit && hit.x >= 0 && hit.x + hit.w <= W && hit.y >= 24 && hit.y + hit.h <= H - 22, id);
+  }
+});

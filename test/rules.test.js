@@ -58,6 +58,13 @@ import {
   streakStep,
   hasCaster,
   hasPugmill,
+  BODIES,
+  snapshot,
+  restore,
+  CAN_MAX,
+  canPay,
+  streakBonus,
+  UPGRADES,
 } from '../src/rules.js';
 
 // Put a hand-made strip of columns in front of Slip.
@@ -1396,4 +1403,104 @@ test('the new bosses and dares pay kiln coins too', () => {
   s.showsSaved = 1;
   s.daresWon = 2;
   assert.equal(wagesFor(s), base + 8 + 8 + 6);
+});
+
+
+// ------------------------------------------------------------ eleventh take: clay bodies, film cans, S streaks
+
+test('each clay body plays differently', () => {
+  for (const id of ['terracotta', 'porcelain', 'stoneware', 'raku', 'celadon']) assert.ok(BODIES[id].trait, id);
+  assert.equal(newRun(1, { body: 'porcelain' }).mass, newRun(1).mass - 1);
+  assert.equal(newRun(1, { body: 'nonsense' }).body, 'terracotta');
+  const heat = (body) => {
+    const s = newRun(1, { body, startReel: 4 });
+    s.cols = plainCols(5 * SHOTS_PER_REEL);
+    s.step = s.pos = 3 * SHOTS_PER_REEL + 10;
+    s.heat = 10;
+    shoot(s, 'ball');
+    return s.heat;
+  };
+  assert.ok(heat('stoneware') < heat('terracotta') && heat('terracotta') < heat('raku'));
+  // porcelain: every point pays 15% more
+  const pts = (body) => {
+    const s = newRun(1, { body });
+    s.cols = plainCols(200);
+    s.step = s.pos = 20;
+    shoot(s, 'ball');
+    return s.last.find((e) => e.k === 'shot').pts;
+  };
+  assert.equal(pts('porcelain'), Math.round(pts('terracotta') * 1.15));
+  // celadon drinks through its glaze; stoneware drinks less
+  const cool = (body, glaze) => {
+    const s = rigged([{ tile: T.FLOOR, item: 'drop' }]);
+    s.body = body;
+    s.glaze = glaze;
+    s.heat = 60;
+    shoot(s, 'ball');
+    return s.last.find((e) => e.k === 'drink').cool;
+  };
+  assert.equal(cool('celadon', true), cool('terracotta', false));
+  assert.equal(cool('terracotta', true), Math.round(cool('terracotta', false) / 2));
+  assert.ok(cool('stoneware', false) < cool('terracotta', false));
+});
+
+test('a snapshot brings a take back exactly, so a reshoot replays the frame', () => {
+  const s = newRun(3, { startReel: 4 });
+  column(s, s.pos + 20);
+  s.cols[s.pos + 1] = { tile: T.WIRE, item: null, phase0: 0 };
+  const snap = snapshot(s);
+  const before = JSON.stringify({ ...s, cols: null, rng: null });
+  shoot(s, 'ball');
+  assert.ok(s.last.some((e) => e.k === 'cut'));
+  restore(s, snap);
+  assert.equal(JSON.stringify({ ...s, cols: null, rng: null }), before);
+  shoot(s, 'flat');
+  assert.ok(!s.last.some((e) => e.k === 'cut'), 'reshot flat, the wire passes overhead');
+});
+
+test('film cans: earned by an S grade or a perfect pot, two at most, and unused ones pay at the wrap', () => {
+  const s = newRun(1, { startReel: 2 });
+  s.cols = plainCols(4 * SHOTS_PER_REEL);
+  s.step = s.pos = 2 * SHOTS_PER_REEL - 1;
+  s.reelStats = { hurts: 0, autos: 0 };
+  s.commission.done = true;
+  shoot(s, 'ball');
+  assert.ok(s.last.some((e) => e.k === 'can'));
+  assert.equal(s.cans, 1);
+  s.cans = CAN_MAX;
+  s.step = s.pos = 3 * SHOTS_PER_REEL - 1;
+  s.reelStats = { hurts: 0, autos: 0 };
+  s.commission.done = true;
+  shoot(s, 'ball');
+  assert.equal(s.cans, CAN_MAX);
+  // the wrap pays for what's left
+  const w = newRun(1, { startReel: 15 });
+  w.cols = plainCols(16 * SHOTS_PER_REEL);
+  w.step = w.pos = 15 * SHOTS_PER_REEL - 1;
+  w.cans = 2;
+  shoot(w, 'ball');
+  assert.equal(w.last.find((e) => e.k === 'cansPaid').pts, 2 * canPay(15));
+  // a shop upgrade starts a take with one
+  assert.ok(UPGRADES.some((u) => u.id === 'can'));
+  assert.equal(newRun(1, { upg: { can: 1 } }).cans, 1);
+});
+
+test('S grades in a row pay more each time, up to triple', () => {
+  assert.equal(streakBonus(1), 1);
+  assert.equal(streakBonus(2), 1.5);
+  assert.equal(streakBonus(3), 2);
+  assert.equal(streakBonus(9), 3);
+  const s = newRun(1, { startReel: 2 });
+  s.cols = plainCols(5 * SHOTS_PER_REEL);
+  const grades = [];
+  for (const reel of [2, 3, 4]) {
+    s.step = s.pos = reel * SHOTS_PER_REEL - 1;
+    s.reelStats = { hurts: 0, autos: 0 };
+    s.commission.done = true;
+    s.boss = s.director = null;
+    shoot(s, 'ball');
+    grades.push(s.last.find((e) => e.k === 'grade'));
+  }
+  assert.deepEqual(grades.map((g) => g.streak), [1, 2, 3]);
+  assert.equal(grades[2].pts, 250 * 4 * 2);
 });
