@@ -149,3 +149,13 @@ test('a five-act title, the bonus page and the whole bonus scene draw', () => {
   }
   assert.equal(r.game.mode, 'notebook');
 });
+
+test('the tool draft fits, with the second-opinion and dare rows side by side', () => {
+  const r = rig({ letters: READ, act: 3, upg: { redo: 1 } });
+  r.game.choose('act2');
+  r.wait(1.5);
+  assert.equal(r.game.mode, 'draft');
+  const ids = r.game.menu().items.map((i) => i.id);
+  assert.ok(ids.includes('dare') && ids.includes('reroll'));
+  tappable(r, 'draft');
+});

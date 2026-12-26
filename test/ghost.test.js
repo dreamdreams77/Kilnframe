@@ -60,3 +60,12 @@ test('junk is not a ghost', () => {
     assert.equal(parseGhost(bad), null, bad);
   }
 });
+
+test('a campaign ghost has to start where an act starts', () => {
+  const g = newGhost({ seed: 9, startReel: 10 }, 'c');
+  for (let i = 0; i < 9; i++) recordShot(g, { form: 'ball', inAir: false, score: i * 10 });
+  const code = ghostCode(g);
+  assert.ok(parseGhost(code));
+  assert.equal(parseGhost(code.replace('.10.', '.11.')), null);
+  assert.equal(parseGhost(code.replace('.10.', '.999.')), null);
+});

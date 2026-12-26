@@ -7,6 +7,10 @@ import {
   shoot,
   shutterFor,
   perkOffer,
+  dareOffer,
+  dareInfo,
+  darePay,
+  takeDare,
   takePerk,
   perkInfo,
   UPGRADES,
@@ -139,12 +143,14 @@ export const GOALS = [
   { id: 'act3', text: 'Reach Act III', coins: 15, save: (sv) => sv.act >= 3 },
   { id: 'act4', text: 'Reach Act IV', coins: 20, save: (sv) => sv.act >= 4 },
   { id: 'act5', text: 'Reach Act V', coins: 25, save: (sv) => sv.act >= 5 },
-  { id: 'cast', text: 'Get through the slip-caster with no wrong shape', coins: 20, take: (s) => s.perfectCasts >= 1 },
+  { id: 'cast', text: 'Fill every mould for the slip-caster', coins: 20, take: (s) => s.perfectCasts >= 1 },
   { id: 'show', text: 'Catch every pot on opening night', coins: 25, take: (s) => s.showsSaved >= 1 },
   { id: 'poses', text: 'Strike all four shapes in the spotlights', coins: 10, take: (s) => ['ball', 'flat', 'spring', 'coil'].every((f) => (s.posed || []).includes(f)) },
   { id: 'wrap', text: 'Wrap the campaign', coins: 30, save: (sv) => sv.won },
   { id: 'kiln50', text: 'Fire 50 pots in all', coins: 20, save: (sv) => sv.kiln >= 50 },
   { id: 'daily', text: 'Finish a daily take', coins: 5, end: (s) => s.daily },
+  { id: 'dare', text: 'Keep a dare', coins: 10, take: (s) => s.daresWon >= 1 },
+  { id: 'dares3', text: 'Keep three dares in one take', coins: 20, take: (s) => s.daresWon >= 3 },
   { id: 'overtime5', text: 'Reach reel 5 in Overtime', coins: 20, take: (s) => s.mode === 'endless' && s.step >= 4 * 48 },
   { id: 'rehearsal', text: 'Finish the rehearsal', coins: 10, end: (s) => s.cause === 'rehearsed' },
   { id: 'firing', text: 'Complete the great firing', coins: 20, take: (s) => s.firings >= 1 },
@@ -528,6 +534,19 @@ export class Game {
       case 'draft': {
         const items = this.offers.map((id) => ({ id: 'perk_' + id, label: perkInfo(id).name, sub: perkInfo(id).text, perk: id }));
         if (this.run.rerolls > 0) items.push({ id: 'reroll', label: 'Second opinion', sub: 'draw a fresh set of tools (once a take)' });
+        const dare = dareOffer(this.run);
+        if (dare) {
+          const d = dareInfo(dare);
+          const on = this.run.dare?.id === dare;
+          items.push({
+            id: 'dare',
+            dare,
+            on,
+            label: on ? `Dare taken: ${d.name}` : `Take a dare: ${d.name}`,
+            sub: `${d.text}. Break it and you miss a tool pick.`,
+            right: on ? 'taken' : `+${darePay(reelOf(this.run.step), dare).toLocaleString('en-US')}`,
+          });
+        }
         return { title: 'PICK A TOOL', items };
       }
       default:
@@ -797,6 +816,14 @@ export class Game {
       case 'fullscreen':
         this.onFullscreen?.();
         return;
+      case 'dare': {
+        // take or drop the dare for the coming reel; the draft stays open
+        if (this.mode !== 'draft') return;
+        const on = !this.run.dare;
+        takeDare(this.run, on);
+        this.sound.play(on ? 'job' : 'menu');
+        return;
+      }
       case 'reroll':
         this.run.rerolls--;
         this.rerollNonce++;
@@ -1055,7 +1082,7 @@ export class Game {
 
   // what a shot feels like in the hand
   feel(ev) {
-    const HURT = new Set(['cut', 'fall', 'squash', 'crack', 'flung', 'burn', 'trimmed', 'bite', 'blast', 'booed', 'bonk']);
+    const HURT = new Set(['cut', 'fall', 'squash', 'crack', 'flung', 'burn', 'trimmed', 'bite', 'blast', 'booed', 'bonk', 'sunk', 'moulded', 'smashed']);
     if (ev.some((e) => e.k === 'bank' && e.perfect)) this.haptic('perfect');
     else if (ev.some((e) => e.k === 'bank')) this.haptic('pot');
     else if (ev.some((e) => e.k === 'bite')) this.haptic('bite');

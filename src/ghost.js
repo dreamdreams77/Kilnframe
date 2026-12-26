@@ -4,7 +4,7 @@
 // shot, so a ghost is always level with you; the race is for points, and the
 // ghost is drawn ahead of you or behind you by how far it leads.
 
-import { parseBench, benchCode } from './rules.js';
+import { parseBench, benchCode, ACTS } from './rules.js';
 
 export const GHOST_EVERY = 8; // frames between score marks
 export const GHOST_MAX = 2400; // frames a ghost keeps (fifty reels)
@@ -79,6 +79,8 @@ export function parseGhost(code) {
   if (!forms || !forms.length) return null;
   if (kind === 'x' && !parseBench('KF1-' + bench)) return null;
   if (kind !== 'x' && bench) return null;
+  // a campaign ghost starts where an act starts; anything else is a broken code
+  if (kind === 'c' && !ACTS.some((a) => a.start === Number(reel))) return null;
   const deltas = marks.split('_').map((d) => parseInt(d, 36));
   if (deltas.some((d) => !Number.isFinite(d))) return null;
   if (deltas.length !== Math.floor(forms.length / GHOST_EVERY) + 1) return null;

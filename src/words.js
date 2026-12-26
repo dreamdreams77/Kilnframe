@@ -102,6 +102,20 @@ export const HELP = [
       'Go FLAT to catch it. A COIL slips aside. Anything else gets hit.',
     ],
   },
+  {
+    title: 'Dares, sets and the last stretch',
+    lines: [
+      'On the tool draft you can take a DARE for the next reel: no water, never go',
+      'flat, end the reel hot, and so on. Keep it and it pays. Break it and you',
+      'miss the tool pick after that reel. The job card shows how it stands.',
+      '',
+      'Every tool belongs to a family, shown at the foot of its card. Two of a',
+      'family make a set with a bonus; three make a stronger one.',
+      '',
+      'For the last third of a finale reel the boss gets serious: LAST STRETCH.',
+      'Moulds, blasts, cues and falling pots come faster. Keep your head.',
+    ],
+  },
 ];
 
 // Letters from the potter who made Slip, left on the bench between acts.

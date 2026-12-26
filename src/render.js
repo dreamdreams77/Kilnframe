@@ -26,6 +26,12 @@ import {
   blastAt,
   KILN_NEED,
   RUNWAY,
+  lateIn,
+  dareInfo,
+  darePay,
+  FAMILIES,
+  familyOf,
+  setCount,
 } from './rules.js';
 import {
   makeCanvas,
@@ -98,6 +104,17 @@ const LIGHTS = [
 const roomOf = (reel) => {
   const r = ((reel - 1) % 15) + 1;
   return r <= 9 ? 'studio' : r <= 12 ? 'glaze' : 'gallery';
+};
+// each tool family's colour, for its ring and its line on the draft card
+const FAMILY_COL = { wet: '#5fb8d8', tough: '#d08a5a', flair: '#e070c8', trade: '#d9a030' };
+const FAMILY_INK = { wet: '#1f6a8a', tough: '#8a4a1c', flair: '#8e2a78', trade: '#7a5408' };
+// what each boss does when it gets serious, for its banner
+const PHASE2_LINES = {
+  pugmill: ['THE PUGMILL SPEEDS UP', 'it grinds faster now, but every trick shoves it back twice as far'],
+  director: ['THE DIRECTOR WANTS MORE', 'the cues come thick and fast to the end of the reel'],
+  kiln: ['THE KILN ROARS', 'it blasts every fourth frame now: stay low'],
+  caster: ['THE CASTER SPEEDS UP', 'a mould every third frame to the end of the reel'],
+  gallery: ['THE CROWD SURGES IN', 'the pots fall faster now: keep catching'],
 };
 // overtime cycles back through the day
 const lightFor = (reel) => LIGHTS[(reel - 1) % LIGHTS.length];
@@ -452,6 +469,25 @@ export class View {
           this.burst(wx, FY - 50, 16, 'shard', '#e9b53c', now);
           this.shake = 7;
           break;
+        case 'phase2': {
+          const [text, sub] = PHASE2_LINES[e.kind] || ['THE BOSS GETS SERIOUS', 'to the end of the reel'];
+          this.banner = { t0: now, text, sub };
+          this.shake = Math.max(this.shake || 0, 6);
+          this.angryT = now;
+          break;
+        }
+        case 'mend':
+          this.pop(wx, FY - 200, 'TOUGH CLAY: PELLET BACK', '#d08a5a', now + 0.3);
+          break;
+        case 'dareBroken':
+          this.dareT = now;
+          this.pop(wx, FY - 250, 'DARE BROKEN', '#ff9a7a', now + 0.15);
+          break;
+        case 'dare':
+          this.dareResult = { ...e, t0: now };
+          this.pop(wx, FY - 270, e.won ? `DARE KEPT +${e.pts}` : 'DARE LOST: NO TOOL PICK', e.won ? '#ffe27a' : '#ff9a7a', now + 0.2);
+          if (e.won) this.burst(wx, FY - 200, 18, 'spark', '#ffe27a', now);
+          break;
         case 'castEnd':
           this.banner = { t0: now, text: e.missed ? 'THE CASTING' : 'A PERFECT CASTING', sub: `${e.cast} cast  ·  ${e.missed} missed${e.pts ? `  ·  +${e.pts}` : ''}` };
           break;
@@ -800,7 +836,7 @@ export class View {
     Object.assign(SIG, SIGNALS[ui.palette] || SIGNALS.standard);
     // reduced motion: no gate weave, shake, flicker, light leaks or boil
     this.calm = !!ui.calm;
-    if (ui.mode === 'play' && this.pendingBanner) {
+    if (ui.mode === 'play' && this.pendingBanner && !this.banner) {
       this.banner = { ...this.pendingBanner, t0: now + 0.1 };
       this.pendingBanner = null;
     }
@@ -3062,6 +3098,13 @@ export class View {
     if (s.mode === 'rehearsal') this.drawTip(g, s, now, stop);
     this.drawToolRow(g, s, now, stop);
     if (s.boss) this.drawPugBar(g, s, stop);
+    if ((s.boss || s.director || s.kiln || s.caster || s.gallery) && lateIn(s.pos) && ui.mode !== 'leader') {
+      g.textAlign = 'center';
+      g.font = `bold 12px ${MONO}`;
+      g.fillStyle = (stop >> 2) % 2 ? '#ff7a5a' : '#ffd0a0';
+      g.fillText('LAST STRETCH', W / 2, H - 66);
+      g.textAlign = 'left';
+    }
 
     if (ui.hints && ui.mode === 'play') {
       g.textAlign = 'center';
@@ -3079,12 +3122,29 @@ export class View {
     const y = s.clean > 0 ? 142 : 116;
     g.font = `bold 13px ${CHALK}`;
     const label = job.done ? 'done!' : `${Math.min(job.prog, job.need)}/${job.need}`;
-    const w = Math.max(190, g.measureText(job.text).width + 28);
+    const dare = s.dare && s.dare.reel === reelOf(s.step) ? s.dare : null;
+    const dareLine = dare ? this.dareLine(s, dare) : '';
+    g.font = `bold 13px ${CHALK}`;
+    const w = Math.max(190, g.measureText(job.text).width + 28, dare ? g.measureText(dareLine).width + 28 : 0);
     g.save();
     g.translate(16, y);
     g.rotate(-0.01);
     g.fillStyle = 'rgba(38,44,42,0.82)';
-    roundRect(g, 0, 0, w, 44, 6);
+    roundRect(g, 0, 0, w, dare ? 62 : 44, 6);
+    if (dare) {
+      const flash = now - (this.dareT || -9) < 0.8 && stop % 2 === 0;
+      g.font = `bold 13px ${CHALK}`;
+      g.fillStyle = dare.broken ? (flash ? '#ffffff' : 'rgba(255,154,122,0.85)') : '#ffd36a';
+      g.fillText(dareLine, 10, 54);
+      if (dare.broken) {
+        g.strokeStyle = 'rgba(255,154,122,0.8)';
+        g.lineWidth = 2;
+        g.beginPath();
+        g.moveTo(8, 50);
+        g.lineTo(14 + g.measureText(dareLine).width, 49);
+        g.stroke();
+      }
+    }
     g.fillStyle = job.done ? '#9fe8d8' : 'rgba(240,180,74,0.95)';
     g.font = `bold 11px ${MONO}`;
     g.fillText(`REEL ${job.reel} JOB  ·  +${200 + 100 * job.reel}`, 10, 15);
@@ -3106,6 +3166,14 @@ export class View {
     g.fillText(label, w - 10, 15);
     g.restore();
     g.textAlign = 'left';
+  }
+
+  // The dare's line on the job card: what it asks, and how it stands.
+  dareLine(s, d) {
+    const info = dareInfo(d.id);
+    if (d.broken) return `DARE: ${info.name.toLowerCase()} (broken)`;
+    const state = d.id === 'hot' ? (tierOf(s.heat) >= 1 ? ' (hot enough now)' : ' (too soft now)') : d.id === 'potter' ? ` (${Math.min(1, d.pots)}/1)` : '';
+    return `DARE: ${info.name.toLowerCase()}${state}  ·  +${darePay(d.reel, d.id)}`;
   }
 
   // A plank with the pots you've fired this take standing on it.
@@ -3599,7 +3667,11 @@ export class View {
         g.lineTo(cx + 15, cy + 2);
         g.stroke();
       }
-      g.font = `15px ${CHALK}`;
+      // a long goal shrinks to keep clear of its coins
+      const room = w / 2 - 54 - 26 - 40;
+      let px = 15;
+      g.font = `${px}px ${CHALK}`;
+      while (px > 11 && g.measureText(q.text).width > room) g.font = `${--px}px ${CHALK}`;
       g.fillStyle = q.done ? 'rgba(239,230,214,0.55)' : '#efe6d6';
       g.fillText(q.text, cx + 26, cy + 14);
       g.font = `bold 12px ${MONO}`;
@@ -4197,7 +4269,8 @@ export class View {
   drawToolRow(g, s, now, stop) {
     const ids = Object.keys(s.perks);
     if (!ids.length) return;
-    const y = (s.clean > 0 ? 142 : 116) + (s.commission ? 62 : 0);
+    const dared = s.dare && s.dare.reel === reelOf(s.step);
+    const y = (s.clean > 0 ? 142 : 116) + (s.commission ? 62 : 0) + (dared ? 18 : 0);
     ids.forEach((id, k) => {
       const x = 32 + (k % 7) * 30;
       const yy = y + Math.floor(k / 7) * 30;
@@ -4206,6 +4279,17 @@ export class View {
       g.beginPath();
       g.arc(x, yy, 14, 0, TAU);
       g.fill();
+      // a ring in its family's colour, solid once the family makes a set
+      const fam = familyOf(id);
+      if (fam) {
+        g.strokeStyle = FAMILY_COL[fam];
+        g.globalAlpha = setCount(s, fam) >= 2 ? 1 : 0.45;
+        g.lineWidth = setCount(s, fam) >= 2 ? 2.5 : 1.5;
+        g.beginPath();
+        g.arc(x, yy, 14, 0, TAU);
+        g.stroke();
+        g.globalAlpha = 1;
+      }
       this.drawPerkIcon(g, id, x, yy, 10);
     });
   }
@@ -4468,7 +4552,7 @@ export class View {
         g.textAlign = 'right';
         g.font = `bold 14px ${MONO}`;
         g.fillStyle = it.locked ? 'rgba(239,230,214,0.6)' : '#f0b44a';
-        g.fillText(it.right, x + w - 14, ry + rowH / 2 + 5);
+        g.fillText(it.right, x + w - 14, hasSub && it.dare ? ry + rowH * 0.46 : ry + rowH / 2 + 5);
         g.textAlign = 'left';
       }
       if (it.locked && !it.right) this.drawLock(g, x + w - 26, ry + rowH / 2);
@@ -5039,7 +5123,7 @@ export class View {
     const total = n * cw + (n - 1) * gap;
     const x0 = (W - total) / 2;
     const cy = 152;
-    const ch = 226;
+    const ch = 256;
     cards.forEach((it, k) => {
       const on = m.items.indexOf(it) === ui.sel;
       const cx = x0 + k * (cw + gap);
@@ -5073,14 +5157,44 @@ export class View {
       g.font = `15px ${CHALK}`;
       g.fillStyle = '#4a3428';
       wrap(g, it.sub, cw - 28).forEach((line, li) => g.fillText(line, cw / 2, 154 + li * 19));
+      // its family, and what taking it would add up to
+      const fam = familyOf(it.perk);
+      if (fam) {
+        const have = setCount(s, fam);
+        const F = FAMILIES[fam];
+        g.fillStyle = FAMILY_COL[fam];
+        g.fillRect(14, ch - 52, cw - 28, 2);
+        g.fillStyle = FAMILY_INK[fam];
+        g.font = `bold 11px ${MONO}`;
+        g.fillText(`${F.name.toUpperCase()}  ·  ${have + 1} OF 4`, cw / 2, ch - 36);
+        const n2 = have + 1;
+        const next = n2 === 2 ? `set of two: ${F.two}` : n2 === 3 ? `set of three: ${F.three}` : n2 > 3 ? 'the whole family' : `two make a set: ${F.two}`;
+        g.font = `${n2 === 2 || n2 === 3 ? 'bold ' : ''}12px ${ROUND}`;
+        g.fillStyle = n2 === 2 || n2 === 3 ? FAMILY_INK[fam] : '#5a4436';
+        wrap(g, next, cw - 24)
+          .slice(0, 2)
+          .forEach((line, li) => g.fillText(line, cw / 2, ch - 21 + li * 13));
+      }
       g.restore();
       this.hits.push({ id: it.id, x: cx, y: cy, w: cw, h: ch });
     });
     const re = m.items.find((i) => i.id === 'reroll');
+    const dr = m.items.find((i) => i.id === 'dare');
     g.textAlign = 'left';
-    if (re) {
-      const on = m.items.indexOf(re) === ui.sel;
-      this.drawMenu(g, [re], on ? 0 : -1, 0, 0, W / 2 - 220, cy + ch + 12, 440, 46, now, stop);
+    const rows = [re, dr].filter(Boolean);
+    const rw = rows.length > 1 ? 440 : 600;
+    rows.forEach((it, k) => {
+      const on = m.items.indexOf(it) === ui.sel;
+      const rx = rows.length > 1 ? W / 2 - rw - 10 + k * (rw + 20) : W / 2 - rw / 2;
+      this.drawMenu(g, [it], on ? 0 : -1, 0, 0, rx, cy + ch + 12, rw, 46, now, stop);
+    });
+    // how the last reel's dare went
+    const dres = this.dareResult;
+    if (!fresh && dres && now - dres.t0 < 6) {
+      g.textAlign = 'center';
+      g.font = `bold 12px ${MONO}`;
+      g.fillStyle = dres.won ? '#ffe27a' : '#ff9a7a';
+      g.fillText(dres.won ? `DARE KEPT: ${dareInfo(dres.id).name.toUpperCase()}  +${dres.pts}` : `DARE LOST: ${dareInfo(dres.id).name.toUpperCase()}`, W / 2 - 40, 112);
     }
     g.textAlign = 'center';
     g.font = `bold 14px ${ROUND}`;

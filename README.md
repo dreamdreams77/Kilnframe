@@ -43,6 +43,10 @@ Opening Night** hangs the show in a gallery with **spotlights** that pay for a n
 **the falling gallery**, where pots topple off their plinths and you catch them. Finish all five acts and
 a **bonus scene** plays after the credits; rewatch it any time from the studio notebook.
 
+Every tool draft also offers a **dare** for the next reel (keep it for points, break it and lose a tool
+pick), tools come in **families** that make **sets** with bonuses, and every boss gets angrier for the
+**last stretch** of its reel.
+
 It runs in any modern browser, on desktop or phone, with no build step.
 
 | | |
@@ -60,6 +64,7 @@ It runs in any modern browser, on desktop or phone, with no build step.
 | ![Act IV, the glaze room: dipped in a vat and glazed teal](docs/glazeroom.jpg) | ![The slip-caster: a mould comes down and only the right shape fits](docs/caster.jpg) |
 | ![Act V, the gallery: striking a new pose under a spotlight](docs/gallery.jpg) | ![Opening night: a pot falls from its plinth, CATCH it flat](docs/opening.jpg) |
 | ![The bonus scene after the credits](docs/bonus.jpg) | ![The studio notebook's bonus scene page](docs/notebook.jpg) |
+| ![The tool draft: each card shows its family and set, with a dare for the next reel underneath](docs/dare.jpg) | ![The last stretch: the slip-caster speeds up for the end of its reel](docs/laststretch.jpg) |
 | ![Stamped by a press](docs/stamp.jpg) | ![That's a wrap: every reel graded, with the pots you fired](docs/wrap.jpg) |
 
 ## How to play
@@ -364,31 +369,73 @@ After every reel the game pauses on a draft of three tools (four with the Bigger
 with a tap, or move with ▲/▼ and take it with ●. It lasts for the rest of the take, and you never get the
 same tool twice.
 
-| Tool | What it does |
-|---|---|
-| Damp sponge | water drops cool you 12 degrees more |
-| Canvas apron | gaps and presses take one pellet, not two |
-| Rolling pin | bridges, slides under wires and skims pay double |
-| Spare clay | one more pellet now, and room for one more |
-| Kiln brick | the kiln warms you a quarter slower |
-| Steady hand | the shutter waits 0.15 seconds longer |
-| Stamp collector | getting stamped pays 250, not 100 |
-| Potter's thumb | pots pay half again |
-| Glaze brush | a fresh glaze coat now and at the start of every reel |
-| Springy knees | bone-dry clay no longer cracks when it leaps |
-| Metronome | your streak climbs every 6 clean frames, not 8 |
-| Wooden mallet | squishing a beetle pays triple, and beetles skip pancakes |
-| Oil can | the pugmill grinds forward half as fast |
-| Megaphone | the Director's cues pay double, and a missed cue costs no applause |
-| Kiln gloves | a perfect pot only needs 82 degrees, and sheds 10 more heat |
-| Clay cushion | once a reel, a hit costs no clay |
+| Tool | Family | What it does |
+|---|---|---|
+| Damp sponge | Wet hands | water drops cool you 12 degrees more |
+| Canvas apron | Tough clay | gaps and presses take one pellet, not two |
+| Rolling pin | Showmanship | bridges, slides under wires and skims pay double |
+| Spare clay | Tough clay | one more pellet now, and room for one more |
+| Kiln brick | Wet hands | the kiln warms you a quarter slower |
+| Steady hand | The trade | the shutter waits 0.15 seconds longer |
+| Stamp collector | Showmanship | getting stamped pays 250, not 100 |
+| Potter's thumb | The trade | pots pay half again |
+| Glaze brush | Wet hands | a fresh glaze coat now and at the start of every reel |
+| Springy knees | Tough clay | bone-dry clay no longer cracks when it leaps |
+| Metronome | Showmanship | your streak climbs every 6 clean frames, not 8 |
+| Wooden mallet | Showmanship | squishing a beetle pays triple, and beetles skip pancakes |
+| Oil can | The trade | the pugmill grinds forward half as fast |
+| Megaphone | The trade | the Director's cues pay double, and a missed cue costs no applause |
+| Kiln gloves | Wet hands | a perfect pot only needs 82 degrees, and sheds 10 more heat |
+| Clay cushion | Tough clay | once a reel, a hit costs no clay |
 
-The tools you carry sit in a row under the job card.
+The tools you carry sit in a row under the job card, each ringed in its family's colour.
+
+#### Tool families and sets
+
+Every tool belongs to one of four families, shown at the foot of its draft card along with what it would
+add up to. Carry **two** of a family for its set bonus, **three** for a stronger one:
+
+| Family | Two of them | Three of them |
+|---|---|---|
+| **Wet hands** (sponge, glaze brush, kiln brick, kiln gloves) | the kiln warms you 10% slower | every water drop pays 25 |
+| **Tough clay** (apron, spare clay, cushion, springy knees) | a fresh glaze coat at every finale | a pellet back at the start of every act |
+| **Showmanship** (rolling pin, stamp collector, mallet, metronome) | flourishes pay half again | your streak climbs a frame sooner |
+| **The trade** (potter's thumb, steady hand, oil can, megaphone) | each reel's job pays half again | pots pay a quarter more |
+
+So a draft is often a real choice: the best tool on its own, or the one that finishes a set. The oil can
+and the megaphone only turn up while their boss is still ahead of you in the take.
+
+### Dares
+
+Every tool draft also offers a **dare** for the coming reel. Take it (it doesn't use up your pick) and the
+job card shows it under the job, with how it stands. Keep it to the end of the reel and it pays; break it
+and you **miss the tool pick** after that reel, so it's a gamble with your toolbox.
+
+| Dare | Keep it by | Pays |
+|---|---|---|
+| No water | not drinking a single water drop | `400 × act` |
+| Quick hands | never letting the shutter fire on its own | `400 × act` |
+| Untouched | getting through without a single hit | `600 × act` |
+| Stay round | never going flat (not offered against the slip-caster or the gallery) | `300 × act` |
+| Run hot | ending the reel leather-hard or hotter | `600 × act` |
+| Fire a pot | firing a pot at the ware board | `500 × act` |
+
+### The last stretch
+
+For the last third of every finale reel (its last 16 frames) the boss gets serious. A banner says so and
+**LAST STRETCH** shows over the boss's bar:
+
+* the **pugmill** grinds half again as fast, but every trick shoves it back two squares, not one,
+* the **Director**'s cues come thick and fast,
+* the **great kiln** blasts every fourth frame instead of every sixth,
+* the **slip-caster** lowers a mould every third frame instead of every fourth,
+* the **falling gallery** drops pots more often.
 
 ### Kiln coins and the tool rack
 
 Every take pays **kiln coins**: the square root of your score divided by 6, plus 1 per reel finished, 2 per
-job, 1 per pot, 6 per pugmill outrun, 5 per standing ovation, 10 for the great firing, a few for S and A
+job, 1 per pot, 6 per pugmill outrun, 5 per standing ovation, 10 for the great firing, 8 for a perfect casting
+or a saved show, 3 per dare kept, a few for S and A
 grades, and 25 for wrapping the campaign. A take that ends in reel 2 or 3 pays about 15 to 25; a strong
 take that reaches Act III pays 80 to 100. Spend them at the **tool rack** on the title slate (or straight
 from the cut slate):
@@ -423,7 +470,7 @@ Slip comes in five clay bodies. Change it on the title slate once you've found m
 
 ### The studio notebook
 
-Twenty-eight goals, from finishing the rehearsal to reaching reel 5 in Overtime, each worth 5 to 30 kiln coins the
+Thirty goals, from finishing the rehearsal to reaching reel 5 in Overtime, each worth 5 to 30 kiln coins the
 first time. Open it from the title slate to see what's ticked.
 
 ### The daily take
@@ -598,7 +645,7 @@ defaults, the opening film, saving and loading an older save) with no browser at
 the slates with a stand-in canvas and checks that every menu row lands inside the picture, where it can be
 tapped, and that the whole opening film draws. A third checks the GIF encoder's LZW
 against an independent decoder, and a fourth round-trips ghost codes. The coil, posts, slots, rope work and
-the slower shutter have rule tests of their own, and so do Acts IV and V (vats, spotlights, moulds, falling pots, both new bosses and the bonus scene), and every reel's job is checked to be doable on the
+the slower shutter have rule tests of their own, and so do Acts IV and V (vats, spotlights, moulds, falling pots, both new bosses and the bonus scene), and the last stretch, every dare, every tool family's sets, and which boss tools are offered when, and every reel's job is checked to be doable on the
 bench it comes with, across 120 seeds and every starting act. Saves from earlier versions, and damaged
 ones, are checked to load.
 

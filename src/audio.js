@@ -394,6 +394,46 @@ export class Sound {
           this.play('glug');
           this.play('drip');
           break;
+        // ---- the glaze room, the gallery and their bosses
+        case 'dip':
+          if (e.pts >= 40) this.play('glug'); // a second coat; the first plays the glaze sound
+          break;
+        case 'float':
+        case 'dodge':
+          this.play('swish');
+          break;
+        case 'pose':
+          if (e.fresh) this.play('cue');
+          else this.play('point');
+          break;
+        case 'cast':
+          this.play('stamp');
+          this.play('point');
+          break;
+        case 'catch':
+          this.play('land');
+          this.play('cue');
+          break;
+        case 'sunk':
+          this.play('glug');
+          this.play('thud');
+          break;
+        case 'moulded':
+          this.play('stamp');
+          this.play('thud');
+          break;
+        case 'smashed':
+          this.play('shatter');
+          this.play('thud');
+          break;
+        case 'blast':
+          this.play('burn');
+          break;
+        case 'firing':
+        case 'castEnd':
+        case 'showEnd':
+          this.play(e.pts > 0 && (e.success || e.missed === 0 || e.smashed === 0) ? 'escape' : 'grade');
+          break;
       }
     }
   }

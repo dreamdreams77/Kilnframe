@@ -170,7 +170,15 @@ export const finaleKind = (reel) => (!isFinale(reel) ? null : FINALES[(reel / 3 
 export const hasCaster = (reel) => finaleKind(reel) === 'caster';
 export const hasGallery = (reel) => finaleKind(reel) === 'gallery';
 // the slip-caster's moulds come down every fourth frame
-export const mouldAt = (i) => i % 4 === 0 && i % SHOTS_PER_REEL !== 0;
+// The last third of a finale reel: the boss gets serious. Moulds come every
+// third frame, the kiln breathes every fourth, cues and falling pots crowd in,
+// and the pugmill grinds half again as fast.
+export const PHASE2_AT = 32;
+export const lateIn = (i) => i % SHOTS_PER_REEL >= PHASE2_AT;
+export const mouldAt = (i) => {
+  const f = i % SHOTS_PER_REEL;
+  return f !== 0 && (f >= PHASE2_AT ? f % 3 === 0 : f % 4 === 0);
+};
 export const castPay = (reel) => 60 * actOf(reel);
 export const castBonus = (reel, missed) => (missed === 0 ? 1200 * actOf(reel) : 0);
 export const catchPay = (reel) => 70 * actOf(reel);
@@ -183,8 +191,11 @@ export const hasKiln = (reel) => finaleKind(reel) === 'kiln';
 
 export const BLAST_EVERY = 6;
 export const KILN_NEED = 3;
-// the great kiln breathes on every sixth frame of its reel
-export const blastAt = (step) => step % BLAST_EVERY === 0 && step % SHOTS_PER_REEL !== 0;
+// the great kiln breathes on every sixth frame of its reel, every fourth once it's angry
+export const blastAt = (step) => {
+  const f = step % SHOTS_PER_REEL;
+  return f !== 0 && (f >= PHASE2_AT ? f % 4 === 0 : f % BLAST_EVERY === 0);
+};
 export const firingBonus = (reel, pots) => (pots >= KILN_NEED ? 1000 * actOf(reel) : 300 * pots);
 
 // ------------------------------------------------------------------ conditions
@@ -233,7 +244,7 @@ export const shutterFor = (s) =>
 export const ambientHeat = (reel) => (reel >= 4 ? 1.6 : reel >= 3 ? 1.35 : 1.1);
 const COND_HEAT = { humid: 0.85, draught: 0.6, heatwave: 1.4 };
 const ambientFor = (s, reel) =>
-  ambientHeat(reel) * (s.perks.brick ? 0.75 : 1) * (s.coolStudio ? 0.9 : 1) * (COND_HEAT[s.cond] || 1);
+  ambientHeat(reel) * (s.perks.brick ? 0.75 : 1) * (hasSet(s, 'wet') ? 0.9 : 1) * (s.coolStudio ? 0.9 : 1) * (COND_HEAT[s.cond] || 1);
 
 export function phaseAt(col, step) {
   if (col.tile === T.PRESS) return (col.phase0 + step) % PRESS_CYCLE;
@@ -416,7 +427,7 @@ function placeCues(state, from) {
     if (c.cueDone) continue;
     c.cueDone = true;
     if (!hasDirector(reelOf(i)) || c.tile !== T.FLOOR || c.item || i < (state.start || 0) + RUNWAY) continue;
-    if (i - (state.lastCue || -99) < 4 || hash(state.seed, i, 7) > 0.42) continue;
+    if (i - (state.lastCue || -99) < (lateIn(i) ? 2 : 4) || hash(state.seed, i, 7) > (lateIn(i) ? 0.7 : 0.42)) continue;
     const prev = cols[i - 1];
     const h = hash(state.seed, i, 8);
     // a leap cue needs plain floor to take off from
@@ -473,7 +484,7 @@ function placeFalls(state, from) {
     if (c.fallDone) continue;
     c.fallDone = true;
     if (!hasGallery(reelOf(i)) || c.tile !== T.FLOOR || c.item || i < (state.start || 0) + RUNWAY) continue;
-    if (i - (state.lastFall || -99) < 3 || hash(state.seed, i, 23) > 0.6) continue;
+    if (i - (state.lastFall || -99) < (lateIn(i) ? 2 : 3) || hash(state.seed, i, 23) > (lateIn(i) ? 0.8 : 0.6)) continue;
     c.fall = true;
     state.lastFall = i;
   }
@@ -587,15 +598,32 @@ export const PERKS = [
   { id: 'cushion', name: 'Clay cushion', text: 'Once a reel, a hit costs no clay.' },
 ];
 export const perkInfo = (id) => PERKS.find((p) => p.id === id);
+// Every tool belongs to a family. Carry two of a family for its set bonus,
+// three for a stronger one.
+export const FAMILIES = {
+  wet: { name: 'Wet hands', tools: ['sponge', 'glazer', 'brick', 'gloves'], two: 'the kiln warms you 10% slower', three: 'every water drop pays 25' },
+  tough: { name: 'Tough clay', tools: ['apron', 'spare', 'cushion', 'knees'], two: 'a fresh glaze coat at every finale', three: 'a pellet back at the start of every act' },
+  flair: { name: 'Showmanship', tools: ['pin', 'stamp', 'mallet', 'metronome'], two: 'flourishes pay half again', three: 'your streak climbs a frame sooner' },
+  trade: { name: 'The trade', tools: ['thumb', 'steady', 'oilcan', 'megaphone'], two: "each reel's job pays half again", three: 'pots pay a quarter more' },
+};
+export const familyOf = (id) => Object.keys(FAMILIES).find((f) => FAMILIES[f].tools.includes(id)) || null;
+export const setCount = (s, fam) => FAMILIES[fam].tools.filter((t) => s.perks?.[t]).length;
+export const hasSet = (s, fam, n = 2) => setCount(s, fam) >= n;
+// tools that only matter against one boss
+const BOSS_TOOL = { oilcan: 'pugmill', megaphone: 'director' };
 
 // The tools on offer in this take's next draft, never one you already carry.
 // Seeded, so a replayed take offers the same draft. `nonce` redraws for a reroll.
 export function perkOffer(s, nonce = 0) {
   const r = makeRng((s.seed ^ Math.imul(s.draftNo + 17, 0x85ebca6b) ^ Math.imul(nonce + 1, 0xc2b2ae35)) >>> 0);
   const reel = reelOf(s.step);
-  // the oil can and megaphone only help against a finale that's still to come
-  const ahead = (p) =>
-    s.mode === 'endless' || (p === 'oilcan' ? reel < CAMPAIGN_REELS : p === 'megaphone' ? reel < 6 || reel === 8 : true);
+  // a boss's tool only helps against a finale that's still to come in this take
+  const coming = (kind) => {
+    if (s.mode === 'endless') return true;
+    for (let r = reel; r <= CAMPAIGN_REELS; r++) if (finaleKind(r) === kind) return true;
+    return false;
+  };
+  const ahead = (p) => (BOSS_TOOL[p] ? coming(BOSS_TOOL[p]) : true);
   const pool = PERKS.filter((p) => !s.perks[p.id] && ahead(p.id));
   const out = [];
   while (out.length < s.draftSize && pool.length) out.push(pool.splice(r.int(pool.length), 1)[0].id);
@@ -615,8 +643,39 @@ export function takePerk(s, id) {
   return true;
 }
 
-export const streakStep = (s) => (s.perks?.metronome ? 6 : 8);
+export const streakStep = (s) => (s.perks?.metronome ? 6 : 8) - (s.perks && hasSet(s, 'flair', 3) ? 1 : 0);
 export const streakOf = (s) => comboMult(s.clean, streakStep(s));
+
+// ------------------------------------------------------------------ dares
+
+// On the tool draft you can take a dare for the coming reel. Keep it and it
+// pays; break it and you miss the tool pick after that reel.
+export const DARES = [
+  { id: 'dry', name: 'No water', text: "Don't drink a single water drop", pay: 1 },
+  { id: 'quick', name: 'Quick hands', text: 'Never let the shutter fire on its own', pay: 1 },
+  { id: 'clean', name: 'Untouched', text: 'Get through without a single hit', pay: 1.5 },
+  { id: 'round', name: 'Stay round', text: 'Never go flat', pay: 0.75 },
+  { id: 'hot', name: 'Run hot', text: 'End the reel leather-hard or hotter', pay: 1.5 },
+  { id: 'potter', name: 'Fire a pot', text: 'Fire a pot at the ware board', pay: 1.25 },
+];
+export const dareInfo = (id) => DARES.find((d) => d.id === id);
+// harder dares pay more
+export const darePay = (reel, id) => Math.round(400 * actOf(reel) * (DARES.find((d) => d.id === id)?.pay || 1));
+
+// the dare on offer for the reel about to start, or null
+export function dareOffer(s) {
+  if ((s.mode !== 'campaign' && s.mode !== 'endless') || s.script) return null;
+  const reel = reelOf(s.step);
+  // the slip-caster and the falling gallery need a pancake
+  const pool = DARES.filter((d) => !(d.id === 'round' && (hasCaster(reel) || hasGallery(reel))));
+  return pool[Math.floor(hash(s.seed, reel, 31) * pool.length)].id;
+}
+export function takeDare(s, on = true) {
+  const id = dareOffer(s);
+  if (!id) return false;
+  s.dare = on ? { id, reel: reelOf(s.step), broken: false, pots: 0 } : null;
+  return true;
+}
 
 // ------------------------------------------------------------------ the shop
 
@@ -645,6 +704,9 @@ export function wagesFor(s, upg = {}) {
     6 * s.escapes +
     5 * (s.ovations || 0) +
     (s.firings || 0) * 10 +
+    8 * (s.perfectCasts || 0) +
+    8 * (s.showsSaved || 0) +
+    3 * (s.daresWon || 0) +
     s.grades.length +
     grades +
     (s.won ? 25 : 0);
@@ -740,6 +802,9 @@ export function newRun(seed = (Math.random() * 2 ** 32) >>> 0, opts = {}) {
     catches: 0,
     perfectCasts: 0,
     showsSaved: 0,
+    dare: null,
+    daresWon: 0,
+    daresLost: 0,
     spots: [],
     posed: [],
     // tool drafts owed: one after every reel, two per act you skip ahead, one from the apprentice
@@ -1029,7 +1094,7 @@ export function shoot(s, choice, quick = 0) {
           } else {
             const perfect = s.heat >= (P.gloves ? PERFECT_HEAT - 6 : PERFECT_HEAT);
             const condPot = s.cond === 'heatwave' ? 1.5 : s.cond === 'draught' ? 2 / 3 : 1;
-            const pts = Math.round(potValue(t, s.glaze, reel) * (P.thumb ? 1.5 : 1) * (perfect ? 1.5 : 1) * condPot);
+            const pts = Math.round(potValue(t, s.glaze, reel) * (P.thumb ? 1.5 : 1) * (hasSet(s, 'trade', 3) ? 1.25 : 1) * (perfect ? 1.5 : 1) * condPot);
             if (!s.kiln) s.mass -= 1; // the great kiln fires them from its own clay
             s.pots.push({ tier: t, glazed: s.glaze, reel, heat: Math.round(s.heat), perfect });
             if (s.kiln) s.kiln.pots++;
@@ -1050,6 +1115,7 @@ export function shoot(s, choice, quick = 0) {
       s.heat -= cool;
       col.item = null;
       ev.push({ k: 'drink', cool });
+      if (hasSet(s, 'wet', 3)) pay('wetset', 25);
       if (dry) {
         // quenching bone-dry clay: a thrill, and a thermal shock unless you spread out
         pay('quench', 40);
@@ -1150,7 +1216,7 @@ export function shoot(s, choice, quick = 0) {
     for (const k of showy) if (!fl.kinds.includes(k)) fl.kinds.push(k);
     if (fl.kinds.length >= 3) {
       s.flourishes++;
-      pay('flourish', 150, { kinds: fl.kinds.slice() });
+      pay('flourish', hasSet(s, 'flair') ? 225 : 150, { kinds: fl.kinds.slice() });
       fl.kinds = [];
     }
   }
@@ -1176,10 +1242,12 @@ export function shoot(s, choice, quick = 0) {
   // the pugmill: grinds on, lunges at mistakes, falls back from a flourish
   const b = s.boss;
   if (b) {
-    b.gap -= pugGrind(s, reel);
+    const late = lateIn(s.pos);
+    b.gap -= pugGrind(s, reel) * (late ? 1.5 : 1);
     if (!choice) b.gap -= 1;
     if (hurt) b.gap -= 2;
-    if (ev.some((e) => SHOWY.has(e.k))) b.gap += 1;
+    // once it's angry a flourish shoves it back twice as far
+    if (ev.some((e) => SHOWY.has(e.k))) b.gap += late ? 2 : 1;
     b.gap = Math.min(PUG_MAX, b.gap);
     if (b.gap <= 0) {
       lose(2, 'bite');
@@ -1206,6 +1274,26 @@ export function shoot(s, choice, quick = 0) {
   s.score += gained;
   ev.push({ k: 'shot', pts: gained, auto: !choice });
 
+  // a finale's last third: the boss gets serious
+  if (s.pos % SHOTS_PER_REEL === PHASE2_AT && (s.boss || s.director || s.kiln || s.caster || s.gallery)) {
+    ev.push({ k: 'phase2', kind: finaleKind(reelOf(s.pos)) });
+  }
+
+  // the dare for this reel
+  const dare = s.dare;
+  if (dare && dare.reel === reel && !dare.broken) {
+    if (ev.some((e) => e.k === 'bank')) dare.pots++;
+    const broke =
+      (dare.id === 'dry' && ev.some((e) => e.k === 'drink')) ||
+      (dare.id === 'quick' && !choice) ||
+      (dare.id === 'clean' && hurt > 0) ||
+      (dare.id === 'round' && !s.inAir && s.form === 'flat');
+    if (broke) {
+      dare.broken = true;
+      ev.push({ k: 'dareBroken', id: dare.id });
+    }
+  }
+
   // this reel's commission
   const job = s.commission;
   if (job && !job.done && job.reel === reel) {
@@ -1214,7 +1302,7 @@ export function shoot(s, choice, quick = 0) {
     if (job.prog >= job.need) {
       job.prog = job.need;
       job.done = true;
-      const pts = commissionReward(reel);
+      const pts = Math.round(commissionReward(reel) * (hasSet(s, 'trade') ? 1.5 : 1));
       s.score += pts;
       s.jobs++;
       ev.push({ k: 'commission', pts, text: job.text });
@@ -1432,6 +1520,18 @@ function endReel(s, reel, ev) {
     ev.push({ k: 'showEnd', pts, saved: s.gallery.saved, smashed: s.gallery.smashed });
     s.gallery = null;
   }
+  let forfeit = false;
+  if (s.dare && s.dare.reel === reel) {
+    const d = s.dare;
+    const kept = d.id === 'hot' ? !d.broken && tierOf(s.heat) >= 1 : d.id === 'potter' ? d.pots > 0 : !d.broken;
+    const pts = kept ? darePay(reel, d.id) : 0;
+    s.score += pts;
+    if (kept) s.daresWon++;
+    else s.daresLost++;
+    forfeit = !kept;
+    ev.push({ k: 'dare', id: d.id, won: kept, pts });
+    s.dare = null;
+  }
   if (s.mode === 'campaign' && reel >= CAMPAIGN_REELS) {
     s.won = true;
     s.alive = false;
@@ -1449,10 +1549,16 @@ function endReel(s, reel, ev) {
   if (hasGallery(next)) s.gallery = { saved: 0, smashed: 0 };
   s.cond = conditionFor(s.seed, next);
   s.cushionUsed = false;
-  if (s.perks.glazer && !s.glaze) {
+  if ((s.perks.glazer || (hasSet(s, 'tough') && finaleKind(next))) && !s.glaze) {
     s.glaze = true;
     ev.push({ k: 'glaze', fresh: true });
   }
-  s.draftsOwed++;
-  ev.push({ k: 'reel', reel: next, job: s.commission.text, finale: finaleKind(next), cond: s.cond });
+  // tough clay, three of a set: a pellet back as each act begins
+  if (hasSet(s, 'tough', 3) && (next - 1) % 3 === 0 && s.mass < s.maxMass) {
+    s.mass++;
+    ev.push({ k: 'mend' });
+  }
+  // a broken dare costs the tool pick after the reel
+  if (!forfeit) s.draftsOwed++;
+  ev.push({ k: 'reel', reel: next, job: s.commission.text, finale: finaleKind(next), cond: s.cond, forfeit });
 }

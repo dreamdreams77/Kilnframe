@@ -59,12 +59,15 @@ export function demoPick(s) {
   if (c1.fall && s.gallery) return 'flat';
   if (c1.tile === T.VAT) return s.glaze ? 'flat' : 'ball';
   if (c1.tile === T.POLE || c1.tile === T.SLOT) return 'coil';
-  if (c1.tile === T.GAP && c2.tile === T.GAP) return 'spring';
-  if (c1.tile === T.BEETLE && !c1.dead) return 'spring';
+  // a leap passes over the next two frames: not under a mould or a falling pot
+  const clearAir = (k) => !(s.caster && ahead(k).mould && ahead(k).mould !== 'spring') && !(s.gallery && ahead(k).fall);
+  const leapOk = clearAir(1) && clearAir(2) && !(s.caster && c3.mould === 'spring');
+  if (c1.tile === T.GAP && c2.tile === T.GAP) return leapOk ? 'spring' : 'coil';
+  if (c1.tile === T.BEETLE && !c1.dead && leapOk) return 'spring';
   if (c1.tile === T.TRIM) return trimLow(phase(1)) ? 'spring' : 'flat';
   if (c1.tile === T.WHEEL && wheelSpinning(phase(1))) return 'ball';
   if (c1.tile === T.GAP || c1.tile === T.WIRE || c1.tile === T.PRESS || c1.tile === T.BOARD) return 'flat';
-  if (c1.tile === T.VENT && phase(1) === 2 && c2.tile !== T.POLE && c2.tile !== T.WIRE && c3.tile !== T.GAP) return 'spring';
+  if (c1.tile === T.VENT && phase(1) === 2 && leapOk && c2.tile !== T.POLE && c2.tile !== T.WIRE && c3.tile !== T.GAP) return 'spring';
   // the great kiln breathes every sixth frame: brace for it
   if (s.kiln && (s.step + 1) % 6 === 0) return 'flat';
   return 'ball';

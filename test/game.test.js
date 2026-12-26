@@ -789,3 +789,58 @@ test('the idle replay keeps quiet: no shot sounds while nobody is playing', () =
   assert.ok(game.leader?.attract || game.mode === 'title');
   assert.equal(shotsHeard.length, 0);
 });
+
+// shoot until the take reaches `step`, refusing to spin if the game leaves play
+function shootTo(game, s, step, form = 'ball') {
+  for (let guard = 0; s.step < step && s.alive; guard++) {
+    assert.ok(guard < 400 && game.mode === 'play', `stuck in ${game.mode} at ${s.step}`);
+    game.press(typeof form === 'function' ? form(s) : form);
+  }
+}
+
+test('the draft offers a dare for the next reel: taking it keeps the draft open, a tool closes it', () => {
+  const { game, wait } = rig();
+  game.choose('act1');
+  wait(0.5);
+  const s = game.run;
+  flatten(s, 300);
+  shootTo(game, s, SHOTS_PER_REEL);
+  wait(1);
+  const items = game.menu().items;
+  const dare = items.find((i) => i.id === 'dare');
+  assert.ok(dare && !dare.on && /^Take a dare/.test(dare.label));
+  game.sel = items.indexOf(dare);
+  game.press('ball');
+  assert.equal(game.mode, 'draft', 'the dare keeps the draft open');
+  assert.equal(s.dare.reel, 2);
+  assert.ok(game.menu().items.find((i) => i.id === 'dare').on);
+  game.press('ball'); // and again drops it
+  assert.equal(s.dare, null);
+  game.press('ball');
+  game.sel = 0;
+  game.press('ball'); // take a tool
+  assert.equal(game.mode, 'play');
+  assert.equal(s.dare.reel, 2, 'the dare rides into the reel');
+});
+
+test('a kept dare pays and the draft follows; a broken one costs the tool pick', () => {
+  // the kiln is kept from firing Slip so the reel can be played out with one shape
+  const cool = (f) => (s) => ((s.heat = 10), typeof f === 'function' ? f(s) : f);
+  for (const [id, form, kept] of [['round', cool('ball'), true], ['round', cool((s) => (s.step === SHOTS_PER_REEL + 3 ? 'flat' : 'ball')), false]]) {
+    const { game, wait } = rig();
+    game.choose('act1');
+    wait(0.5);
+    const s = game.run;
+    flatten(s, 300);
+    shootTo(game, s, SHOTS_PER_REEL);
+    wait(1);
+    game.sel = 0;
+    game.press('ball');
+    assert.equal(game.mode, 'play');
+    s.dare = { id, reel: 2, broken: false, pots: 0 };
+    shootTo(game, s, 2 * SHOTS_PER_REEL, form);
+    assert.ok(s.alive);
+    assert.equal(s.daresWon, kept ? 1 : 0);
+    assert.equal(game.mode, kept ? 'draft' : 'play');
+  }
+});

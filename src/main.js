@@ -4,6 +4,7 @@ import { Game } from './game.js';
 import { View, W, H } from './render.js';
 import { Sound } from './audio.js';
 import { Flipbook } from './flipbook.js';
+import { lateIn } from './rules.js';
 
 const canvas = document.getElementById('game');
 const params = new URLSearchParams(location.search);
@@ -419,7 +420,9 @@ function frame() {
     if (game.run.step > game.run.start) flip.capture(canvas);
   }
   const s = game.run;
-  const tension = s.boss ? Math.max(0, 1 - s.boss.gap / 7) : s.kiln || s.caster || s.gallery ? 0.4 : 0;
+  // the music presses on harder through a finale's last stretch
+  const late = (s.boss || s.director || s.kiln || s.caster || s.gallery) && lateIn(s.pos) ? 0.3 : 0;
+  const tension = Math.min(1, (s.boss ? Math.max(0, 1 - s.boss.gap / 7) : s.kiln || s.caster || s.gallery ? 0.4 : 0) + late);
   sound.score(ui.theme, tension, game.mode === 'paused');
   requestAnimationFrame(frame);
 }

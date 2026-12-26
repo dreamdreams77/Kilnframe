@@ -46,6 +46,18 @@ import {
   benchCode,
   parseBench,
   EDIT_TILES,
+  PHASE2_AT,
+  lateIn,
+  DARES,
+  dareOffer,
+  takeDare,
+  darePay,
+  FAMILIES,
+  familyOf,
+  hasSet,
+  streakStep,
+  hasCaster,
+  hasPugmill,
 } from '../src/rules.js';
 
 // Put a hand-made strip of columns in front of Slip.
@@ -1181,4 +1193,207 @@ test('old bench codes still read, and the new tiles have codes', () => {
     [T.FLOOR, T.VAT, T.SPOT],
   );
   assert.ok(parseBench('KF1-FFWFFGFFUFFFR2FFFEFFFFH1FFFB'));
+});
+
+
+// ------------------------------------------------------------ tenth take: the last stretch, dares, tool families
+
+const plainCols = (n) => Array.from({ length: n }, () => ({ tile: T.FLOOR, item: null, phase0: 0 }));
+
+test('the last stretch: moulds every third frame and blasts every fourth in a finale reel\'s last third', () => {
+  const moulds = [];
+  const blasts = [];
+  for (let f = 0; f < SHOTS_PER_REEL; f++) {
+    if (mouldAt(11 * SHOTS_PER_REEL + f)) moulds.push(f);
+    if (blastAt(8 * SHOTS_PER_REEL + f)) blasts.push(f);
+  }
+  assert.deepEqual(moulds, [4, 8, 12, 16, 20, 24, 28, 33, 36, 39, 42, 45]);
+  assert.deepEqual(blasts, [6, 12, 18, 24, 30, 32, 36, 40, 44]);
+  assert.ok(!lateIn(PHASE2_AT - 1) && lateIn(PHASE2_AT) && lateIn(SHOTS_PER_REEL - 1) && !lateIn(SHOTS_PER_REEL));
+});
+
+test('the boss announces the last stretch once, and only in a finale reel', () => {
+  for (const reel of [3, 5, 12]) {
+    const s = newRun(3, { startReel: reel });
+    s.cols = plainCols(reel * SHOTS_PER_REEL + 10);
+    s.step = s.pos = (reel - 1) * SHOTS_PER_REEL + PHASE2_AT - 3;
+    let n = 0;
+    for (let k = 0; k < 6; k++) {
+      shoot(s, 'ball');
+      n += s.last.filter((e) => e.k === 'phase2').length;
+    }
+    assert.equal(n, isFinale(reel) ? 1 : 0, `reel ${reel}`);
+  }
+});
+
+test('the last stretch crowds in more cues and falling pots, and the pugmill grinds faster', () => {
+  let cueEarly = 0, cueLate = 0, fallEarly = 0, fallLate = 0;
+  for (let seed = 1; seed <= 40; seed++) {
+    const s = newRun(seed, { startReel: 4 });
+    column(s, 6 * SHOTS_PER_REEL + 4);
+    const g = newRun(seed, { startReel: 13 });
+    column(g, 15 * SHOTS_PER_REEL + 4);
+    for (let f = 8; f < SHOTS_PER_REEL; f++) {
+      const late = f >= PHASE2_AT;
+      if (s.cols[5 * SHOTS_PER_REEL + f].cue) late ? cueLate++ : cueEarly++;
+      if (g.cols[14 * SHOTS_PER_REEL + f].fall) late ? fallLate++ : fallEarly++;
+    }
+  }
+  // the late third is 16 frames, the early part 24: compare rates
+  assert.ok(cueLate / 16 > (cueEarly / 24) * 1.3, `cues ${cueEarly} early, ${cueLate} late`);
+  assert.ok(fallLate / 16 > (fallEarly / 24) * 1.2, `falls ${fallEarly} early, ${fallLate} late`);
+  const grind = (pos) => {
+    const s = newRun(2, { startReel: 3 });
+    s.cols = plainCols(4 * SHOTS_PER_REEL);
+    s.step = s.pos = pos;
+    s.boss.gap = 5;
+    shoot(s, 'ball');
+    return 5 - s.boss.gap;
+  };
+  assert.ok(grind(2 * SHOTS_PER_REEL + PHASE2_AT + 2) > grind(2 * SHOTS_PER_REEL + 10) * 1.4);
+});
+
+test('a dare is offered on campaign drafts, never "stay round" against the caster or the gallery', () => {
+  assert.equal(dareOffer(newRun(1, { mode: 'rehearsal' })), null);
+  for (let seed = 1; seed <= 80; seed++) {
+    for (const reel of [2, 9, 12, 15]) {
+      const s = newRun(seed, { startReel: reel });
+      const id = dareOffer(s);
+      assert.ok(DARES.some((d) => d.id === id));
+      if (hasCaster(reel) || hasGallery(reel)) assert.notEqual(id, 'round');
+    }
+  }
+});
+
+// run a dare through one plain reel, with `play` choosing each shot
+function dareReel(id, play, setup = () => {}) {
+  const s = newRun(7, { startReel: 2 });
+  s.cols = plainCols(3 * SHOTS_PER_REEL + 10);
+  s.step = s.pos = SHOTS_PER_REEL;
+  s.draftsOwed = 0;
+  s.dare = { id, reel: 2, broken: false, pots: 0 };
+  setup(s);
+  const ev = [];
+  while (reelOf(s.step) === 2 && s.alive) {
+    shoot(s, play(s), 0.5);
+    ev.push(...s.last);
+  }
+  return { s, ev, result: ev.find((e) => e.k === 'dare'), reel: ev.find((e) => e.k === 'reel') };
+}
+
+test('dares: keep one and it pays; break one and you miss the tool pick after the reel', () => {
+  const kept = dareReel('quick', () => 'ball');
+  assert.ok(kept.result.won);
+  assert.equal(kept.result.pts, darePay(2, 'quick'));
+  assert.ok(darePay(2, 'clean') > darePay(2, 'quick') && darePay(2, 'quick') > darePay(2, 'round'));
+  assert.equal(kept.s.daresWon, 1);
+  assert.equal(kept.s.draftsOwed, 1);
+  // the shutter fired on its own once
+  const auto = dareReel('quick', (s) => (s.pos === SHOTS_PER_REEL + 20 ? null : 'ball'));
+  assert.ok(!auto.result.won);
+  assert.ok(auto.ev.some((e) => e.k === 'dareBroken'));
+  assert.equal(auto.s.draftsOwed, 0);
+  assert.equal(auto.reel.forfeit, true);
+  // going flat breaks "stay round"
+  assert.ok(!dareReel('round', (s) => (s.pos === SHOTS_PER_REEL + 5 ? 'flat' : 'ball')).result.won);
+  assert.ok(dareReel('round', () => 'ball').result.won);
+  // drinking a drop breaks "no water"
+  const wet = dareReel('dry', () => 'ball', (s) => (s.cols[SHOTS_PER_REEL + 6].item = 'drop'));
+  assert.ok(!wet.result.won);
+  // a hit breaks "untouched"
+  const hit = dareReel('clean', () => 'ball', (s) => (s.cols[SHOTS_PER_REEL + 6] = { tile: T.WIRE, item: null, phase0: 0 }));
+  assert.ok(!hit.result.won);
+  // "run hot" is judged on the last frame
+  assert.ok(dareReel('hot', () => 'ball', (s) => (s.heat = 45)).result.won);
+  assert.ok(!dareReel('hot', () => 'ball', (s) => (s.coolStudio = true, s.heat = 0, s.perks.brick = 1)).result.won);
+  // "fire a pot" needs a pot from the ware board
+  assert.ok(!dareReel('potter', () => 'ball').result.won);
+});
+
+test('taking and dropping a dare on the draft', () => {
+  const s = newRun(4, { startReel: 4 });
+  assert.ok(takeDare(s));
+  assert.equal(s.dare.reel, 4);
+  assert.equal(s.dare.id, dareOffer(s));
+  takeDare(s, false);
+  assert.equal(s.dare, null);
+  assert.equal(takeDare(newRun(4, { mode: 'rehearsal' })), false);
+});
+
+test('every tool is in exactly one family, and families make sets', () => {
+  for (const p of PERKS) assert.ok(familyOf(p.id), p.id);
+  const all = Object.values(FAMILIES).flatMap((f) => f.tools);
+  assert.equal(all.length, PERKS.length);
+  assert.equal(new Set(all).size, PERKS.length);
+  const s = newRun(1);
+  s.perks.pin = 1;
+  assert.ok(!hasSet(s, 'flair'));
+  s.perks.stamp = 1;
+  assert.ok(hasSet(s, 'flair') && !hasSet(s, 'flair', 3));
+  assert.equal(streakStep(s), 8);
+  s.perks.metronome = 1;
+  assert.equal(streakStep(s), 5);
+});
+
+test('set bonuses: wet hands cools the kiln, the trade pays jobs more, tough clay glazes you for finales', () => {
+  const heatAfter = (perks) => {
+    const s = newRun(1, { startReel: 4 });
+    s.cols = plainCols(5 * SHOTS_PER_REEL);
+    s.step = s.pos = 3 * SHOTS_PER_REEL + 10;
+    Object.assign(s.perks, perks);
+    s.heat = 10;
+    shoot(s, 'ball');
+    return s.heat;
+  };
+  assert.ok(heatAfter({ sponge: 1, gloves: 1 }) < heatAfter({ sponge: 1 }));
+  // the trade: the job pays half again
+  const job = (perks) => {
+    const s = newRun(1, { startReel: 2 });
+    Object.assign(s.perks, perks);
+    s.cols = plainCols(3 * SHOTS_PER_REEL);
+    s.step = s.pos = SHOTS_PER_REEL + 5;
+    s.commission = { ...s.commission, ev: 'clean', need: 1, prog: 0, done: false, reel: 2 };
+    shoot(s, 'ball');
+    return s.last.find((e) => e.k === 'commission').pts;
+  };
+  assert.equal(job({ steady: 1, thumb: 1 }), Math.round(job({ steady: 1 }) * 1.5));
+  // tough clay: a glaze coat for the finale, and with three, a pellet back as an act begins
+  const s = newRun(1, { startReel: 2 });
+  Object.assign(s.perks, { apron: 1, knees: 1, cushion: 1 });
+  s.cols = plainCols(4 * SHOTS_PER_REEL);
+  s.step = s.pos = 3 * SHOTS_PER_REEL - 1;
+  s.mass = 2;
+  s.glaze = false;
+  shoot(s, 'ball');
+  assert.ok(s.last.some((e) => e.k === 'mend'));
+  assert.equal(s.mass, 3);
+  const f = newRun(1, { startReel: 2 });
+  Object.assign(f.perks, { apron: 1, knees: 1 });
+  f.cols = plainCols(4 * SHOTS_PER_REEL);
+  f.step = f.pos = 2 * SHOTS_PER_REEL - 1;
+  f.glaze = false;
+  shoot(f, 'ball');
+  assert.ok(f.glaze, 'glazed going into the pugmill reel');
+});
+
+test("a boss's tool is only offered while that boss is still to come", () => {
+  for (let seed = 1; seed <= 120; seed++) {
+    const late = newRun(seed, { startReel: 7 });
+    late.draftsOwed = 1;
+    const offers = perkOffer(late);
+    assert.ok(!offers.includes('oilcan') && !offers.includes('megaphone'), `seed ${seed}: ${offers}`);
+  }
+  let seen = false;
+  for (let seed = 1; seed <= 60 && !seen; seed++) seen = perkOffer(newRun(seed, { startReel: 1 })).includes('oilcan');
+  assert.ok(seen, 'the oil can still turns up before the pugmill');
+  assert.ok(hasPugmill(3));
+});
+
+test('the new bosses and dares pay kiln coins too', () => {
+  const s = newRun(1);
+  const base = wagesFor(s);
+  s.perfectCasts = 1;
+  s.showsSaved = 1;
+  s.daresWon = 2;
+  assert.equal(wagesFor(s), base + 8 + 8 + 6);
 });
