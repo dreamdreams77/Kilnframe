@@ -16,6 +16,20 @@ export const HELP = [
     ],
   },
   {
+    title: 'Hearts, ropes and a helping hand',
+    lines: [
+      'The hearts at the top left are Slip\'s clay: each hit takes one or two.',
+      'A clay heart on the bench gives two back (or points when you are full).',
+      'From reel 3 some gaps are three wide with a rope at the edge: SPRING to',
+      'grab it, then SPRING again on the way across to climb for points.',
+      '',
+      'The chalk tag over what\'s coming names the shapes that get you through',
+      'and the matching pebble glows. Options: Difficulty (Beginner gives a',
+      'longer shutter, a cooler kiln and catches your first hit each reel),',
+      'Shape hints, Shutter speed, and Film (smooth or stop-motion).',
+    ],
+  },
+  {
     title: 'The kiln is always on',
     lines: [
       'Heat hardens Slip, and harder clay scores more: x1 soft, x2 leather-hard,',

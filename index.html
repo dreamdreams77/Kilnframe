@@ -57,68 +57,130 @@
         height: 100%;
         cursor: pointer;
       }
+      /* The shape buttons: chunky clay pebbles in two thumb pads. Left thumb: the
+         coil over the ball (the shape you pick most, nearest the thumb). Right
+         thumb: spring (up) over flat (down), the same way the swipes go. */
       .controls {
         display: flex;
-        gap: 14px;
+        gap: 28px;
         justify-content: center;
-        align-items: center;
-        width: min(100vw, 820px);
-        padding: 0 12px;
+        align-items: flex-end;
+        width: min(100vw, 860px);
+        padding: 0 14px;
+      }
+      .pad {
+        display: flex;
+        gap: 14px;
       }
       .form {
         flex: 1;
-        max-width: 190px;
-        height: 76px;
+        width: 150px;
+        max-width: 170px;
+        height: 78px;
         border: 0;
-        border-radius: 40px 44px 38px 42px / 38px 40px 44px 40px;
+        border-radius: 46% 54% 44% 56% / 52% 46% 54% 48%;
         color: #fff6e6;
-        font: 900 17px/1 'Arial Rounded MT Bold', 'Nunito', system-ui, sans-serif;
-        letter-spacing: 0.04em;
-        text-shadow: 0 2px 0 rgba(40, 18, 20, 0.6);
+        font: 900 16px/1 'Arial Rounded MT Bold', 'Nunito', system-ui, sans-serif;
+        letter-spacing: 0.05em;
+        text-shadow: 0 2px 0 rgba(40, 18, 20, 0.5);
         box-shadow:
-          inset 6px -8px 14px rgba(0, 0, 0, 0.28),
-          inset -6px 8px 12px rgba(255, 240, 220, 0.35),
-          0 6px 0 rgba(0, 0, 0, 0.35);
-        transition: transform 70ms ease-out;
+          inset 7px -9px 14px rgba(0, 0, 0, 0.3),
+          inset -6px 8px 12px rgba(255, 240, 220, 0.38),
+          0 6px 0 rgba(0, 0, 0, 0.32),
+          0 10px 18px rgba(0, 0, 0, 0.3);
+        transition:
+          transform 90ms ease-out,
+          box-shadow 90ms ease-out,
+          filter 120ms;
         position: relative;
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        gap: 4px;
+        gap: 3px;
         touch-action: none;
+        cursor: pointer;
+      }
+      /* clay grain on every pebble */
+      .form::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        background:
+          radial-gradient(circle at 22% 30%, rgba(255, 255, 255, 0.16) 0 1.5px, transparent 2px) 0 0 / 13px 11px,
+          radial-gradient(circle at 70% 60%, rgba(0, 0, 0, 0.13) 0 1.2px, transparent 1.8px) 0 0 / 9px 12px;
+        pointer-events: none;
       }
       /* a slightly bigger target than the button you see, so a thumb that lands
          just off the edge (or between two buttons) still counts */
       .form::after {
         content: '';
         position: absolute;
-        inset: -8px;
+        inset: -9px;
         border-radius: 50px;
       }
+      /* the cream symbol pressed into the clay */
+      .form .ico {
+        width: 30px;
+        height: 30px;
+        display: none;
+        filter: drop-shadow(0 -1px 0 rgba(0, 0, 0, 0.25)) drop-shadow(0 1px 0 rgba(255, 255, 255, 0.35));
+      }
+      body[data-mode='play'] .form .ico,
+      body[data-mode='clapping'] .form .ico {
+        display: block;
+      }
+      .form .lbl {
+        position: relative;
+      }
       .form small {
-        font-size: 11px;
-        opacity: 0.8;
+        font-size: 10px;
+        opacity: 0.75;
         letter-spacing: 0.08em;
       }
       .form.ball {
-        background: radial-gradient(circle at 65% 30%, #e08a63, #c4643e 55%, #8f4128);
+        background: radial-gradient(circle at 62% 28%, #e6935f, #c8693d 55%, #8f4426);
       }
       .form.flat {
-        background: radial-gradient(circle at 65% 30%, #5fb8b0, #2f8f88 55%, #1d5f5a);
+        background: radial-gradient(circle at 62% 28%, #7ea4dc, #4a6fae 55%, #2f4a7a);
       }
       .form.spring {
-        background: radial-gradient(circle at 65% 30%, #f3cf6d, #e0a93a 55%, #a87418);
+        background: radial-gradient(circle at 62% 28%, #f6b562, #e08a32 55%, #a85a1a);
       }
       .form.coil {
-        background: radial-gradient(circle at 65% 30%, #b88fd0, #8a5fa8 55%, #5c3a75);
+        background: radial-gradient(circle at 62% 28%, #8fcbb5, #4f9a86 55%, #2f6a5b);
       }
       .form.blank {
         visibility: hidden;
       }
       .form.hit,
       .form:active {
-        transform: scale(1.08, 0.84) translateY(4px);
+        transform: scale(1.06, 0.86) translateY(5px);
+        box-shadow:
+          inset 7px -9px 14px rgba(0, 0, 0, 0.36),
+          inset -6px 8px 12px rgba(255, 240, 220, 0.3),
+          0 1px 0 rgba(0, 0, 0, 0.32),
+          0 3px 8px rgba(0, 0, 0, 0.3);
+        filter: brightness(1.12);
+      }
+      /* the shape Slip is in now: a cream rim */
+      body[data-mode='play'] .form.on {
+        outline: 3px solid rgba(255, 246, 230, 0.85);
+        outline-offset: 3px;
+      }
+      /* the shape the chalk hint suggests: a soft pulse */
+      body[data-mode='play'] .form.suggest {
+        animation: suggest 0.9s ease-in-out infinite;
+      }
+      @keyframes suggest {
+        0%,
+        100% {
+          filter: brightness(1);
+        }
+        50% {
+          filter: brightness(1.3) saturate(1.15);
+        }
       }
       #pause {
         position: absolute;
@@ -263,48 +325,81 @@
         font: inherit;
         cursor: pointer;
       }
-      /* four buttons on a narrow phone held upright */
-      @media (max-width: 520px) {
+      /* a phone held upright: the picture on top, the two pads down where the
+         thumbs are, with big buttons */
+      @media (orientation: portrait) and (pointer: coarse), (max-width: 520px) {
+        body {
+          justify-content: flex-start;
+          padding-top: max(10px, env(safe-area-inset-top));
+        }
+        .stage {
+          width: 100vw;
+          border-radius: 0;
+        }
         .controls {
-          gap: 8px;
-          padding: 0 8px;
+          margin-top: auto;
+          justify-content: space-between;
+          padding: 0 max(12px, env(safe-area-inset-left)) max(18px, env(safe-area-inset-bottom));
+          width: 100vw;
+          gap: 16px;
+        }
+        .pad {
+          flex-direction: column;
+          gap: 14px;
+          width: min(44vw, 200px);
         }
         .form {
-          font-size: 13px;
-          height: 66px;
-          letter-spacing: 0;
+          width: 100%;
+          max-width: none;
+          height: min(13vh, 92px);
+          font-size: 15px;
+        }
+        .meta {
+          order: -1;
         }
       }
-      /* phones on their side: put the shape buttons over the picture corners */
+      /* a phone on its side: the picture in the middle, a pad in each side
+         margin, so nothing covers the bench */
       @media (orientation: landscape) and (max-height: 520px) {
         body {
           gap: 0;
+          --gut: clamp(92px, 12vw, 150px);
         }
         .stage {
-          width: min(100vw, calc(100vh * 16 / 9));
-          width: min(100vw, calc(100dvh * 16 / 9));
+          width: min(calc(100vw - 2 * var(--gut)), calc(100vh * 16 / 9));
+          width: min(calc(100vw - 2 * var(--gut)), calc(100dvh * 16 / 9));
           border-radius: 0;
         }
         .controls {
           position: fixed;
           left: 0;
           right: 0;
-          bottom: max(8px, env(safe-area-inset-bottom));
+          top: 0;
+          bottom: 0;
           width: 100vw;
           justify-content: space-between;
+          align-items: flex-end;
           pointer-events: none;
-          padding: 0 max(12px, env(safe-area-inset-left));
+          padding: 0 max(6px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
+        }
+        .pad {
+          flex-direction: column;
+          gap: 12px;
+          width: calc(var(--gut) - 14px);
         }
         .form {
           pointer-events: auto;
-          max-width: 120px;
-          height: 64px;
-          opacity: 0.88;
+          width: 100%;
+          max-width: none;
+          height: min(30vh, 96px);
+          font-size: 13px;
+          letter-spacing: 0.02em;
         }
-        .form.ball {
-          margin-right: auto;
+        .form small {
+          display: none;
         }
-        .meta {
+        .meta,
+        .turn {
           display: none;
         }
       }
@@ -333,10 +428,14 @@
     </div>
     <p class="turn">Turn your phone sideways for a bigger picture.</p>
     <div class="controls">
-      <button class="form flat" data-form="flat" aria-label="Flat">▼ FLAT<small>↓ / S</small></button>
-      <button class="form ball" data-form="ball" aria-label="Ball">● BALL<small>→ / D</small></button>
-      <button class="form coil" data-form="coil" aria-label="Coil">◆ COIL<small>← / A</small></button>
-      <button class="form spring" data-form="spring" aria-label="Spring">▲ SPRING<small>↑ / SPACE</small></button>
+      <div class="pad left">
+        <button class="form coil" data-form="coil" aria-label="Coil"><svg class="ico" viewBox="0 0 32 32" aria-hidden="true" fill="#f6ead6" stroke="#f6ead6"><path d="M17.2 16.0 L17.4 16.4 L17.4 16.9 L17.2 17.5 L16.8 18.0 L16.2 18.4 L15.4 18.5 L14.6 18.4 L13.7 18.1 L13.0 17.4 L12.5 16.5 L12.3 15.4 L12.4 14.2 L12.9 13.1 L13.8 12.1 L15.0 11.4 L16.4 11.1 L18.0 11.2 L19.4 11.8 L20.7 12.9 L21.6 14.4 L22.1 16.1 L22.0 18.0 L21.4 19.8 L20.1 21.4 L18.4 22.6 L16.4 23.3 L14.2 23.3 L12.0 22.6 L10.0 21.3 L8.5 19.4 L7.6 17.0 L7.5 14.5 L8.1 11.9 L9.5 9.6 L11.5 7.8 L14.1 6.6 L17.0 6.2 L20.0 6.8 L22.7 8.2 L24.9 10.4 L26.4 13.2 L27.0 16.4 L26.6 19.7 L25.2 22.8 L23.0 25.4" fill="none" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="lbl">COIL</span><small>← / A</small></button>
+        <button class="form ball" data-form="ball" aria-label="Ball"><svg class="ico" viewBox="0 0 32 32" aria-hidden="true" fill="#f6ead6" stroke="#f6ead6"><circle cx="16" cy="16" r="10"/></svg><span class="lbl">BALL</span><small>→ / D</small></button>
+      </div>
+      <div class="pad right">
+        <button class="form spring" data-form="spring" aria-label="Spring"><svg class="ico" viewBox="0 0 32 32" aria-hidden="true" fill="#f6ead6" stroke="#f6ead6"><path d="M16 6l11 17H5z" stroke-linejoin="round"/></svg><span class="lbl">SPRING</span><small>↑ / SPACE</small></button>
+        <button class="form flat" data-form="flat" aria-label="Flat"><svg class="ico" viewBox="0 0 32 32" aria-hidden="true" fill="#f6ead6" stroke="#f6ead6"><path d="M5 9h22L16 25z" stroke-linejoin="round"/></svg><span class="lbl">FLAT</span><small>↓ / S</small></button>
+      </div>
     </div>
     <div class="meta">
       <span>Kilnframe · a stop-motion clay runner</span>

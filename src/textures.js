@@ -105,6 +105,23 @@ export function fingerprintTile(size = 220, seed = 9) {
     g.fillStyle = r() < 0.5 ? 'rgba(40,20,10,0.25)' : 'rgba(255,250,240,0.25)';
     g.fillRect(r() * size, r() * size, 1 + r() * 1.5, 1 + r() * 1.5);
   }
+  // pores and speckle: the grog in hand-worked terracotta, round little pits
+  // with a lit lower lip, as in a close-up of real clay
+  for (let i = 0; i < 420; i++) {
+    const x = r() * size;
+    const y = r() * size;
+    const rr = 0.5 + r() * r() * 1.8;
+    g.fillStyle = `rgba(55,25,12,${(0.25 + r() * 0.3).toFixed(2)})`;
+    g.beginPath();
+    g.arc(x, y, rr, 0, TAU);
+    g.fill();
+    if (rr > 1) {
+      g.fillStyle = 'rgba(255,235,210,0.3)';
+      g.beginPath();
+      g.arc(x + rr * 0.3, y + rr * 0.45, rr * 0.55, 0, Math.PI);
+      g.fill();
+    }
+  }
   return c;
 }
 
@@ -398,6 +415,44 @@ export function contact(g, cx, cy, rx, alpha = 0.35) {
   g.restore();
 }
 
+// A strand of ivy: a wandering stem with leaves in two greens. dir 1 hangs
+// down from (x, y); dir -1 climbs up from it.
+function ivy(g, x, y, len, r, dir) {
+  let px = x;
+  let py = y;
+  g.lineCap = 'round';
+  for (let t = 0; t < len; t += 8) {
+    const nx = px + (r() - 0.5) * 7;
+    const ny = py + dir * 8;
+    g.strokeStyle = '#4a5a2c';
+    g.lineWidth = 1.6;
+    g.beginPath();
+    g.moveTo(px, py);
+    g.lineTo(nx, ny);
+    g.stroke();
+    px = nx;
+    py = ny;
+    if (r() < 0.75) {
+      const side = r() < 0.5 ? -1 : 1;
+      const lx = px + side * (5 + r() * 4);
+      const ly = py + (r() - 0.5) * 4;
+      const sz = 4.5 + r() * 3.5 - (t / len) * 1.5;
+      g.fillStyle = r() < 0.5 ? '#4f7a3a' : '#628f45';
+      g.beginPath();
+      g.moveTo(px, py);
+      g.quadraticCurveTo(lx - side * 1, ly - sz, lx + side * sz * 0.6, ly);
+      g.quadraticCurveTo(lx, ly + sz * 0.9, px, py);
+      g.fill();
+      g.strokeStyle = 'rgba(200,230,150,0.35)';
+      g.lineWidth = 0.8;
+      g.beginPath();
+      g.moveTo(px, py);
+      g.lineTo(lx + side * sz * 0.4, ly);
+      g.stroke();
+    }
+  }
+}
+
 // ------------------------------------------------------------------ layers
 
 export const WALL_W = 1920;
@@ -406,7 +461,8 @@ export const WALL_H = 400;
 export const WINDOWS = [{ x: 260, y: 40, w: 300, h: 210 }, { x: 1340, y: 40, w: 220, h: 210 }];
 export const KILNS = [{ x: 760, y: 150, w: 210, h: 215 }];
 
-const GLAZES = ['#2f8f88', '#e0674f', '#e9b53c', '#4b6cb7', '#7fb069', '#c25b8a', '#f2efe6'];
+// the studio's glazes: mostly blues, teals, sage and cream, with a warm one or two
+const GLAZES = ['#3f6fa8', '#2f8f88', '#5b9a8b', '#e9dcc0', '#4b5fa0', '#7fae96', '#c8763c', '#e9b53c', '#c25b8a'];
 
 function pot(g, tex, x, base, h, w, color, r, kind) {
   const neck = w * (0.35 + r() * 0.25);
@@ -561,9 +617,37 @@ export function wallLayer(tex) {
   const c = makeCanvas(WALL_W, WALL_H);
   const g = c.getContext('2d');
   const r = makeRng(77);
-  // plaster
-  g.fillStyle = '#e9dcc8';
+  // warm, old lime plaster
+  g.fillStyle = '#d6b08a';
   g.fillRect(0, 0, WALL_W, WALL_H);
+  const shadeUp = g.createLinearGradient(0, 0, 0, WALL_H);
+  shadeUp.addColorStop(0, 'rgba(90,50,30,0.28)');
+  shadeUp.addColorStop(0.5, 'rgba(90,50,30,0)');
+  shadeUp.addColorStop(1, 'rgba(90,50,30,0.12)');
+  g.fillStyle = shadeUp;
+  g.fillRect(0, 0, WALL_W, WALL_H);
+  // where the plaster has fallen away, the old brick shows through
+  for (const [bx, by, bw, bh] of [[40, 30, 170, 90], [600, 300, 130, 80], [1010, 20, 250, 70], [1600, 300, 220, 90], [1180, 280, 120, 70]]) {
+    g.save();
+    g.beginPath();
+    g.ellipse(bx + bw / 2, by + bh / 2, bw / 2, bh / 2, 0, 0, TAU);
+    g.clip();
+    g.fillStyle = '#b89a7c';
+    g.fillRect(bx, by, bw, bh);
+    for (let y = by; y < by + bh; y += 15) {
+      const row = Math.round((y - by) / 15);
+      for (let x = bx + (row % 2 ? 0 : 16); x < bx + bw; x += 32) {
+        g.fillStyle = rgb(shade(hex('#a65e3a'), (r() - 0.5) * 0.4));
+        g.fillRect(x + 1.5, y + 1.5, 29, 12);
+      }
+    }
+    g.restore();
+    g.strokeStyle = 'rgba(240,220,190,0.5)';
+    g.lineWidth = 3;
+    g.beginPath();
+    g.ellipse(bx + bw / 2, by + bh / 2, bw / 2, bh / 2, 0, 0, TAU);
+    g.stroke();
+  }
   for (let i = 0; i < 1400; i++) {
     g.fillStyle = r() < 0.5 ? 'rgba(120,90,60,0.06)' : 'rgba(255,255,255,0.08)';
     g.beginPath();
@@ -613,7 +697,7 @@ export function wallLayer(tex) {
     let px = s.x + 12;
     while (px < s.x + s.w - 16) {
       const roll = r();
-      const kind = roll < 0.35 ? 'glazed' : roll < 0.7 ? 'bisque' : 'green';
+      const kind = roll < 0.5 ? 'glazed' : roll < 0.8 ? 'bisque' : 'green';
       const col = kind === 'glazed' ? hex(r.pick(GLAZES)) : kind === 'bisque' ? hex('#e6b996') : hex('#a99b8c');
       const h = 26 + r() * 46;
       const w = 22 + r() * 28;
@@ -663,27 +747,86 @@ export function wallLayer(tex) {
       g.fill();
     }
   });
-  // kiln: squat brick box with a lid and a peephole (glow is added live)
+  // kiln: an arched brick kiln, the bricks laid by hand, its mouth full of
+  // embers (the glow that grows with Slip's heat is added live)
   for (const k of KILNS) {
-    g.fillStyle = '#6c625c';
-    g.fillRect(k.x, k.y, k.w, k.h);
-    g.fillStyle = 'rgba(0,0,0,0.12)';
-    for (let y = k.y + 6; y < k.y + k.h; y += 20) {
-      const off = ((y - k.y) / 20) % 2 ? 0 : 22;
-      for (let x = k.x + off; x < k.x + k.w; x += 44) {
-        g.fillRect(x, y, 40, 16);
+    const cx = k.x + k.w / 2;
+    const top = k.y - 30;
+    const bot = k.y + k.h;
+    const body = () => {
+      g.beginPath();
+      g.moveTo(k.x - 6, bot);
+      g.lineTo(k.x - 6, top + k.w / 2);
+      g.arc(cx, top + k.w / 2 + 6, k.w / 2 + 6, Math.PI, 0);
+      g.lineTo(k.x + k.w + 6, bot);
+      g.closePath();
+    };
+    // a chimney stack behind the dome
+    g.fillStyle = '#8a4429';
+    g.fillRect(cx + 34, top - 60, 36, 90);
+    g.fillStyle = '#6e3420';
+    g.fillRect(cx + 30, top - 66, 44, 10);
+    g.save();
+    body();
+    g.clip();
+    g.fillStyle = '#8f4a2c';
+    g.fillRect(k.x - 10, top - 10, k.w + 20, bot - top + 10);
+    // bricks, each its own shade, with pale mortar between
+    for (let y = top; y < bot; y += 17) {
+      const row = Math.round((y - top) / 17);
+      for (let x = k.x - 10 + (row % 2 ? 0 : 18); x < k.x + k.w + 10; x += 36) {
+        const t = r();
+        g.fillStyle = rgb(shade(hex('#a3532f'), (t - 0.5) * 0.35));
+        g.fillRect(x + 1.5, y + 1.5, 33, 14);
+        g.fillStyle = 'rgba(255,220,180,0.18)';
+        g.fillRect(x + 3, y + 2.5, 29, 2);
       }
     }
-    g.fillStyle = '#9aa0a6';
-    g.fillRect(k.x - 8, k.y - 16, k.w + 16, 22);
-    g.fillStyle = '#5d646b';
-    g.fillRect(k.x - 8, k.y + 2, k.w + 16, 5);
-    g.fillStyle = '#3a3338';
-    g.fillRect(k.x + k.w / 2 - 50, k.y + 48, 100, 10);
-    g.fillStyle = '#222';
-    g.beginPath();
-    g.arc(k.x + k.w / 2, k.y + 105, 13, 0, TAU);
+    // the dome's shading: lit from the window side, dark under the curve
+    let gr = g.createLinearGradient(k.x, 0, k.x + k.w, 0);
+    gr.addColorStop(0, 'rgba(255,220,170,0.12)');
+    gr.addColorStop(1, 'rgba(40,10,5,0.35)');
+    g.fillStyle = gr;
+    g.fillRect(k.x - 10, top - 10, k.w + 20, bot - top + 10);
+    g.restore();
+    // the arched mouth, voussoir bricks round it, embers inside
+    const mw = 92;
+    const mt = k.y + 70;
+    const mouth = () => {
+      g.beginPath();
+      g.moveTo(cx - mw / 2, bot);
+      g.lineTo(cx - mw / 2, mt + mw / 2);
+      g.arc(cx, mt + mw / 2, mw / 2, Math.PI, 0);
+      g.lineTo(cx + mw / 2, bot);
+      g.closePath();
+    };
+    mouth();
+    g.strokeStyle = '#6a2f1b';
+    g.lineWidth = 14;
+    g.stroke();
+    g.strokeStyle = 'rgba(255,200,150,0.25)';
+    g.lineWidth = 1.5;
+    for (let a = Math.PI; a <= TAU + 0.01; a += Math.PI / 7) {
+      g.beginPath();
+      g.moveTo(cx + Math.cos(a) * (mw / 2 - 6), mt + mw / 2 + Math.sin(a) * (mw / 2 - 6));
+      g.lineTo(cx + Math.cos(a) * (mw / 2 + 7), mt + mw / 2 + Math.sin(a) * (mw / 2 + 7));
+      g.stroke();
+    }
+    gr = g.createRadialGradient(cx, bot - 20, 4, cx, bot - 30, mw * 0.9);
+    gr.addColorStop(0, '#fff0b0');
+    gr.addColorStop(0.25, '#ffb43c');
+    gr.addColorStop(0.6, '#d8501c');
+    gr.addColorStop(1, '#3a0e06');
+    g.fillStyle = gr;
+    mouth();
     g.fill();
+    // a few logs and coals at the bottom of the fire
+    for (let i = 0; i < 5; i++) {
+      g.fillStyle = i % 2 ? '#3a1a10' : '#552414';
+      g.beginPath();
+      g.ellipse(cx - 30 + i * 15, bot - 8 - (i % 2) * 5, 14, 5, (i - 2) * 0.2, 0, TAU);
+      g.fill();
+    }
     // controller box + cable
     g.fillStyle = '#d6d1c7';
     g.fillRect(k.x + k.w + 18, k.y + 40, 44, 58);
@@ -696,6 +839,10 @@ export function wallLayer(tex) {
     g.quadraticCurveTo(k.x + k.w + 30, k.y + 190, k.x + k.w - 4, k.y + 170);
     g.stroke();
   }
+  // ivy that has found its way in: strands hanging from the top of the wall,
+  // and one climbing the kiln's shoulder
+  for (const [x0, len] of [[120, 150], [610, 90], [1000, 130], [1250, 70], [1590, 120], [1880, 100]]) ivy(g, x0, 0, len, r, 1);
+  ivy(g, KILNS[0].x - 4, KILNS[0].y + KILNS[0].h - 10, 150, r, -1);
   // wainscot at the bottom where the wall meets the bench
   g.fillStyle = 'rgba(80,50,35,0.25)';
   g.fillRect(0, WALL_H - 26, WALL_W, 26);
@@ -771,7 +918,7 @@ export function midLayer(tex) {
         const sx = x + k * 52;
         const sy = base - 30 - (k === 1 ? 40 : 0);
         lumpPath(g, sx + 30, sy, 40, 26, (x | 0) + k, 0, 0.08);
-        clayFill(g, tex, sx + 30, sy, 40, 26, hex(k === 1 ? '#c9b79c' : '#b8a283'), { wet: 0, texAlpha: 0.08, seed: k + (x | 0) });
+        clayFill(g, tex, sx + 30, sy, 40, 26, hex(k === 1 ? '#b8905e' : '#a47c4e'), { wet: 0, texAlpha: 0.16, seed: k + (x | 0) });
         g.fillStyle = 'rgba(80,50,40,0.6)';
         g.font = 'bold 11px monospace';
         g.fillText('CLAY', sx + 16, sy + 4);

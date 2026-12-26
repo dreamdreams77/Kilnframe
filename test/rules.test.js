@@ -891,7 +891,7 @@ test('bench codes round-trip, and junk is refused', () => {
   assert.equal(parseBench('KF1-R9'), null, 'a press only has four poses');
   assert.equal(parseBench('KF1-Wd'), null, 'nothing sits on a wire');
   assert.equal(parseBench('KF1-' + 'F'.repeat(80)), null, 'too long');
-  assert.equal(EDIT_TILES.length, 15);
+  assert.equal(EDIT_TILES.length, 16);
   assert.deepEqual(parseBench('KF1-FOFL'), [{ tile: T.FLOOR, item: null, phase0: 0 }, { tile: T.POLE, item: null, phase0: 0 }, { tile: T.FLOOR, item: null, phase0: 0 }, { tile: T.SLOT, item: null, phase0: 0 }]);
 });
 
@@ -1633,12 +1633,106 @@ test('a beetle that stings Slip scuttles off instead of walking on through', () 
   assert.ok(m.last.some((e) => e.k === 'skitter') && m.cols[1].fled);
 });
 
-test('the first reels give extra shutter time, unless the shutter is Brisk', async () => {
+test('the first reels give extra shutter time, except on Brisk', async () => {
   const { shutterFor, shutterTime, warmUp } = await import('../src/rules.js');
   const s = rigged([T.FLOOR]);
   s.step = 0;
   assert.ok(Math.abs(shutterFor(s) - (shutterTime(1) + 0.3)) < 1e-9);
   assert.equal(warmUp(5), 0);
-  s.slow = 0.95;
+  s.diff = 'brisk';
   assert.ok(shutterFor(s) < shutterTime(1));
+  s.diff = 'beginner';
+  assert.ok(shutterFor(s) > shutterTime(1) + 0.3);
+});
+
+test('a rope: SPRING onto it or from it to climb across a three-wide gap', () => {
+  // leap onto the rope from the frame before
+  const a = rigged([T.ROPE, T.GAP, T.GAP, T.GAP, T.FLOOR]);
+  const m0 = a.mass;
+  shoot(a, 'spring');
+  assert.equal(a.rope, 1);
+  shoot(a, 'spring'); // climbing pays a little
+  assert.ok(a.last.some((e) => e.k === 'climb'));
+  shoot(a, 'flat');
+  shoot(a, 'ball');
+  shoot(a, 'ball');
+  assert.equal(a.pos, 5);
+  assert.equal(a.mass, m0);
+  assert.equal(a.inAir, false);
+  assert.equal(a.rope, null);
+  // leap from the rope's own frame
+  const b = rigged([T.ROPE, T.GAP, T.GAP, T.GAP, T.FLOOR]);
+  shoot(b, 'ball');
+  shoot(b, 'spring');
+  assert.ok(b.last.some((e) => e.k === 'grab'));
+  for (let i = 0; i < 3; i++) shoot(b, 'ball');
+  assert.equal(b.mass, m0);
+  assert.equal(b.pos, 5);
+  // without the rope, a three-wide gap swallows a ball, a leap and a coil
+  for (const f of ['ball', 'coil']) {
+    const c = rigged([T.ROPE, T.GAP, T.GAP, T.GAP, T.FLOOR]);
+    shoot(c, 'ball');
+    shoot(c, f);
+    assert.ok(c.mass < m0, `${f} falls`);
+  }
+});
+
+test('a clay heart gives back two hearts of clay, or points when full', () => {
+  const s = rigged([{ tile: T.FLOOR, item: 'heart' }, { tile: T.FLOOR, item: 'heart' }]);
+  s.mass = 1;
+  shoot(s, 'ball');
+  assert.equal(s.mass, 3);
+  s.mass = s.maxMass;
+  shoot(s, 'ball');
+  assert.ok(s.last.some((e) => e.k === 'heart' || e.pts));
+  assert.equal(s.mass, s.maxMass);
+});
+
+test('ropes turn up from reel 3, and hearts from reel 2', () => {
+  let ropes = 0;
+  let early = 0;
+  let hearts = 0;
+  for (let seed = 1; seed < 30; seed++) {
+    const s = newRun(seed);
+    column(s, SHOTS_PER_REEL * 6);
+    s.cols.forEach((c, i) => {
+      if (c.tile === T.ROPE) {
+        ropes++;
+        if (i < SHOTS_PER_REEL * 2) early++;
+        assert.equal(s.cols[i + 1].tile, T.GAP);
+        assert.equal(s.cols[i + 3].tile, T.GAP);
+        assert.notEqual(s.cols[i + 4].tile, T.GAP);
+      }
+      if (c.item === 'heart') hearts++;
+    });
+  }
+  assert.ok(ropes > 5, `ropes ${ropes}`);
+  assert.equal(early, 0);
+  assert.ok(hearts > 5, `hearts ${hearts}`);
+});
+
+test('beginner: the first hit of a reel is caught, the second is not', () => {
+  const s = rigged([T.WIRE, T.FLOOR, T.WIRE]);
+  s.diff = 'beginner';
+  const m0 = s.mass;
+  shoot(s, 'ball');
+  assert.ok(s.last.some((e) => e.caught));
+  assert.equal(s.mass, m0);
+  shoot(s, 'ball');
+  shoot(s, 'ball');
+  assert.equal(s.mass, m0 - 1);
+});
+
+test('the shape hint names a shape that gets through, and never a hurtful one', async () => {
+  const { advise } = await import('../src/rules.js');
+  const s = rigged([T.WIRE]);
+  const a = advise(s);
+  assert.ok(a.need);
+  assert.ok(!a.safe.includes('ball'));
+  assert.ok(a.safe.includes('flat'));
+  const before = JSON.stringify({ ...s, rng: null, cols: s.cols });
+  advise(s);
+  assert.equal(JSON.stringify({ ...s, rng: null, cols: s.cols }), before, 'the take is untouched');
+  const p = rigged([T.POLE]);
+  assert.deepEqual(advise(p).safe, ['coil']);
 });

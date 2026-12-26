@@ -112,6 +112,7 @@ export const T = {
   SLOT: 'slot', // a narrow slot between two bricks: thread it as a coil, or leap it
   VAT: 'vat', // a dipping vat of glaze: ball dips for a coat, flat floats, a coil sinks
   SPOT: 'spot', // a gallery spotlight: strike a pose you haven't struck lately
+  ROPE: 'rope', // a rope hung from a beam at the edge of a wide gap: SPRING to grab it and climb across
 };
 
 export const FORMS = ['ball', 'flat', 'spring', 'coil'];
@@ -247,17 +248,21 @@ export const shutterTime = (reel) => Math.max(0.42, 1.3 - 0.1 * (reel - 1));
 // ...plus whatever this take's tools and upgrades buy you.
 // `slow` is the accessibility setting: it stretches the whole wait.
 // The first few reels give a little extra time while hands learn the bench
-// (0.3 s on reel 1, tapering to nothing by reel 5). The Brisk shutter skips it.
+// (0.3 s on reel 1, tapering to nothing by reel 5). Brisk difficulty skips it.
 export const warmUp = (reel) => Math.max(0, 0.3 - 0.075 * (reel - 1));
+// how each difficulty stretches the shutter
+export const DIFF_SHUTTER = { beginner: 1.35, normal: 1, brisk: 0.95 };
 export const shutterFor = (s) =>
   Math.max(
     0.36,
     shutterTime(reelOf(s.step) + (s.mode === 'encore' ? 3 : 0)) +
-      ((s.slow || 1) >= 1 ? warmUp(reelOf(s.step) + (s.mode === 'encore' ? 3 : 0)) : 0) +
+      (s.diff !== 'brisk' ? warmUp(reelOf(s.step) + (s.mode === 'encore' ? 3 : 0)) : 0) +
       (s.shutterBonus || 0) +
       (s.perks?.steady ? 0.15 : 0) -
       (s.cond === 'rush' ? 0.15 : s.cond === 'humid' ? 0.08 : 0),
-  ) * (s.slow || 1);
+  ) *
+  (s.slow || 1) *
+  (DIFF_SHUTTER[s.diff] || 1);
 
 // Heat added by the kiln every shot, whatever you do.
 export const ambientHeat = (reel) => (reel >= 4 ? 1.6 : reel >= 3 ? 1.35 : 1.1);
@@ -265,7 +270,7 @@ const COND_HEAT = { humid: 0.85, draught: 0.6, heatwave: 1.4 };
 // the encore runs a little hotter; the endless kiln hotter and hotter
 const modeHeat = (s, reel) => (s.mode === 'encore' ? 1.2 : s.mode === 'marathon' ? 1 + 0.04 * Math.min(12, reel - 1) : 1);
 const ambientFor = (s, reel) =>
-  modeHeat(s, reel) * ambientHeat(reel) * (s.perks.brick ? 0.75 : 1) * (hasSet(s, 'wet') ? 0.9 : 1) * (bodyHeat[s.body] || 1) * (s.coolStudio ? 0.9 : 1) * (COND_HEAT[s.cond] || 1);
+  (s.diff === 'beginner' ? 0.85 : 1) * modeHeat(s, reel) * ambientHeat(reel) * (s.perks.brick ? 0.75 : 1) * (hasSet(s, 'wet') ? 0.9 : 1) * (bodyHeat[s.body] || 1) * (s.coolStudio ? 0.9 : 1) * (COND_HEAT[s.cond] || 1);
 
 export function phaseAt(col, step) {
   if (col.tile === T.PRESS) return (col.phase0 + step) % PRESS_CYCLE;
@@ -377,6 +382,8 @@ function floorCol(item = null) {
 const PATTERNS = {
   gap1: () => [{ tile: T.GAP }],
   gap2: () => [{ tile: T.GAP }, { tile: T.GAP }],
+  // a rope over a gap three wide: too far to leap or to stretch, so grab the rope
+  ropeSwing: () => [{ tile: T.ROPE }, { tile: T.GAP }, { tile: T.GAP }, { tile: T.GAP }],
   plate: (r) => Array.from({ length: 1 + r.int(3) }, () => ({ tile: T.PLATE })),
   wire: () => [{ tile: T.WIRE }],
   wireRun: () => [{ tile: T.WIRE }, floorCol(), { tile: T.WIRE }],
@@ -523,6 +530,19 @@ export function generate(state, upTo) {
   placeCues(state, from);
   placeMoulds(state, from);
   placeFalls(state, from);
+  placeHearts(state, from);
+}
+
+// Clay hearts: now and then a heart of fresh clay sits on the bench, from reel 2
+// on. Placed by the bench's own hash, so they never shift the layout.
+function placeHearts(state, from) {
+  if (state.script) return;
+  const cols = state.cols;
+  for (let i = Math.max(from, 1); i < cols.length; i++) {
+    const c = cols[i];
+    if (c.tile !== T.FLOOR || c.item || c.mould || c.cue || c.fall || reelOf(i) < 2 || i < (state.start || 0) + RUNWAY) continue;
+    if (hash(state.seed, i, 91) < 0.014) c.item = 'heart';
+  }
 }
 
 function generateCols(state, r, cols, upTo) {
@@ -572,6 +592,8 @@ function generateCols(state, r, cols, upTo) {
     // the great firing wants pots: every other stretch of its reel is a ware board
     // the encore is remixed: later acts' tricks turn up early
     let name = r.pick(available(state.mode === 'encore' ? Math.min(REELS.length, reel + 6) : reel));
+    // from reel 3 some gaps come with a rope (picked by the bench's own hash, so the dice roll on as before)
+    if ((name === 'gap1' || name === 'gap2') && reel >= 3 && hash(state.seed, cols.length, 61) < 0.3) name = 'ropeSwing';
     if (hasKiln(reel, state.mode) && (state.kilnPat = (state.kilnPat || 0) + 1) % 2 === 0) name = 'boardPat';
     // rope work: posts and slots turn up far more often
     else if (reel >= 2 && conditionFor(state.seed, reel) === 'ropework' && r.chance(0.45)) name = r.pick(ROPE_PATS.slice(0, reel >= 5 ? 4 : 2));
@@ -599,7 +621,7 @@ function generateCols(state, r, cols, upTo) {
       cols.push(col);
     }
     // always land somewhere solid after a gap
-    if (name === 'gap2' || name === 'gapPlate' || name === 'gap1') cols.push(floorCol());
+    if (name === 'gap2' || name === 'gapPlate' || name === 'gap1' || name === 'ropeSwing') cols.push(floorCol());
   }
 }
 
@@ -853,6 +875,7 @@ export function newRun(seed = (Math.random() * 2 ** 32) >>> 0, opts = {}) {
     ground: 'ball', // last shape used on the ground
     air: 0, // columns still to pass in the air
     inAir: false,
+    rope: null, // the rope Slip is climbing across, by its column
     heat: upg.cool ? 0 : 6,
     body: BODIES[opts.body] ? opts.body : 'terracotta',
     cans: upg.can ? 1 : 0,
@@ -909,6 +932,9 @@ export function newRun(seed = (Math.random() * 2 ** 32) >>> 0, opts = {}) {
     draftNo: 0,
     commission: null,
     slow: opts.slow || 1,
+    // beginner, normal or brisk; the shared benches (daily, weekly) are always normal
+    diff: opts.daily || opts.weekly ? 'normal' : opts.diff || 'normal',
+    caught: false, // a beginner's one caught hit per reel
     alive: true,
     won: false,
     cause: null,
@@ -992,6 +1018,12 @@ export function shoot(s, choice, quick = 0) {
       s.score = Math.max(0, s.score - 150);
       ev.push({ k: 'tut', pts: -150 });
     }
+    // beginner: the first hit of every reel is caught by the animator's hand
+    if (s.diff === 'beginner' && !s.caught) {
+      s.caught = true;
+      ev.push({ k, ...extra, saved: true, caught: true });
+      return false;
+    }
     if (P.cushion && !s.cushionUsed) {
       s.cushionUsed = true;
       ev.push({ k, ...extra, saved: true, cushion: true });
@@ -1022,7 +1054,16 @@ export function shoot(s, choice, quick = 0) {
       s.air = 2;
       ev.push({ k: 'jump' });
       if (tier === 2 && !P.knees) crack();
+      // leaping from the rope's own frame: grab it and climb across the gap
+      if (column(s, s.pos).tile === T.ROPE && column(s, s.pos + 1).tile === T.GAP) {
+        s.air = gapRun(s, s.pos + 1);
+        s.rope = s.pos;
+        pay('grab', 30);
+      }
     }
+  } else if (s.rope !== null && s.rope !== undefined && s.air > 0 && choice === 'spring') {
+    // on the rope: SPRING climbs hand over hand for a little extra
+    pay('climb', 20);
   }
 
   s.step++;
@@ -1035,6 +1076,12 @@ export function shoot(s, choice, quick = 0) {
     s.air--;
     s.inAir = true;
     s.form = 'spring';
+    // leaping onto the rope's frame: grab it on the way past
+    if (col.tile === T.ROPE && (s.rope === null || s.rope === undefined) && column(s, s.pos + 1).tile === T.GAP) {
+      s.air = gapRun(s, s.pos + 1);
+      s.rope = s.pos;
+      pay('grab', 30);
+    }
     if (choice && choice !== 'spring') s.ground = choice; // pre-pick the landing shape
     if (col.tile === T.WIRE) {
       lose(1, 'cut', { air: true });
@@ -1056,6 +1103,7 @@ export function shoot(s, choice, quick = 0) {
   } else {
     const landing = s.inAir;
     s.inAir = false;
+    s.rope = null;
     const f = pick === 'flat' || pick === 'coil' ? pick : 'ball';
     if (landing) ev.push({ k: 'land', form: f });
     // bone-dry clay cracks when it is reshaped
@@ -1241,6 +1289,16 @@ export function shoot(s, choice, quick = 0) {
       col.item = null;
       s.heat -= 45;
       ev.push({ k: 'sponge', cool: 45 });
+    } else if (col.item === 'heart') {
+      // a clay heart: two hearts of fresh clay back, or points when you're full
+      col.item = null;
+      if (s.mass < s.maxMass) {
+        const n = Math.min(2, s.maxMass - s.mass);
+        s.mass += n;
+        ev.push({ k: 'heart', n });
+      } else {
+        pay('heart', 80);
+      }
     } else if (col.item === 'scrap') {
       col.item = null;
       if (s.mass < s.maxMass) {
@@ -1462,6 +1520,7 @@ function rewind(s, ev) {
   s.pos = to;
   s.air = 0;
   s.inAir = false;
+  s.rope = null;
   s.form = s.ground = 'ball';
   s.soggy = 0;
   s.clean = 0;
@@ -1510,6 +1569,14 @@ export const REHEARSAL = [
   { tile: T.TRIM, phase0: 0, tip: 'A trimmer: SPRING over a LOW sweep, go FLAT under a HIGH one. Watch the pips.' },
   { tile: T.FLOOR },
   { tile: T.FLOOR },
+  { tile: T.FLOOR, item: 'heart', was: 'heart', tip: 'A clay heart. Each heart up top is a pellet of clay; this one gives two back.' },
+  { tile: T.FLOOR },
+  { tile: T.ROPE, tip: 'A rope over a gap three wide: SPRING to grab it. SPRING again to climb higher for points.' },
+  { tile: T.GAP },
+  { tile: T.GAP },
+  { tile: T.GAP },
+  { tile: T.FLOOR },
+  { tile: T.FLOOR },
   { tile: T.PLATE, tip: 'A hot plate: rolling over it warms you up. Heat makes clay worth more.' },
   { tile: T.PLATE },
   { tile: T.FLOOR },
@@ -1525,8 +1592,28 @@ export const REHEARSAL = [
   { tile: T.GAP, tip: 'A COIL stretches across a gap up to two wide.' },
   { tile: T.GAP },
   { tile: T.FLOOR },
-  { tile: T.FLOOR, tip: "That's the lot. Roll off the end of the bench to finish." },
-  { tile: T.FLOOR },
+  { tile: T.FLOOR, tip: 'Last lesson: the real pace. From here the shutter fires on its own, so watch the dial under Slip.' },
+  // the timed lap: the same things again, with the clock running as on reel 1
+  { tile: T.FLOOR, clock: true },
+  { tile: T.FLOOR, clock: true },
+  { tile: T.WIRE, clock: true, tip: 'Wire: FLAT (or COIL).' },
+  { tile: T.FLOOR, clock: true },
+  { tile: T.FLOOR, clock: true, item: 'drop', was: 'drop' },
+  { tile: T.FLOOR, clock: true },
+  { tile: T.GAP, clock: true, tip: 'Two-wide gap: SPRING now.' },
+  { tile: T.GAP, clock: true },
+  { tile: T.FLOOR, clock: true },
+  { tile: T.FLOOR, clock: true },
+  { tile: T.PRESS, phase0: 3, clock: true, tip: 'Press: FLAT when its pip is red.' },
+  { tile: T.FLOOR, clock: true },
+  { tile: T.FLOOR, clock: true },
+  { tile: T.BEETLE, clock: true, tip: 'Beetle: SPRING over it.' },
+  { tile: T.FLOOR, clock: true },
+  { tile: T.FLOOR, clock: true },
+  { tile: T.POLE, clock: true, tip: 'Post: COIL round it.' },
+  { tile: T.FLOOR, clock: true },
+  { tile: T.FLOOR, clock: true, tip: "That's the lot. Roll off the end of the bench to finish." },
+  { tile: T.FLOOR, clock: true },
 ];
 
 // ------------------------------------------------------------------ bench codes
@@ -1549,9 +1636,10 @@ const TILE_CODE = {
   [T.SLOT]: 'L',
   [T.VAT]: 'Q',
   [T.SPOT]: 'Z',
+  [T.ROPE]: 'Y',
 };
 const CODE_TILE = Object.fromEntries(Object.entries(TILE_CODE).map(([t, c]) => [c, t]));
-const ITEM_CODE = { drop: 'd', scrap: 's', glaze: 'g', sponge: 'p' };
+const ITEM_CODE = { drop: 'd', scrap: 's', glaze: 'g', sponge: 'p', heart: 'h' };
 const CODE_ITEM = Object.fromEntries(Object.entries(ITEM_CODE).map(([t, c]) => [c, t]));
 export const CYCLES = { [T.PRESS]: PRESS_CYCLE, [T.VENT]: VENT_CYCLE, [T.WHEEL]: WHEEL_CYCLE, [T.TRIM]: TRIM_CYCLE };
 export const EDIT_TILES = Object.keys(TILE_CODE);
@@ -1674,6 +1762,7 @@ function endReel(s, reel, ev) {
   const next = reel + 1;
   s.commission = pickCommission(s.seed, next, s.commission && s.commission.id);
   s.reelStats = { hurts: 0, autos: 0 };
+  s.caught = false;
   if (hasPugmill(next, s.mode)) s.boss = { gap: PUG_START, bites: 0 };
   if (hasDirector(next, s.mode)) s.director = { applause: APPLAUSE_START, hits: 0, misses: 0 };
   if (hasKiln(next, s.mode)) s.kiln = { pots: 0, blasts: 0 };
@@ -1694,4 +1783,39 @@ function endReel(s, reel, ev) {
   if (!forfeit) s.draftsOwed++;
   const bosses = bossesOf(next, s.mode);
   ev.push({ k: 'reel', reel: next, job: s.commission.text, finale: bosses[0] || null, bosses, encore: s.mode === 'encore', cond: s.cond, forfeit });
+}
+
+// ------------------------------------------------------------------ the chalk hint
+
+// A throwaway copy of the take to try a pick on. It never touches the real take:
+// its own columns near Slip, its own dice, and everything else copied.
+function trial(s) {
+  const c = JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(s).filter(([k]) => k !== 'cols' && k !== 'rng'))));
+  c.cols = s.cols.slice();
+  for (let k = s.pos; k < s.pos + 8 && k < c.cols.length; k++) c.cols[k] = { ...s.cols[k] };
+  c.rng = makeRng(1);
+  return c;
+}
+const hurtBy = (s, form) => {
+  const c = trial(s);
+  const before = c.reelStats.hurts;
+  shoot(c, form, 0);
+  return { c, hurt: c.reelStats.hurts > before || (!c.alive && c.cause !== 'wrapped' && c.cause !== 'cleared' && c.cause !== 'rehearsed') };
+};
+
+// Which shapes get Slip through the next frame without a hit, and still leave a
+// safe pick for the frame after (so a ball on the lip of a two-wide gap doesn't
+// count as safe). `need` is set only when something ahead rules a shape out.
+export function advise(s) {
+  if (!s.alive) return null;
+  const safe = [];
+  for (const f of FORMS) {
+    const { c, hurt } = hurtBy(s, f);
+    if (hurt) continue;
+    if (c.alive && !FORMS.some((g) => !hurtBy(c, g).hurt)) continue;
+    safe.push(f);
+  }
+  if (safe.length === FORMS.length) return { safe, need: null };
+  // the plainest of the safe shapes is the one to name: ball, then flat, spring, coil
+  return { safe, need: safe[0] || null, at: s.pos + 1 };
 }

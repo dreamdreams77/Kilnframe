@@ -80,7 +80,7 @@ Every input is a shape **and** a shot. Pick one of four shapes for Slip's next f
 
 | Shape | Keys | Touch | What it does |
 |---|---|---|---|
-| ● **Ball** | → D L Enter 1 | tap the picture or **BALL** | The default lump. Rolls on, grabs water drops, clay scraps and glaze, soaks up slip puddles, and is the only shape that centres on a spinning wheel. |
+| ● **Ball** | → D L Enter 1 | tap the picture or the **BALL** pebble | The default lump. Rolls on, grabs water drops, clay scraps and glaze, soaks up slip puddles, and is the only shape that centres on a spinning wheel. |
 | ▼ **Flat** | ↓ S J 2 | swipe down or **FLAT** | A pancake. Slides under cutting wires, bridges a one-frame gap, survives a press (and gets stamped for +100), skims slip puddles, and is how you press a pot onto a ware board. Soaks up nearly twice the heat from a hot plate, and gets flung off a spinning wheel. |
 | ▲ **Spring** | ↑ W K Space 3 | swipe up or **SPRING** | A coil pot that leaps. Two frames in the air, lands on the third. Clears gaps, plates and vent flames, but wires still catch you. While airborne, your next pick chooses the shape you land in. |
 | ◆ **Coil** | ← A H C 4 | swipe left or **COIL** | A long rope of clay. The only shape that gets past a **drying post** (it wraps round). Threads a **brick slot**, stretches over a gap up to two wide, slips under wires and high sweeps, and skims slip without going soggy. Thin clay dries fast: every frame you stay coiled adds 2.5 heat. |
@@ -163,12 +163,21 @@ stretch a coil over two gaps. Finish it before the reel ends for `200 + 100 × r
 the next reel is shown with the reel's title card. The bench always brings enough of what the job needs
 before the ware board (a press set to come down as you reach it, a wheel set to be spinning).
 
-### Mass
+### Hearts (mass)
 
-The pellets under your score are how much clay Slip has left. Wires slice off one, presses and gaps
-take two, bone-dry cracks and spinning wheels take one, and firing a pot costs one. **Clay scraps** and
-**slip puddles** (rolled through) give one back (or points if you're full).
-At zero you crumble.
+The clay hearts under your score are how much clay Slip has left: one heart per pellet. Wires slice off
+one, presses and gaps take two, bone-dry cracks and spinning wheels take one, and firing a pot costs one.
+**Clay scraps** and **slip puddles** (rolled through) give one back (or points if you're full). From reel 2
+a **clay heart** sometimes sits on the bench: roll over it for **two** hearts back, or 80 points when
+you're full. At zero you crumble. Your last heart glows red.
+
+### Ropes
+
+From reel 3 some gaps are **three wide**, with a rope hung from a beam at the near edge: too far to leap
+and too far to stretch a coil. **SPRING** onto the rope (or from the rope's own frame) to grab it for +30,
+and Slip climbs across hand over hand. Each **SPRING** on the way over climbs higher for +20; any other
+pick chooses the shape you land in. Ropes are placed by the bench's own hash, so they don't change what
+else the bench holds.
 
 ### Scoring
 
@@ -337,10 +346,27 @@ plays after the credits (no spoilers here). It unlocks on the second page of the
 ## The rehearsal
 
 On the title slate, **Rehearsal** is a short hand-built bench that teaches one thing at a time: rolling,
-water, wires, gaps, leaps, presses, slip, wheels, beetles, trimmers, hot plates and the ware board. A chalk
-tip explains each one before you reach it, **the shutter never fires on its own**, and a mistake costs
-nothing: the film **winds back** to just before the lesson so you can try again. A new player's title slate
-starts with it selected.
+water, wires, gaps, leaps, presses, slip, wheels, beetles, trimmers, clay hearts, ropes, hot plates, the
+ware board and the coil. A chalk tip explains each one before you reach it, with a line saying how to make
+the shape it needs on your device (swipe, pebble or key), and **the shutter never fires on its own**. A
+mistake costs nothing: the film **winds back** to just before the lesson and names the shape that would
+have got through. It ends with a short **timed lap** of the same things with the shutter running at reel 1
+pace, so the jump to a real take isn't a shock. A new player's title slate starts with it selected.
+
+## Shape hints and difficulty
+
+**Shape hints** (Options, on by default): a chalk tag hangs over whatever is coming in the next two frames
+and names the shapes that get Slip through it, in the colours of the shape pebbles, and the matching
+pebble glows. The hint is worked out by trying each shape on a throwaway copy of the take, two frames
+deep, so it never suggests a shape that walks into the frame after (a ball on the lip of a two-wide gap,
+say). It changes nothing in the take itself.
+
+**Difficulty** (Options): **Normal**; **Beginner**, where the shutter waits 35% longer, the kiln warms you
+15% slower, the first hit of every reel is caught by the animator's hand (no clay lost) and the hints are
+always on; or **Brisk**, the original harder start (no warm-up on the first reels, a hair quicker). The
+daily and weekly benches always play at Normal, so scores stay comparable.
+
+A press made while the clapperboard is still closing is kept and shot the moment the take starts.
 
 ## The bench editor
 
@@ -697,6 +723,12 @@ each finger is tracked on its own, so two-thumb play doesn't drop taps. The shap
 that lands just off their edge, and a small dial under Slip empties as the shutter runs out (handy while
 the ticking sound is off). If a phone can't keep a steady frame rate during a take, the game quietly
 draws fewer pixels until it can.
+
+The shape buttons are chunky clay pebbles in two thumb pads: the **left** pad has the coil over the ball
+(the shape you pick most sits nearest the thumb), the **right** pad has spring over flat (up over down,
+the same way the swipes go). With the phone on its side the pads sit in the margins either side of the
+picture, so nothing covers the bench; held upright, the picture sits on top and the pads are down where
+the thumbs are. The pebble for Slip's current shape has a cream rim.
 
 ## Tests
 

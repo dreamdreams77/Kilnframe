@@ -33,6 +33,7 @@ import {
   benchCode,
   parseBench,
   reelOf,
+  advise,
 } from './rules.js';
 import { newGhost, recordShot, unrecordShot, ghostCode, parseGhost, ghostScore, ghostForm, ghostStart } from './ghost.js';
 import { HELP, LETTERS } from './words.js';
@@ -91,6 +92,7 @@ export const TILE_NAMES = {
   [T.SLOT]: 'Brick slot',
   [T.VAT]: 'Glaze vat',
   [T.SPOT]: 'Spotlight',
+  [T.ROPE]: 'Rope',
 };
 
 export const letterFor = (reel) => ['act2', 'act3', 'act4', 'act5'][ACTS.slice(1).findIndex((a) => a.start === reel)] || null;
@@ -104,9 +106,13 @@ export const SHUTTERS = [
   { v: 1, name: 'Normal' },
   { v: 1.5, name: 'Slower' },
   { v: 2, name: 'Slowest' },
-  { v: 0.95, name: 'Brisk' }, // no warm-up on the first reels, and a hair quicker
 ];
-export const ITEM_NAMES = { drop: 'Water', scrap: 'Scrap', glaze: 'Glaze', sponge: 'Sponge' };
+export const DIFFS = [
+  { id: 'normal', name: 'Normal' },
+  { id: 'beginner', name: 'Beginner' },
+  { id: 'brisk', name: 'Brisk' },
+];
+export const ITEM_NAMES = { drop: 'Water', scrap: 'Scrap', glaze: 'Glaze', sponge: 'Sponge', heart: 'Heart' };
 const STARTER_BENCH = 'KF1-FFWFFGFFUFFFR2FFFEFFFFH1FFFB';
 
 export const SKINS = [
@@ -221,6 +227,8 @@ const DEFAULT_SAVE = {
   motion: null, // 'full' or 'reduced'; null follows the device setting
   slow: 1, // shutter wait multiplier
   film: 'smooth', // 'smooth' glides between frames; 'stop' steps like real stop motion
+  diff: 'normal', // beginner: longer shutter, cooler kiln, first hit each reel caught; brisk: no warm-up
+  hints: true, // chalk hints over what's coming, saying which shape gets you through
   leader: true, // the opening film at launch
   ghosts: { best: '', daily: { date: '', code: '' } },
   letters: {}, // letters read
@@ -360,7 +368,14 @@ export class Game {
       s.v = 4;
     }
     // anything a hand-edited or damaged save got wrong falls back to the default
+    // the Brisk shutter of version 1.4 became Brisk difficulty
+    if (s.slow === 0.95) {
+      s.slow = 1;
+      s.diff = 'brisk';
+    }
     if (!SHUTTERS.some((x) => x.v === s.slow)) s.slow = 1;
+    if (!DIFFS.some((d) => d.id === s.diff)) s.diff = 'normal';
+    if (typeof s.hints !== 'boolean') s.hints = true;
     if (s.film !== 'smooth' && s.film !== 'stop') s.film = 'smooth';
     if (!PALETTES.some((p) => p.id === s.palette)) s.palette = 'standard';
     if (s.motion !== 'full' && s.motion !== 'reduced') s.motion = null;
@@ -507,6 +522,8 @@ export class Game {
             { id: 'music', label: 'Music', right: sv.music ? 'on' : 'off' },
             { id: 'vibrate', label: 'Vibration', right: sv.vibrate ? 'on' : 'off' },
             { id: 'palette', label: 'Colours', right: pal.name },
+            { id: 'diff', label: 'Difficulty', right: (DIFFS.find((d) => d.id === sv.diff) || DIFFS[0]).name },
+            { id: 'hints', label: 'Shape hints', right: sv.hints ? 'on' : 'off' },
             { id: 'film', label: 'Film', right: sv.film === 'stop' ? 'stop-motion' : 'smooth' },
             { id: 'motion', label: 'Motion', right: this.calm ? 'reduced' : 'full' },
             { id: 'slow', label: 'Shutter', right: sh.name },
@@ -653,6 +670,9 @@ export class Game {
       case 'letter':
         return this.closeLetter();
       case 'clapping':
+        // a press while the clapperboard is still closing is kept, and shot the
+        // moment the take starts, so an eager first tap isn't lost
+        this.buffered = { form, t };
         return;
       case 'notebook':
         if (form === 'ball') return this.choose(this.page === 2 && this.save.bonus ? 'bonus' : 'back');
@@ -857,6 +877,19 @@ export class Game {
         this.persist();
         this.sound.play('menu');
         return;
+      case 'diff': {
+        const i = DIFFS.findIndex((d) => d.id === sv.diff);
+        sv.diff = DIFFS[(i + 1) % DIFFS.length].id;
+        if (this.run && !this.run.daily && !this.run.weekly) this.run.diff = sv.diff;
+        this.persist();
+        this.sound.play('menu');
+        return;
+      }
+      case 'hints':
+        sv.hints = !sv.hints;
+        this.persist();
+        this.sound.play('menu');
+        return;
       case 'film':
         sv.film = sv.film === 'stop' ? 'smooth' : 'stop';
         this.persist();
@@ -1036,7 +1069,7 @@ export class Game {
     const { mode, startReel, daily, bench, ghost } = this.lastStart;
     const seed = this.lastStart.seed ?? (daily ? dailySeed(daily) : this.seed ?? undefined);
     const plain = daily || this.lastStart.plain || mode === 'rehearsal' || mode === 'custom';
-    this.run = newRun(seed, { mode, startReel, upg: plain ? {} : this.save.upg, daily: !!daily, bench, slow: this.save.slow, body: plain ? 'terracotta' : this.save.skin, weekly: !!this.lastStart.weekly });
+    this.run = newRun(seed, { mode, startReel, upg: plain ? {} : this.save.upg, daily: !!daily, bench, slow: this.save.slow, diff: this.save.diff, body: plain ? 'terracotta' : this.save.skin, weekly: !!this.lastStart.weekly });
     this.snap = null;
     this.ghost = ghost || null;
     this.raced = null;
@@ -1505,7 +1538,14 @@ export class Game {
         this.flipIdx = (this.flipIdx + 1) % this.flip.count;
       }
     }
-    if (this.mode === 'play' && !this.waiting && this.run.mode !== 'rehearsal') {
+    if (this.buffered && this.mode === 'play') {
+      const b = this.buffered;
+      this.buffered = null;
+      if (t - b.t < 0.45) this.press(b.form);
+    } else if (this.buffered && this.mode !== 'clapping') this.buffered = null;
+    // the rehearsal waits for you, except on its timed lap at the end
+    const clocked = this.run.mode !== 'rehearsal' || !!this.run.cols[this.run.pos + 1]?.clock;
+    if (this.mode === 'play' && !this.waiting && clocked) {
       const T = shutterFor(this.run);
       this.wait += dt;
       frac = this.wait / T;
@@ -1519,6 +1559,20 @@ export class Game {
     }
     this.frac = frac;
     this.toasts = this.toasts.filter((x) => t - x.t0 < 3.2);
+  }
+
+  // the chalk hint: which shapes get Slip through what's next. Worked out once per
+  // frame of film (not per screen refresh), on a throwaway copy of the take.
+  advice() {
+    const s = this.run;
+    const on = s.mode === 'rehearsal' || s.diff === 'beginner' || this.save.hints;
+    if (!on || !s.alive || !['play', 'paused', 'brink'].includes(this.mode) || this.mode === 'brink') return null;
+    const key = `${s.seed}|${s.step}|${s.pos}|${s.form}|${s.heat}|${s.mass}|${s.air}`;
+    if (this.adviceKey !== key) {
+      this.adviceKey = key;
+      this.adviceNow = advise(s);
+    }
+    return this.adviceNow;
   }
 
   // everything the renderer needs to draw the frame
@@ -1555,6 +1609,8 @@ export class Game {
       palette: this.save.palette,
       calm: this.calm,
       film: this.save.film,
+      advice: this.advice(),
+      clocked: s.mode !== 'rehearsal' || !!s.cols[s.pos + 1]?.clock,
       endAt: this.endAt,
       bonusAt: this.bonusAt,
       bonus: this.save.bonus,

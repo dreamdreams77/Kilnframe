@@ -1022,3 +1022,30 @@ test('film starts smooth, and stop-motion film is an option', () => {
   game.choose('film');
   assert.equal(game.save.film, 'smooth');
 });
+
+test('a tap while the clapperboard closes is kept and shot when the take starts', () => {
+  const { game, wait } = rig();
+  game.choose('act1');
+  assert.equal(game.mode, 'clapping');
+  const step = game.run.step;
+  wait(game.clapUntil - game.clock() - 0.1);
+  game.press('flat');
+  wait(0.3);
+  assert.equal(game.mode, 'play');
+  assert.ok(game.run.step > step, 'the buffered tap took the first shot');
+  assert.equal(game.run.form, 'flat');
+});
+
+test('beginner difficulty, shape hints and the rehearsal timed lap', () => {
+  const { game, wait } = rig();
+  game.choose('options');
+  game.choose('diff');
+  assert.equal(game.save.diff, 'beginner');
+  game.choose('back');
+  game.choose('act1');
+  wait(1.2);
+  assert.equal(game.run.diff, 'beginner');
+  const ui = game.ui(true);
+  assert.ok('advice' in ui);
+  assert.equal(ui.clocked, true);
+});

@@ -157,13 +157,28 @@ function syncButtons() {
   if (key === labelled) return;
   labelled = key;
   const L = game.buttons();
+  const shaping = game.mode === 'play' || game.mode === 'clapping';
   for (const [f, b] of Object.entries(buttons)) {
     const [label, key] = L[f] || ['', ''];
-    b.firstChild.textContent = label;
+    // on the bench the pebble carries its shape's mark, so the word drops its glyph
+    (b.querySelector('.lbl') || b.firstChild).textContent = shaping ? label.replace(/^[●▼▲◆]\s*/, '') : label;
     b.querySelector('small').textContent = touch ? '' : key;
     b.classList.toggle('blank', !label);
   }
   document.body.dataset.mode = game.mode;
+}
+// which pebble is Slip's shape now, and which one the chalk hint suggests
+let marked = '';
+function markButtons(ui) {
+  const on = game.mode === 'play' ? game.run.form : '';
+  const hint = game.mode === 'play' && ui.advice?.need && !ui.advice.safe.includes(game.run.form) ? ui.advice.safe : [];
+  const key = on + '|' + hint.join();
+  if (key === marked) return;
+  marked = key;
+  for (const [f, b] of Object.entries(buttons)) {
+    b.classList.toggle('on', f === on);
+    b.classList.toggle('suggest', hint.includes(f));
+  }
 }
 
 pauseBtn.addEventListener('pointerdown', (e) => {
@@ -455,6 +470,7 @@ function frame() {
   syncCodeBox();
   if (game.gifWanted) makeGif();
   const ui = game.ui(touch);
+  markButtons(ui);
   view.draw(game.run, t, ui);
   // one flipbook frame per shot, once the shot has settled
   if ((game.mode === 'play' || game.mode === 'over' || game.mode === 'draft') && view.sprocket !== shotSeen && view.shotProgress(t) >= 1) {

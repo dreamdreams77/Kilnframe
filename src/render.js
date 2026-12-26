@@ -107,6 +107,32 @@ const roomOf = (reel) => {
   return r <= 9 ? 'studio' : r <= 12 ? 'glaze' : 'gallery';
 };
 // what the encore banner calls each boss
+// the shape buttons' colours and marks, shared with the chalk hints
+const FORM_TINT = { ball: '#f09a6a', flat: '#7fb0ef', spring: '#ffc35a', coil: '#79d6c0' };
+// how to make each shape: [keys, touch]
+const HOW = {
+  ball: ['→ or D, or the BALL button', 'tap the picture, or the BALL pebble'],
+  flat: ['↓ or S, or the FLAT button', 'swipe down, or the FLAT pebble'],
+  spring: ['↑ or Space, or the SPRING button', 'swipe up, or the SPRING pebble'],
+  coil: ['← or A, or the COIL button', 'swipe left, or the COIL pebble'],
+};
+const HAZARD_WORD = {
+  gap: 'Gap',
+  plate: 'Hot plate',
+  wire: 'Cutting wire',
+  press: 'Press',
+  vent: 'Kiln vent',
+  puddle: 'Slip puddle',
+  wheel: 'Banding wheel',
+  board: 'Ware board',
+  beetle: 'Ember beetle',
+  trim: 'Trimmer',
+  pole: 'Drying post',
+  slot: 'Brick slot',
+  vat: 'Glaze vat',
+  spot: 'Spotlight',
+  rope: 'Rope swing',
+};
 const BOSS_NAMES = { pugmill: 'the pugmill', director: 'the director', kiln: 'the great kiln', caster: 'the slip-caster', gallery: 'the falling gallery' };
 // each tool family's colour, for its ring and its line on the draft card
 const FAMILY_COL = { wet: '#5fb8d8', tough: '#d08a5a', flair: '#e070c8', trade: '#d9a030' };
@@ -167,19 +193,23 @@ const SIGNALS = {
   tritan: { danger: '#ff3d7f', warn: '#ffffff', safe: '#00c2a8', ring: true },
 };
 const SIG = { ...SIGNALS.standard };
+// Squash-and-stretch keys, 12 a second: each change of shape gathers itself
+// first (anticipation), overshoots, then settles into the new shape. The last
+// key of a change sits near the new shape's resting proportions (BASE), so the
+// hand-off at the end is seamless.
 const MORPHS = {
-  'ball>flat': [[1.25, 0.72], [2.0, 0.36], [1.72, 0.48]],
-  'flat>ball': [[1.35, 0.7], [0.82, 1.24], [1.06, 0.94]],
-  'ball>ball': [[1.15, 0.86]],
-  'flat>flat': [[1.9, 0.4]],
-  'ball>coil': [[1.4, 0.7], [2.9, 0.22], [2.45, 0.3]],
-  'flat>coil': [[2.2, 0.32], [2.8, 0.24]],
-  'coil>ball': [[1.6, 0.6], [0.85, 1.2], [1.05, 0.95]],
-  'coil>flat': [[2.0, 0.38], [1.7, 0.48]],
-  'coil>coil': [[2.7, 0.25]],
-  land: [[1.45, 0.62], [0.9, 1.12]],
-  takeoff: [[1.35, 0.6], [0.7, 1.4]],
-  hurt: [[1.3, 0.7], [0.85, 1.15], [1.08, 0.94]],
+  'ball>flat': [[0.92, 1.12], [2.1, 0.32], [1.62, 0.52], [1.86, 0.42]],
+  'flat>ball': [[1.6, 0.55], [0.78, 1.3], [1.12, 0.9], [0.97, 1.03]],
+  'ball>ball': [[1.12, 0.88], [0.97, 1.03]],
+  'flat>flat': [[1.95, 0.38], [1.75, 0.47]],
+  'ball>coil': [[0.9, 1.1], [1.6, 0.65], [3.0, 0.22], [2.5, 0.29]],
+  'flat>coil': [[2.2, 0.32], [2.9, 0.23], [2.52, 0.28]],
+  'coil>ball': [[2.2, 0.35], [1.3, 0.8], [0.84, 1.22], [1.07, 0.94], [0.98, 1.02]],
+  'coil>flat': [[2.2, 0.34], [1.65, 0.5], [1.86, 0.42]],
+  'coil>coil': [[2.75, 0.24], [2.55, 0.28]],
+  land: [[1.55, 0.55], [0.88, 1.16], [1.06, 0.95], [0.98, 1.02]],
+  takeoff: [[1.3, 0.65], [0.72, 1.42], [0.84, 1.26]],
+  hurt: [[1.35, 0.66], [0.8, 1.2], [1.12, 0.9], [0.97, 1.03]],
 };
 
 const LABELS = {
@@ -197,6 +227,8 @@ const LABELS = {
   [T.SLOT]: 'brick slot: COIL threads it, or leap',
   [T.VAT]: 'glaze vat: BALL dips for a coat, FLAT floats',
   [T.SPOT]: 'spotlight: strike a new pose',
+  [T.ROPE]: 'rope: SPRING to grab it and climb across',
+  heart: 'clay heart: two hearts of clay back',
   glaze: 'glaze: a shield, but seals out water',
   sponge: 'sponge: a big cool-down',
 };
@@ -297,7 +329,9 @@ export class View {
     this.flashT = now;
     this.sprocket++;
     this.prevH = this.airH;
-    this.airH = s.form === 'spring' ? (s.air === 1 ? 128 : 92) : 0;
+    // on a rope Slip hangs high, a little higher with every climb
+    if (s.rope !== null && s.rope !== undefined && s.inAir) this.airH = Math.min(150, (this.prevH > 100 ? this.prevH : 112) + (ev.some((x) => x.k === 'climb') ? 14 : 0));
+    else this.airH = s.form === 'spring' ? (s.air === 1 ? 128 : 92) : 0;
     const wx = s.pos * CW;
     const clay = rgb(this.clayColor(s));
     const tier = tierOf(s.heat);
@@ -375,7 +409,7 @@ export class View {
       }
     }
     for (const e of ev) {
-      const saved = e.practice ? 'PRACTICE: NO HARM' : e.cushion ? 'CUSHIONED' : e.saved ? 'GLAZE TOOK IT' : null;
+      const saved = e.practice ? 'PRACTICE: NO HARM' : e.caught ? 'CAUGHT! (BEGINNER)' : e.cushion ? 'CUSHIONED' : e.saved ? 'GLAZE TOOK IT' : null;
       switch (e.k) {
         case 'soak':
           this.pop(wx, FY - 100, e.pts ? `SOAKED +${e.pts}` : 'SOAKED UP SLIP +1', '#c9a0ff', now);
@@ -639,10 +673,13 @@ export class View {
         case 'grade':
           this.reelGrade = { ...e, t0: now };
           break;
-        case 'rewind':
+        case 'rewind': {
           this.rewindT = now + 0.25;
-          this.pop(wx, FY - 150, 'TRY THAT AGAIN', '#9fe8d8', now);
+          // say which shape would have got through, if the hint knew
+          const want = this.lastAdvice?.need ? this.lastAdvice.safe[0] : null;
+          this.pop(wx, FY - 150, want ? `TRY ${want.toUpperCase()} THERE` : 'TRY THAT AGAIN', want ? FORM_TINT[want] : '#9fe8d8', now);
           break;
+        }
         case 'blast':
           this.hurt(now);
           this.shake = 9;
@@ -695,6 +732,18 @@ export class View {
           break;
         case 'tut':
           this.pop(wx + 60, FY - 70, 'CRITIC: -150', '#ffd6a0', now + 0.2);
+          break;
+        case 'heart':
+          this.heartT = now;
+          this.heartN = e.n || 0;
+          this.pop(wx, FY - 110, e.n ? `+${e.n} HEART${e.n > 1 ? 'S' : ''}` : `HEART +${e.pts}`, '#ff8a7a', now);
+          this.burst(wx, FY - 30, 10, 'splash', '#d0563f', now);
+          break;
+        case 'grab':
+          this.pop(wx, FY - 200, `ROPE! +${e.pts}`, '#ffd36a', now);
+          break;
+        case 'climb':
+          this.pop(wx, FY - 230, `CLIMB +${e.pts}`, '#ffd36a', now);
           break;
         case 'sponge':
           this.pop(wx, FY - 100, `SPONGED -${e.cool}°`, '#7fd3ff', now);
@@ -924,6 +973,8 @@ export class View {
     this.drawGrade(g, L);
     this.drawLabels(g);
     this.drawPops(g, cam, now);
+    this.lastAdvice = ui.advice;
+    if (ui.advice?.need && (ui.mode === 'play' || ui.mode === 'paused') && s.alive && s.mode !== 'rehearsal') this.drawHint(g, s, cam, now, ui.advice);
     this.drawFore(g, cam, L);
     this.drawPost(g, now, stop, L, heat);
     if (this.dark) this.drawPowerCut(g, stop);
@@ -1051,10 +1102,6 @@ export class View {
         gr.addColorStop(1, 'rgba(255,60,20,0)');
         g.fillStyle = gr;
         g.fillRect(kx - 300, ky - 300, 600, 600);
-        g.fillStyle = `rgba(255,${(200 - heat).toFixed(0)},80,${(0.6 + heat / 250).toFixed(2)})`;
-        g.beginPath();
-        g.arc(kx, ky, 9, 0, TAU);
-        g.fill();
         g.restore();
         // controller readout tracks your heat
         g.fillStyle = heat > 75 ? '#ff6a4a' : '#ffb25a';
@@ -1126,6 +1173,30 @@ export class View {
     g.globalAlpha = 0.7;
     g.fillStyle = L.tint;
     g.fillRect(0, BENCH_BACK, W, H - BENCH_BACK);
+    g.restore();
+    // the workshop grade: golden light pooled where Slip works, falling off to
+    // warm brown at the edges of the frame, and a little richer colour all over
+    // (one cached layer, so it costs a single draw a frame)
+    if (!this.gradeLayer) {
+      const c = makeCanvas(W / 2, H / 2);
+      const cg = c.getContext('2d');
+      cg.scale(0.5, 0.5);
+      const gr = cg.createRadialGradient(W * 0.36, H * 0.6, 60, W * 0.45, H * 0.55, W * 0.72);
+      gr.addColorStop(0, 'rgb(255,246,228)');
+      gr.addColorStop(0.45, 'rgb(250,222,184)');
+      gr.addColorStop(0.8, 'rgb(205,150,104)');
+      gr.addColorStop(1, 'rgb(150,96,64)');
+      cg.fillStyle = gr;
+      cg.fillRect(0, 0, W, H);
+      this.gradeLayer = c;
+    }
+    g.save();
+    g.globalCompositeOperation = 'multiply';
+    g.drawImage(this.gradeLayer, 0, 0, W, H);
+    g.globalCompositeOperation = 'soft-light';
+    g.globalAlpha = 0.35;
+    g.fillStyle = '#ffb46a';
+    g.fillRect(0, 0, W, H);
     g.restore();
     // the kiln throws warm light along the bench from the left, more as you heat
     const kh = this.heatNow || 0;
@@ -1327,6 +1398,7 @@ export class View {
         if (col.tile === T.WIRE) this.drawWirePosts(g, cx, i);
         if (col.tile === T.TRIM) this.drawTrimRig(g, cx, i, ph, nextPh);
         if (col.tile === T.POLE) this.drawPole(g, cx, i);
+        if (col.tile === T.ROPE) this.drawRopeRig(g, s, cx, i, now);
         if (col.tile === T.VAT) this.drawVat(g, cx, i, stop);
         if (col.tile === T.SPOT) this.drawSpot(g, cx, i, stop, i === s.pos);
         if (col.fall && s.gallery && (i > s.pos || (i === s.pos && p < 1))) this.drawFallShadow(g, cx, i - s.pos, stop);
@@ -1360,9 +1432,10 @@ export class View {
   // couple of takes, so new hazards explain themselves.
   drawLabel(g, s, col, cx, i) {
     let kind = col.tile;
-    if (kind === T.FLOOR) kind = col.item === 'glaze' || col.item === 'sponge' ? col.item : null;
+    if (kind === T.FLOOR) kind = col.item === 'glaze' || col.item === 'sponge' || col.item === 'heart' ? col.item : null;
     if (kind === T.GAP && column(s, i + 1).tile === T.GAP) kind = 'gap2';
     if (kind === T.GAP && column(s, i - 1).tile === T.GAP) return;
+    if (kind === T.GAP && column(s, i - 1).tile === T.ROPE) return; // the rope's own note says it
     if (!kind || !LABELS[kind]) return;
     if (!this.labels.has(kind)) {
       if (i <= s.pos) return;
@@ -1807,6 +1880,79 @@ export class View {
     });
   }
 
+  // A rope hung from a wooden beam at the lip of a wide gap. Leap to grab it and
+  // Slip climbs across, hand over hand; the rope follows Slip while it's held.
+  drawRopeRig(g, s, cx, i, now) {
+    const top = FY - 262;
+    const ax = cx + CW * 0.92;
+    castShadow(g, cx - 24, FY, 9, 230, this.L.key, 0.28);
+    contact(g, cx - 24, FY, 16, 0.4);
+    const v = i % 2;
+    this.sprite(g, 'ropebeam' + v, cx, -50, top - 14, CW * 1.25 + 70, FY - top + 18, (cg, lk) => {
+      // the post, a brace and the beam, in old oak
+      cg.beginPath();
+      cg.rect(-31, top, 14, FY - top);
+      clayFill(cg, this.tex, -24, (top + FY) / 2, 7, (FY - top) / 2, '#7a4e2e', { wet: 0, texAlpha: 0.2, seed: v + 3, light: lk });
+      cg.beginPath();
+      cg.rect(-34, top - 10, CW * 1.05 + 40, 13);
+      clayFill(cg, this.tex, CW * 0.45, top - 3, CW * 0.6, 7, '#835532', { wet: 0, texAlpha: 0.2, seed: v + 7, light: lk });
+      cg.strokeStyle = '#6a4228';
+      cg.lineWidth = 8;
+      cg.lineCap = 'round';
+      cg.beginPath();
+      cg.moveTo(-22, top + 70);
+      cg.lineTo(22, top + 2);
+      cg.stroke();
+      cg.strokeStyle = 'rgba(50,28,16,0.35)';
+      cg.lineWidth = 1;
+      cg.beginPath();
+      cg.moveTo(-27, top + 14);
+      cg.lineTo(-26, FY - 8);
+      cg.moveTo(-20, top - 5);
+      cg.lineTo(CW, top - 6);
+      cg.stroke();
+      lump(cg, this.tex, -24, FY - 4, 18, 6, '#6b4630', v + 2, 0, { wet: 0, light: lk });
+      // ivy creeping up the post
+      for (let k = 0; k < 7; k++) {
+        const ly = FY - 30 - k * 26;
+        const lx = -24 + (k % 2 ? 7 : -7);
+        cg.fillStyle = k % 3 ? '#4f7a3a' : '#5f8c44';
+        cg.beginPath();
+        cg.ellipse(lx, ly, 6, 3.6, k % 2 ? 0.6 : -0.6, 0, TAU);
+        cg.fill();
+      }
+    });
+    // the rope: hanging free, or taut to Slip's hands while held
+    const held = s.rope === i && s.alive;
+    let ex = ax + (this.smooth ? Math.sin(now * 1.6 + i) * 3 : 0);
+    let ey = FY - 118;
+    if (held) {
+      [ex, ey] = this.ropeHand || [PX + 4, FY - 230];
+    }
+    g.save();
+    g.lineCap = 'round';
+    g.strokeStyle = '#8a6a42';
+    g.lineWidth = 5;
+    g.beginPath();
+    g.moveTo(ax, top - 4);
+    g.quadraticCurveTo((ax + ex) / 2 + (held ? 0 : 4), (top + ey) / 2 + 8, ex, ey);
+    g.stroke();
+    // twist marks along the rope
+    g.strokeStyle = 'rgba(70,48,26,0.6)';
+    g.lineWidth = 1.2;
+    for (let k = 1; k < 9; k++) {
+      const t = k / 9;
+      const px = lerp(ax, ex, t) + 2 * t * (1 - t) * ((held ? 0 : 4));
+      const py = lerp(top - 4, ey, t) + 16 * t * (1 - t);
+      g.beginPath();
+      g.moveTo(px - 2.5, py - 2);
+      g.lineTo(px + 2.5, py + 2);
+      g.stroke();
+    }
+    if (!held) lump(g, this.tex, ex, ey + 6, 7, 8, '#8a6a42', i + 11, 0, { wet: 0, light: this.L.key });
+    g.restore();
+  }
+
   // a brick slot: two piers behind, a lintel of bricks in front with a low,
   // narrow gap underneath that only a rope of clay fits through
   drawSlotPiers(g, cx, i) {
@@ -2052,6 +2198,14 @@ export class View {
       g.fillRect(tx - 0.75, ty - 4, 1.5, 8);
     } else if (col.item === 'sponge') {
       this.drawSponge(g, cx, i, stop);
+    } else if (col.item === 'heart') {
+      // a heart of fresh clay, glistening, bobbing gently
+      const hb = this.smooth ? Math.sin(this.lastNow * 3 + i) * 3 : bob * 3;
+      const hy = FY - 34 - hb;
+      castShadow(g, cx, FY, 16, 24, this.L.key, 0.22);
+      contact(g, cx, FY - 1, 16, 0.25);
+      heartPath(g, cx, hy, 17);
+      clayFill(g, this.tex, cx, hy, 17, 16, '#d0563f', { wet: 0.8, seed: i, light: this.L.key, texAlpha: 0.14, sss: 0.6 });
     } else if (col.item === 'scrap') {
       const y = FY - 10 - bob;
       contact(g, cx, FY - 1, 18, 0.3);
@@ -2384,6 +2538,8 @@ export class View {
     if (this.airH > 0 && this.prevH === 0) h = sm ? this.airH * Math.sin((Math.min(1, p * 1.15) * Math.PI) / 2) : this.airH * [0.45, 0.85, 1][Math.min(2, Math.floor(p * 3))];
     const mass = Math.max(s.mass, 0.6);
     const R = 20 + mass * 3.6;
+    this.airNow = h;
+    this.slipR = R;
     const wet = clamp(1 - s.heat / 70, 0, 1);
     const dead = !s.alive;
     let form = s.form;
@@ -2470,7 +2626,8 @@ export class View {
       bounce: hex('#d9c3a0'),
       dry: clamp((s.heat - 62) / 30, 0, 0.85),
       gloss: s.glaze ? 1 : 0,
-      sss: wet,
+      // matte, speckled terracotta like hand-worked clay: a soft sheen, not a gloss
+      sss: wet * 0.6,
     };
     this.mood = now - this.face.t0 < 0.7 ? this.face.mood : s.heat >= 75 ? 'worried' : s.soggy > 0 ? 'heavy' : 'idle';
     this.gaze = this.gazeAt(s);
@@ -2488,7 +2645,9 @@ export class View {
       return;
     }
 
-    if (form === 'spring' || (this.morph && this.morph.key === 'takeoff')) {
+    if (s.rope !== null && s.rope !== undefined && s.inAir) {
+      this.drawHanging(g, s, x, groundY - h, R, color, wet, rim, boil, L, hurt, look, now, stop);
+    } else if (form === 'spring' || (this.morph && this.morph.key === 'takeoff')) {
       this.drawCoil(g, x, groundY - h + sink, R, by, color, wet, rim, boil, L, hurt, look);
     } else {
       const cy = groundY - ry + sink;
@@ -2505,13 +2664,23 @@ export class View {
       }
       lumpPath(g, x, cy, rx, ry, seed, boil, 0.045);
       clayFill(g, this.tex, x, cy, rx, ry, hurt ? mix(color, '#ff6a5a', 0.5) : color, {
-        wet,
+        wet: wet * 0.55,
         rim,
         seed,
         light: L.key,
-        texAlpha: 0.24,
+        texAlpha: 0.34,
         ...look,
       });
+      // two stubby clay feet in front, under a ball, stepping as it rolls on
+      if (form === 'ball' && !moving) {
+        const step = sm ? Math.sin(now * 9) * (p < 1 ? 1 : 0) : 0;
+        for (const k of [-1, 1]) {
+          const fx = x + k * rx * 0.38 + (k === 1 ? step * 3 : -step * 3);
+          const fy = cy + ry * 0.9 - Math.max(0, k * step) * 2;
+          lumpPath(g, fx, fy, R * 0.22, R * 0.13, 40 + k, boil, 0.08);
+          clayFill(g, this.tex, fx, fy, R * 0.22, R * 0.13, shade(colorArr(color), 0.04), { wet: wet * 0.5, light: [0.3, -1], seed: 41 + k, texAlpha: 0.2, bounce: look.bounce });
+        }
+      }
       this.drawMarks(g, s, x, cy, rx, ry, form);
       this.drawFinish(g, x, cy, rx, ry, this.finish);
       if (s.soggy > 0) this.drawDrips(g, x, cy + ry, rx, color, stop);
@@ -2523,6 +2692,44 @@ export class View {
         this.drawFace(g, s, x + rx * 0.78, cy - ry * 0.25, R * 0.8, 'flat', stop);
       } else this.drawFace(g, s, x + rx * 0.42, cy - ry * (form === 'flat' ? 0.05 : 0.18), R, form, stop);
     }
+  }
+
+  // Slip hanging from a rope: a ball of clay with both little arms up, holding on
+  drawHanging(g, s, x, footY, R, color, wet, rim, boil, L, hurt, look, now, stop) {
+    const sway = this.smooth ? Math.sin(now * 3.4) * 0.08 : 0;
+    const cy = footY - R * 1.02;
+    const hy = cy - R * 1.55;
+    g.save();
+    g.translate(x, hy);
+    g.rotate(sway);
+    g.translate(-x, -hy);
+    // arms, stretched up to the rope
+    for (const k of [-1, 1]) {
+      g.lineCap = 'round';
+      g.strokeStyle = rgb(shade(colorArr(color), -0.25));
+      g.lineWidth = R * 0.34;
+      g.beginPath();
+      g.moveTo(x + k * R * 0.45, cy - R * 0.55);
+      g.quadraticCurveTo(x + k * R * 0.42, hy + R * 0.4, x + k * R * 0.08, hy + R * 0.12);
+      g.stroke();
+      g.strokeStyle = rgb(color);
+      g.lineWidth = R * 0.24;
+      g.stroke();
+      lump(g, this.tex, x + k * R * 0.1, hy + R * 0.12, R * 0.17, R * 0.15, color, 60 + k, boil, { wet: wet * 0.4, light: L.key });
+    }
+    lumpPath(g, x, cy, R * 0.98, R * 1.02, 17, boil, 0.045);
+    clayFill(g, this.tex, x, cy, R * 0.98, R * 1.02, hurt ? mix(color, '#ff6a5a', 0.5) : color, { wet, rim, seed: 17, light: L.key, texAlpha: 0.24, ...look });
+    this.drawFace(g, s, x + R * 0.3, cy - R * 0.12, R, 'ball', stop);
+    // dangling feet
+    for (const k of [-1, 1]) {
+      lumpPath(g, x + k * R * 0.32, cy + R * 0.98, R * 0.17, R * 0.12, 40 + k, boil, 0.08);
+      clayFill(g, this.tex, x + k * R * 0.32, cy + R * 0.98, R * 0.17, R * 0.12, shade(colorArr(color), -0.08), { wet: 0.2, light: L.key, seed: 44 + k, texAlpha: 0.2 });
+    }
+    g.restore();
+    // the rope draws to the hands
+    this.airNow = footY < FY ? FY - 2 - footY : 0;
+    this.slipR = 0;
+    this.ropeHand = [x + 4, hy];
   }
 
   // two rope loops round the post Slip is wrapped about
@@ -2839,107 +3046,125 @@ export class View {
     g.restore();
   }
 
+  // Slip's face: two tall, glossy black eyes pressed into the clay, like
+  // polished beads, and no mouth unless a feeling needs one. A hit leaves it
+  // dizzy, with crossed-out eyes and stars going round.
   drawFace(g, s, x, y, R, form, stop) {
     const mood = this.mood || 'idle';
     const [gx, gy] = this.gaze || [0.35, 0];
-    const squeeze = mood === 'ouch';
-    const blink = !squeeze && hash(stop >> 2, 77) > 0.93;
+    const dizzy = mood === 'ouch';
+    const blink = !dizzy && hash(stop >> 2, 77) > 0.93;
     const worried = s.heat >= 75 || mood === 'worried';
     const sz = R * 0.13;
-    const gap = R * 0.32;
-    const tall = form === 'flat' ? 1.0 : mood === 'whee' || mood === 'grin' ? 1.6 : 1.45;
+    const gap = R * 0.36;
+    const flat = form === 'flat';
+    const tall = flat ? 1.35 : mood === 'whee' || mood === 'grin' ? 2.1 : 1.9;
+    const wide = flat ? 1.05 : 0.95;
     for (const k of [-1, 1]) {
-      const ex = x + k * gap * 0.55;
-      const ey = y + (k === 1 ? -1 : 0);
+      const ex = x + k * gap * 0.55 + gx * sz * 0.35;
+      const ey = y + (k === 1 ? -1 : 0) + gy * sz * 0.3;
       g.lineCap = 'round';
-      if (squeeze) {
-        // > <
-        g.strokeStyle = '#2a1714';
-        g.lineWidth = 2.2;
+      if (dizzy) {
+        g.strokeStyle = '#1c100d';
+        g.lineWidth = Math.max(2, sz * 0.5);
         g.beginPath();
-        g.moveTo(ex - sz * k, ey - sz);
-        g.lineTo(ex + sz * k, ey);
-        g.lineTo(ex - sz * k, ey + sz);
+        g.moveTo(ex - sz * 0.8, ey - sz * 0.8);
+        g.lineTo(ex + sz * 0.8, ey + sz * 0.8);
+        g.moveTo(ex + sz * 0.8, ey - sz * 0.8);
+        g.lineTo(ex - sz * 0.8, ey + sz * 0.8);
         g.stroke();
-      } else if (blink) {
-        g.strokeStyle = '#2a1714';
-        g.lineWidth = 2;
+      } else if (blink || mood === 'heavy') {
+        // a sleepy, heavy-lidded line (or a blink)
+        g.strokeStyle = '#1c100d';
+        g.lineWidth = Math.max(2, sz * 0.45);
         g.beginPath();
-        g.moveTo(ex - sz, ey);
-        g.lineTo(ex + sz, ey);
+        g.moveTo(ex - sz * 0.8, ey + (mood === 'heavy' ? sz * 0.3 : 0));
+        g.quadraticCurveTo(ex, ey + sz * (mood === 'heavy' ? 0.9 : 0.4), ex + sz * 0.8, ey + (mood === 'heavy' ? sz * 0.3 : 0));
+        g.stroke();
+      } else if (mood === 'grin') {
+        // happy: eyes squeezed into upturned crescents
+        g.strokeStyle = '#1c100d';
+        g.lineWidth = Math.max(2.2, sz * 0.55);
+        g.beginPath();
+        g.moveTo(ex - sz * 0.85, ey + sz * 0.35);
+        g.quadraticCurveTo(ex, ey - sz * 0.95, ex + sz * 0.85, ey + sz * 0.35);
         g.stroke();
       } else {
-        g.fillStyle = '#fffaf0';
+        // the socket the bead sits in, then the bead, then its shine
+        g.fillStyle = 'rgba(70,30,18,0.35)';
         g.beginPath();
-        g.ellipse(ex, ey, sz * 1.25, sz * tall, 0, 0, TAU);
+        g.ellipse(ex, ey + sz * 0.12, sz * wide * 1.18, sz * tall * 1.08, 0, 0, TAU);
         g.fill();
-        g.strokeStyle = 'rgba(60,30,20,0.35)';
-        g.lineWidth = 1;
-        g.stroke();
-        g.fillStyle = '#21130f';
+        const eg = g.createRadialGradient(ex - sz * 0.3, ey - sz * 0.6, sz * 0.1, ex, ey, sz * tall);
+        eg.addColorStop(0, '#3a2a28');
+        eg.addColorStop(0.55, '#120a09');
+        eg.addColorStop(1, '#050303');
+        g.fillStyle = eg;
         g.beginPath();
-        g.arc(ex + sz * 0.45 * gx, ey + sz * 0.5 * gy, sz * 0.75, 0, TAU);
+        g.ellipse(ex, ey, sz * wide, sz * tall, 0, 0, TAU);
         g.fill();
-        g.fillStyle = '#fff';
-        g.fillRect(ex + sz * 0.45 * gx + sz * 0.15, ey + sz * 0.5 * gy - sz * 0.45, 2, 2);
-        // heavy lids: soggy, or baking
-        if (mood === 'heavy' || mood === 'hot') {
-          g.fillStyle = rgb(shade(this.clayColor(s), -0.15));
+        g.fillStyle = 'rgba(255,255,255,0.85)';
+        g.beginPath();
+        g.ellipse(ex - sz * 0.32, ey - sz * tall * 0.48, sz * 0.26, sz * 0.42, -0.35, 0, TAU);
+        g.fill();
+        g.fillStyle = 'rgba(255,240,220,0.35)';
+        g.beginPath();
+        g.arc(ex + sz * 0.35, ey + sz * tall * 0.55, sz * 0.14, 0, TAU);
+        g.fill();
+        // squinting against the heat: the lid comes down
+        if (mood === 'hot') {
+          g.fillStyle = rgb(shade(this.clayColor(s), -0.12));
           g.beginPath();
-          g.ellipse(ex, ey - sz * 0.5, sz * 1.35, sz * (mood === 'hot' ? 0.9 : 1.1), 0, Math.PI, TAU);
+          g.ellipse(ex, ey - sz * tall * 0.55, sz * wide * 1.3, sz * tall * 0.62, 0, Math.PI, TAU);
           g.fill();
         }
       }
-      if (worried) {
+      if (worried && !dizzy) {
         g.strokeStyle = '#3a2018';
-        g.lineWidth = 2;
+        g.lineWidth = Math.max(1.8, sz * 0.35);
         g.beginPath();
-        g.moveTo(ex - sz * 1.2, ey - sz * 1.9 + (k === 1 ? 2 : -2));
-        g.lineTo(ex + sz * 1.2, ey - sz * 1.9 + (k === 1 ? -2 : 2));
+        g.moveTo(ex - sz * 1.0, ey - sz * tall * 1.2 + (k === 1 ? 2 : -2));
+        g.lineTo(ex + sz * 1.0, ey - sz * tall * 1.2 + (k === 1 ? -2 : 2));
         g.stroke();
       }
     }
-    // mouth, carved in with a modelling tool
-    const mx = x + sz * 0.3;
-    const my = y + sz * (form === 'flat' ? 1.7 : 2.3);
-    g.strokeStyle = '#3a1d16';
-    g.fillStyle = '#5a2a22';
-    g.lineWidth = 1.8;
+    // a mouth only when it has something to say
+    const mx = x + gx * sz * 0.3;
+    const my = y + sz * (flat ? 1.8 : 2.6);
+    g.strokeStyle = '#2a1410';
+    g.fillStyle = '#3a1712';
+    g.lineWidth = Math.max(1.6, sz * 0.32);
     g.beginPath();
-    switch (mood) {
-      case 'grin':
-        g.moveTo(mx - sz * 1.3, my - sz * 0.2);
-        g.quadraticCurveTo(mx, my + sz * 1.6, mx + sz * 1.3, my - sz * 0.2);
-        g.closePath();
+    if (mood === 'whee' || mood === 'gulp') {
+      g.ellipse(mx, my, sz * 0.42, sz * (mood === 'whee' ? 0.6 : 0.4), 0, 0, TAU);
+      g.fill();
+    } else if (mood === 'hot' || worried) {
+      for (let i = 0; i <= 4; i++) {
+        const xx = mx - sz * 0.8 + (i * sz * 0.8) / 2;
+        const yy = my + (i % 2 ? sz * 0.3 : 0);
+        i ? g.lineTo(xx, yy) : g.moveTo(xx, yy);
+      }
+      g.stroke();
+    } else if (dizzy) {
+      g.moveTo(mx - sz * 0.6, my + sz * 0.2);
+      g.quadraticCurveTo(mx - sz * 0.2, my - sz * 0.3, mx, my + sz * 0.15);
+      g.quadraticCurveTo(mx + sz * 0.3, my + sz * 0.5, mx + sz * 0.6, my);
+      g.stroke();
+    }
+    // dizzy stars going round
+    if (dizzy) {
+      const t = this.lastNow || 0;
+      for (let k = 0; k < 3; k++) {
+        const a = t * 5 + (k * TAU) / 3;
+        const sx2 = x + Math.cos(a) * R * 0.75;
+        const sy2 = y - R * 0.95 + Math.sin(a) * R * 0.18;
+        starPath(g, sx2, sy2, 5.5, 2.4);
+        g.fillStyle = '#ffd84a';
         g.fill();
-        break;
-      case 'whee':
-      case 'ouch':
-        g.ellipse(mx, my + sz * 0.3, sz * 0.55, sz * (mood === 'ouch' ? 0.45 : 0.75), 0, 0, TAU);
-        g.fill();
-        break;
-      case 'gulp':
-        g.arc(mx, my, sz * 0.4, 0, TAU);
+        g.strokeStyle = 'rgba(120,70,10,0.6)';
+        g.lineWidth = 1;
         g.stroke();
-        break;
-      case 'hot':
-      case 'worried':
-        for (let i = 0; i <= 4; i++) {
-          const xx = mx - sz + (i * sz) / 2;
-          const yy = my + (i % 2 ? sz * 0.35 : 0);
-          i ? g.lineTo(xx, yy) : g.moveTo(xx, yy);
-        }
-        g.stroke();
-        break;
-      case 'heavy':
-        g.moveTo(mx - sz * 0.9, my + sz * 0.2);
-        g.lineTo(mx + sz * 0.9, my + sz * 0.1);
-        g.stroke();
-        break;
-      default:
-        g.moveTo(mx - sz * 0.8, my);
-        g.quadraticCurveTo(mx, my + sz * 0.7, mx + sz * 0.8, my);
-        g.stroke();
+      }
     }
     // a bead of sweat when it's hot work
     if (mood === 'hot' || (worried && (stop >> 2) % 3 === 0)) {
@@ -3210,16 +3435,17 @@ export class View {
       g.fillStyle = lead >= 0 ? '#9fe8d8' : '#d8e8ff';
       g.fillText(lead >= 0 ? `you +${lead}` : `ghost +${-lead}`, gx + 10, 70);
     }
-    // mass: little pellets of clay
+    // hearts: one clay heart for every pellet of clay Slip has left
+    const beat = now - (this.heartT ?? -9) < 0.5;
     for (let k = 0; k < s.maxMass; k++) {
       const x = 42 + k * 22;
       const filled = k < s.mass;
-      if (filled) lump(g, this.tex, x, 88, 8, 7, this.clayColor(s), 200 + k, stop >> 2, { wet: 0.3, light: [0.5, -0.8] });
+      const r = 8 * (beat && filled && k >= s.mass - (this.heartN || 0) ? 1 + 0.25 * Math.sin((now - this.heartT) * 18) : 1);
+      heartPath(g, x, 87, r);
+      if (filled) clayFill(g, this.tex, x, 87, r, r, k < 2 && s.mass <= 2 ? '#d8483a' : '#c8563f', { wet: 0.5, seed: 200 + k, light: [0.5, -0.8], texAlpha: 0.12 });
       else {
-        g.strokeStyle = 'rgba(255,240,220,0.4)';
+        g.strokeStyle = 'rgba(255,240,220,0.42)';
         g.lineWidth = 1.5;
-        g.beginPath();
-        g.ellipse(x, 88, 7, 6, 0, 0, TAU);
         g.stroke();
       }
     }
@@ -3253,13 +3479,13 @@ export class View {
 
     this.drawCones(g, s, stop);
     this.drawShutter(g, ui.shutter, ui.waiting);
-    if (s.alive && !ui.waiting && ui.mode === 'play') this.drawShutterNear(g, ui.shutter);
+    if (s.alive && !ui.waiting && ui.mode === 'play' && ui.clocked !== false) this.drawShutterNear(g, ui.shutter);
     this.drawJob(g, s, now, stop);
     this.drawShelf(g, s.pots, W - 166, 160, 146, 8);
 
     this.drawReelTag(g, s, stop);
     this.drawCondition(g, s);
-    if (s.mode === 'rehearsal') this.drawTip(g, s, now, stop);
+    if (s.mode === 'rehearsal') this.drawTip(g, s, now, stop, ui);
     this.drawToolRow(g, s, now, stop);
     // the boss bars stack up from the bottom: two of them in an encore finale
     // the boss bars sit along the bottom: side by side when two bosses team up
@@ -3973,8 +4199,84 @@ export class View {
 
   // ------------------------------------------------------------ fifth-take extras
 
+  // The shape hint: a chalk tag over what's coming that names the shape (or
+  // shapes) that get Slip through it, in the colours of the shape buttons.
+  drawHint(g, s, cam, now, adv) {
+    // hang it over the first thing that matters in the next two frames
+    let at = s.pos + 1;
+    for (let k = 1; k <= 2; k++) {
+      const c = column(s, s.pos + k);
+      if (c.tile !== T.FLOOR || c.item) {
+        at = s.pos + k;
+        break;
+      }
+    }
+    const c = column(s, at);
+    const x = clamp(this.sx(at * CW, cam), 90, W - 90);
+    const y = FY - 178;
+    const what = HAZARD_WORD[c.tile] || (c.item ? 'Coming up' : 'Next frame');
+    // the words, piece by piece: each shape in its own colour, "or" between
+    const BIG = `900 18px ${ROUND}`;
+    const SMALL = `bold 13px ${ROUND}`;
+    const parts = [];
+    adv.safe.slice(0, 2).forEach((f, k) => {
+      if (k) parts.push({ t: ' or ', font: SMALL, color: 'rgba(243,231,211,0.65)' });
+      parts.push({ icon: f, w: 22, color: FORM_TINT[f] });
+      parts.push({ t: f.toUpperCase(), font: BIG, color: FORM_TINT[f] });
+    });
+    let lw = 0;
+    for (const p of parts) {
+      if (p.t) {
+        g.font = p.font;
+        p.w = g.measureText(p.t).width;
+      }
+      lw += p.w;
+    }
+    const key = `${at}|${adv.safe.join()}`;
+    if (this.hintKey !== key) {
+      this.hintKey = key;
+      this.hintAt = now;
+    }
+    const a = clamp((now - this.hintAt) * 6, 0, 1);
+    g.save();
+    g.globalAlpha = a * 0.95;
+    const tw = Math.max(lw, 90) + 28;
+    const bob = this.smooth ? Math.sin(now * 4) * 2 : ((Math.floor(now * 12) >> 2) % 2) * 2;
+    const by = y + bob - (1 - a) * 8;
+    // tag body, with a little tail down to the thing it's about
+    g.fillStyle = 'rgba(32,24,22,0.86)';
+    roundRect(g, x - tw / 2, by - 30, tw, 46, 12);
+    g.beginPath();
+    g.moveTo(x - 9, by + 16);
+    g.lineTo(x + 9, by + 16);
+    g.lineTo(x, by + 27);
+    g.closePath();
+    g.fill();
+    g.strokeStyle = FORM_TINT[adv.safe[0]] || '#f3e7d3';
+    g.lineWidth = 2.5;
+    g.beginPath();
+    roundRectPath(g, x - tw / 2, by - 30, tw, 46, 12);
+    g.stroke();
+    g.textAlign = 'center';
+    g.font = `bold 11px ${MONO}`;
+    g.fillStyle = 'rgba(243,231,211,0.75)';
+    g.fillText(what.toUpperCase(), x, by - 15);
+    g.textAlign = 'left';
+    let tx = x - lw / 2;
+    for (const p of parts) {
+      if (p.icon) formIcon(g, p.icon, tx + 9, by + 1, 8, p.color);
+      else {
+        g.font = p.font;
+        g.fillStyle = p.color;
+        g.fillText(p.t, tx, by + 7);
+      }
+      tx += p.w;
+    }
+    g.restore();
+  }
+
   // The rehearsal's chalk tip for whatever is coming up next.
-  drawTip(g, s, now, stop) {
+  drawTip(g, s, now, stop, ui = {}) {
     let tip = null;
     for (let k = 1; k <= 3 && !tip; k++) tip = column(s, s.pos + k).tip;
     if (!tip) tip = column(s, s.pos).tip;
@@ -3982,8 +4284,11 @@ export class View {
     g.save();
     g.font = `bold 18px ${CHALK}`;
     const lines = wrap(g, tip, 620);
-    const w = Math.min(680, Math.max(...lines.map((l) => g.measureText(l).width)) + 40);
-    const h = 20 + lines.length * 24;
+    // and how to make the shape the lesson needs, on this device
+    const need = ui.advice?.need && !ui.advice.safe.includes(s.form) ? ui.advice.safe[0] : ui.advice?.need;
+    const how = need ? HOW[need]?.[ui.touch ? 1 : 0] : null;
+    const w = Math.min(680, Math.max(...lines.map((l) => g.measureText(l).width), how ? 380 : 0) + 40);
+    const h = 20 + lines.length * 24 + (how ? 30 : 0);
     const y = 172;
     g.fillStyle = 'rgba(38,44,42,0.9)';
     roundRect(g, W / 2 - w / 2, y, w, h, 10);
@@ -3995,9 +4300,19 @@ export class View {
     g.textAlign = 'center';
     g.fillStyle = '#efe6d6';
     lines.forEach((l, i) => g.fillText(l, W / 2, y + 30 + i * 24));
+    if (how) {
+      const hy = y + 30 + lines.length * 24 + 4;
+      g.font = `900 15px ${ROUND}`;
+      const hw = g.measureText(how).width + 26;
+      formIcon(g, need, W / 2 - hw / 2 + 8, hy - 5, 8, FORM_TINT[need]);
+      g.fillStyle = FORM_TINT[need];
+      g.textAlign = 'left';
+      g.fillText(how, W / 2 - hw / 2 + 24, hy);
+      g.textAlign = 'center';
+    }
     g.font = `bold 11px ${MONO}`;
     g.fillStyle = '#f0b44a';
-    g.fillText('TAKE YOUR TIME: THE SHUTTER WAITS FOR YOU', W / 2, y - 8);
+    g.fillText(ui.clocked ? 'THE SHUTTER IS RUNNING: WATCH THE DIAL' : 'TAKE YOUR TIME: THE SHUTTER WAITS FOR YOU', W / 2, y - 8);
     g.restore();
     g.textAlign = 'left';
     // after a fumble the film winds back: a scratchy, flickering rewind
@@ -4974,17 +5289,25 @@ export class View {
   drawPaused(g, now, stop, ui) {
     this.dim(g, 0.55);
     const m = ui.menu;
-    const w = m.title === 'OPTIONS' ? 460 : 400;
+    // a long list (the options) splits into two columns so every row stays a good size to tap
+    const two = m.items.length > 9;
+    const split = two ? Math.ceil(m.items.length / 2) : m.items.length;
+    const w = two ? 800 : m.title === 'OPTIONS' ? 460 : 400;
     const x = (W - w) / 2;
-    const rowH = m.items.length > 7 ? 42 : 44;
-    const h = 76 + m.items.length * rowH;
+    const rowH = two ? 50 : m.items.length > 7 ? 42 : 44;
+    const h = 76 + split * rowH;
     const y = Math.max(STRIP + 8, (H - h) / 2);
     g.fillStyle = 'rgba(30,26,28,0.92)';
     roundRect(g, x, y, w, h, 12);
     g.textAlign = 'center';
     clayText(g, m.title, W / 2, y + 50, 36, '#f0b44a', 1, 'center');
     g.textAlign = 'left';
-    this.drawMenu(g, m.items, ui.sel, 0, 0, x + 20, y + 66, w - 40, rowH, now, stop, { subs: false, size: 18 });
+    if (!two) this.drawMenu(g, m.items, ui.sel, 0, 0, x + 20, y + 66, w - 40, rowH, now, stop, { subs: false, size: 18 });
+    else {
+      const cw = (w - 60) / 2;
+      this.drawMenu(g, m.items.slice(0, split), ui.sel, 0, 0, x + 20, y + 66, cw, rowH, now, stop, { subs: false, size: 18 });
+      this.drawMenu(g, m.items.slice(split), ui.sel - split, 0, 0, x + 40 + cw, y + 66, cw, rowH, now, stop, { subs: false, size: 18 });
+    }
   }
 
   // the slate of other ways to play
@@ -5633,7 +5956,7 @@ export class View {
       const a = clamp(Math.min(age * 6, (3.2 - age) * 3), 0, 1);
       if (a <= 0) return;
       // while a banner is up, the notes sit under it instead of on top of it
-      const y = (this.banner ? 262 : 140) + k * 56 + (age < 0.25 ? (0.25 - age) * -80 : 0);
+      const y = (this.banner ? 262 : this.run?.mode === 'rehearsal' ? 292 : 140) + k * 56 + (age < 0.25 ? (0.25 - age) * -80 : 0);
       g.save();
       g.globalAlpha = a;
       g.font = `14px ${CHALK}`;
@@ -5682,6 +6005,62 @@ function colorArr(c) {
   if (Array.isArray(c)) return c;
   if (c[0] === '#') return hex(c);
   return c.match(/[\d.]+/g).slice(0, 3).map(Number);
+}
+
+// a five-pointed star
+function starPath(g, x, y, ro, ri) {
+  g.beginPath();
+  for (let k = 0; k < 10; k++) {
+    const a = -Math.PI / 2 + (k * Math.PI) / 5;
+    const r = k % 2 ? ri : ro;
+    k ? g.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r) : g.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
+  }
+  g.closePath();
+}
+
+// a heart, for clay hearts: centred on x, y, about r across each lobe
+function heartPath(g, x, y, r) {
+  g.beginPath();
+  g.moveTo(x, y + r * 0.95);
+  g.bezierCurveTo(x - r * 1.25, y + r * 0.15, x - r * 1.15, y - r * 0.95, x - r * 0.05, y - r * 0.45);
+  g.lineTo(x, y - r * 0.4);
+  g.lineTo(x + r * 0.05, y - r * 0.45);
+  g.bezierCurveTo(x + r * 1.15, y - r * 0.95, x + r * 1.25, y + r * 0.15, x, y + r * 0.95);
+  g.closePath();
+}
+
+// a little mark for each shape, the same ones the shape buttons carry:
+// a ball, a flattened pebble, a stacked spring and a spiral coil
+function formIcon(g, form, x, y, r, color) {
+  g.save();
+  g.fillStyle = color;
+  g.strokeStyle = color;
+  g.lineCap = 'round';
+  g.beginPath();
+  if (form === 'ball') {
+    g.arc(x, y, r * 0.8, 0, TAU);
+    g.fill();
+  } else if (form === 'flat') {
+    g.ellipse(x, y + r * 0.35, r * 1.1, r * 0.45, 0, 0, TAU);
+    g.fill();
+  } else if (form === 'spring') {
+    g.lineWidth = r * 0.36;
+    for (let k = 0; k < 3; k++) {
+      g.moveTo(x - r * 0.7, y + r * 0.6 - k * r * 0.6);
+      g.lineTo(x + r * 0.7, y + r * 0.6 - k * r * 0.6);
+    }
+    g.stroke();
+  } else {
+    g.lineWidth = r * 0.3;
+    for (let a = 0; a < TAU * 2.2; a += 0.25) {
+      const rr = r * (0.12 + (a / (TAU * 2.2)) * 0.85);
+      const px = x + Math.cos(a) * rr;
+      const py = y + Math.sin(a) * rr;
+      a === 0 ? g.moveTo(px, py) : g.lineTo(px, py);
+    }
+    g.stroke();
+  }
+  g.restore();
 }
 
 function q24(t) {
