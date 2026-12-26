@@ -45,6 +45,7 @@ import {
 } from './rules.js';
 import { newGhost, recordShot, unrecordShot, ghostCode, parseGhost, ghostScore, ghostForm, ghostStart } from './ghost.js';
 import { HELP, LETTERS, endLetter } from './words.js';
+import { SIDES, sideInfo, newSide, sideInput, sideTick } from './side.js';
 import { SCENES, COUNT_SECS, SHOT_GAP, sceneSecs, sceneRun, demoPick } from './demo.js';
 
 // how long the title can sit untouched before the opening film plays again
@@ -250,6 +251,7 @@ const DEFAULT_SAVE = {
   puzzles: {}, // puzzle benches solved: 'gold' (in par) or 'silver'
   shelf: [], // masterpieces fired by wrapping a campaign, newest first
   lastPiece: null, // the masterpiece from the latest campaign take that didn't wrap
+  sides: {}, // side quests' own best scores; nothing else in the game reads them
 };
 
 export class Game {
@@ -405,6 +407,7 @@ export class Game {
     if (typeof s.letters !== 'object' || !s.letters) s.letters = {};
     if (typeof s.bench !== 'string') s.bench = STARTER_BENCH;
     if (typeof s.puzzles !== 'object' || !s.puzzles) s.puzzles = {};
+    s.sides = Object.fromEntries(Object.entries(s.sides && typeof s.sides === 'object' ? s.sides : {}).filter(([k, v]) => SIDES.some((x) => x.id === k) && Number.isFinite(v)));
     const okPiece = (p) => p && typeof p === 'object' && Array.isArray(p.bands) && p.bands.every((b) => ['ball', 'flat', 'spring', 'coil'].includes(b?.form));
     s.shelf = Array.isArray(s.shelf) ? s.shelf.filter(okPiece).slice(0, 4) : [];
     if (!okPiece(s.lastPiece)) s.lastPiece = null;
@@ -527,12 +530,23 @@ export class Game {
             { id: 'endless', label: 'Overtime', sub: sv.won ? `the reels keep coming${sv.bestEndless ? `  ·  best ${sv.bestEndless}` : ''}` : 'wrap the campaign to open', locked: !sv.won },
             { id: 'encore', label: 'Encore', sub: sv.won ? `five acts remixed, harder, bosses in pairs${sv.bestEncore ? `  ·  best ${sv.bestEncore}` : ''}` : 'wrap the campaign to open', locked: !sv.won },
             { id: 'ghosts', label: 'Ghost race', sub: "race your best take, or a friend's" },
+            { id: 'sides', label: 'Side quests', sub: 'three little studio games, just for fun' },
             { id: 'back', label: 'Back' },
           ],
         };
       }
       case 'shelf':
         return { title: 'YOUR MASTERPIECE', items: [{ id: 'back', label: 'Done' }] };
+      case 'sides':
+        return {
+          title: 'SIDE QUESTS',
+          items: [
+            ...SIDES.map((x) => ({ id: 'side_' + x.id, label: x.name, sub: x.short, right: sv.sides[x.id] ? `best ${sv.sides[x.id]}${x.unit === '%' ? '%' : ''}` : '' })),
+            { id: 'back', label: 'Back' },
+          ],
+        };
+      case 'side':
+        return this.side?.done ? { title: sideInfo(this.side.kind).name.toUpperCase(), items: [{ id: 'side_again', label: 'Play again' }, { id: 'sides', label: 'Side quests' }, { id: 'quit', label: 'Title' }] } : null;
       case 'puzzles': {
         const items = PUZZLES.map((p, k) => ({
           id: 'pz_' + p.id,
@@ -709,6 +723,13 @@ export class Game {
     if (this.mode === 'ending' || this.mode === 'intro' || this.mode === 'letter' || this.mode === 'leader' || this.mode === 'bonus') return { flat: ['● SKIP', ''], ball: ['● SKIP', ''], spring: ['● SKIP', ''], coil: ['● SKIP', ''] };
     if (this.mode === 'flipbook') return { flat: ['◀ STEP', ''], ball: [this.flipPlay ? '● PAUSE' : this.canPlayOn() ? '● PLAY ON' : '● PLAY', ''], spring: ['STEP ▶', ''], coil: back };
     if (this.mode === 'draft') return { flat: ['▶ NEXT', ''], ball: ['● TAKE', ''], spring: ['◀ PREV', ''], coil: ['', ''] };
+    if (this.mode === 'side' && !this.side?.done) {
+      if (this.side?.kind === 'glaze') return { flat: ['COBALT', '↓'], ball: ['AMBER', '→'], spring: ['HONEY', '↑'], coil: ['CELADON', '←'] };
+      if (this.side?.kind === 'find') return { flat: ['', ''], ball: ['● HINT', 'H'], spring: ['', ''], coil: ['✕ STOP', 'Esc'] };
+      const [l, r] = this.side?.kind === 'wheel' ? ['◀ IN', 'OUT ▶'] : ['◀ LEFT', 'RIGHT ▶'];
+      return { flat: [r, '→'], ball: [l, ''], spring: [r, ''], coil: [l, '←'] };
+    }
+    if (this.mode === 'side') return { flat: ['▼ DOWN', ''], ball: ['● PICK', ''], spring: ['▲ UP', ''], coil: ['✕ BACK', ''] };
     if (this.mode === 'branch') return { flat: ['▼ DOWN', ''], ball: ['● PICK', ''], spring: ['▲ UP', ''], coil: ['', ''] };
     if (this.mode === 'title') return { flat: ['▼ DOWN', ''], ball: ['● PICK', ''], spring: ['▲ UP', ''], coil: ['⚙ OPTIONS', ''] };
     if (this.mode === 'over') return { flat: ['▼ DOWN', ''], ball: ['● PICK', ''], spring: ['▲ UP', ''], coil: ['', ''] };
@@ -727,6 +748,8 @@ export class Game {
       if (form === 'coil') return this.cut();
       return;
     }
+    // a side quest in progress takes every button as its own
+    if (this.mode === 'side' && this.side && !this.side.done) return this.sidePress(form);
     // off the bench, the coil button is a way back (or, on the title, to the options)
     if (form === 'coil' && this.mode !== 'play') {
       if (this.mode === 'title') return this.choose('options');
@@ -834,6 +857,13 @@ export class Game {
       case 'puzzles':
       case 'shelf':
         return this.choose('back');
+      case 'sides':
+        this.mode = 'takes';
+        this.sel = Math.max(0, this.menu().items.findIndex((i) => i.id === 'sides'));
+        this.view.wipe?.(this.clock());
+        return;
+      case 'side':
+        return this.choose('sides');
       case 'ghosts':
         if (this.codeBox) return this.closeCode();
         return this.choose('back');
@@ -867,6 +897,7 @@ export class Game {
     if (this.mode === 'letter') return this.closeLetter();
     if (this.mode === 'draft' && t < this.draftAt) return;
     if (this.mode === 'editor' && this.editorChoose(id)) return;
+    if (this.mode === 'side' && /^(lane\d|dip_|side_in$|side_out$)/.test(id)) return this.sideTap(id);
     if (this.mode === 'over' && t - this.overAt < 1.3) return;
     const m = this.menu();
     const item = m?.items.find((i) => i.id === id);
@@ -1069,6 +1100,20 @@ export class Game {
       }
       case 'undo':
         return this.undoPuzzle();
+      case 'sides':
+        this.side = null;
+        this.mode = 'sides';
+        this.sel = 0;
+        this.view.wipe?.(t);
+        this.sound.play('menu');
+        return;
+      case 'side_again':
+        return this.startSide(this.side?.kind || 'wheel');
+      case 'side_wheel':
+      case 'side_cat':
+      case 'side_find':
+      case 'side_glaze':
+        return this.startSide(id.slice(5));
       case 'shelf':
         this.mode = 'shelf';
         this.sel = 0;
@@ -1171,6 +1216,8 @@ export class Game {
         if (this.mode === 'shop' && this.from === 'over') {
           this.mode = 'over';
           this.sel = 1;
+        } else if (this.mode === 'sides') {
+          return this.back();
         } else if (this.mode === 'puzzles' || this.mode === 'shelf') {
           const from = this.mode;
           this.mode = 'title';
@@ -1457,6 +1504,67 @@ export class Game {
     if (next.tile === 'board' && s.heat > 45) return 'flat';
     if (s.heat > 70 && next.item === 'drop') return 'flat';
     return s.form === 'coil' ? 'ball' : s.form === 'spring' ? 'ball' : s.form || 'ball';
+  }
+
+  // ------------------------------------------------------------ side quests
+
+  // a side quest: its own little game with its own best score, and nothing else
+  startSide(kind) {
+    const t = this.clock();
+    this.side = newSide(kind, ((this.seed ?? Math.floor(t * 1000)) * 2654435761 + Math.floor(t * 997)) >>> 0, t);
+    this.mode = 'side';
+    this.sel = 0;
+    this.view.wipe?.(t);
+    this.sound.play('clap');
+  }
+
+  sidePress(form) {
+    const st = this.side;
+    if (st.kind === 'find') {
+      if (form === 'coil') return this.choose('sides');
+      if (form === 'ball') this.sideEvents(sideInput(st, 'hint', this.clock()));
+      return;
+    }
+    const act = st.kind === 'glaze' ? form : form === 'coil' || form === 'ball' ? 'left' : 'right';
+    this.sideEvents(sideInput(st, act, this.clock()));
+  }
+
+  // a tap on the picture, where it landed (for the hidden things)
+  sideTapAt(x, y) {
+    const st = this.side;
+    if (this.mode !== 'side' || !st || st.done || st.kind !== 'find') return false;
+    this.sideEvents(sideInput(st, { x, y }, this.clock()));
+    return true;
+  }
+
+  // a lane or a glaze pot tapped on the picture
+  sideTap(id) {
+    const st = this.side;
+    if (!st || st.done) return;
+    const t = this.clock();
+    if (id.startsWith('lane')) this.sideEvents(sideInput(st, Number(id.slice(4)), t));
+    else if (id.startsWith('dip_')) this.sideEvents(sideInput(st, id.slice(4), t));
+    else if (id === 'side_in' || id === 'side_out') this.sideEvents(sideInput(st, id === 'side_in' ? 'left' : 'right', t));
+  }
+
+  sideEvents(ev) {
+    const st = this.side;
+    const SOUND = { found: 'point', miss: 'nope', hint: 'glaze', notYet: 'tick', nudge: 'squish', roll: 'squish', paw: 'tick', swat: 'swish', catch: 'point', smash: 'thud', tangle: 'nope', bounce: 'boing', dip: 'drip', recipe: 'coin', wrong: 'nope', yourTurn: 'page', spin: 'reel', thrown: 'glaze', row: null };
+    for (const e of ev) {
+      if (SOUND[e.k]) this.sound.play(SOUND[e.k]);
+      if (e.k === 'catch') this.haptic('pot');
+      if (e.k === 'smash' || e.k === 'wrong' || e.k === 'tangle') this.haptic('hit');
+      if (e.k === 'over') {
+        const best = this.save.sides[st.kind] || 0;
+        this.sideBest = st.score > best;
+        if (st.score > best) {
+          this.save.sides[st.kind] = st.score;
+          this.persist();
+        }
+        this.sel = 0;
+      }
+    }
+    this.view.onSide?.(st, ev, this.clock());
   }
 
   // the letter on show; the last one follows how your masterpiece came out
@@ -1902,6 +2010,7 @@ export class Game {
       }
       if (this.wait >= T) this.takeShot(null);
     }
+    if (this.mode === 'side' && this.side && !this.side.done) this.sideEvents(sideTick(this.side, t));
     this.frac = frac;
     this.toasts = this.toasts.filter((x) => t - x.t0 < 3.2);
   }
@@ -1952,6 +2061,8 @@ export class Game {
       letter: this.letter ? this.letterNow() : null,
       piece: s.piece?.bands.length && ['branch', 'draft', 'ending'].includes(this.mode) ? pieceRecord(s.piece, this.mode === 'ending') : null,
       shelf: this.save.shelf,
+      side: this.mode === 'side' ? this.side : null,
+      sideBest: this.mode === 'side' ? { best: this.save.sides[this.side?.kind] || 0, fresh: !!this.sideBest } : null,
       lastPiece: this.save.lastPiece,
       letters: LETTERS.filter((l) => this.save.letters[l.id]),
       optFrom: this.optFrom,

@@ -3,6 +3,7 @@
 // steps like hand-moved clay instead of gliding.
 
 import { TAU, clamp, lerp, hash, makeRng } from './rng.js';
+import { SIDES, WHEEL_SHAPES, WHEEL_ROWS, WHEEL_POTS, rowScore, potFall, CAT_LANES, CAT_MISSES, glazeLit, FIND_NAMES, FIND_SHELVES, FIND_HINT_SECS } from './side.js';
 import {
   T,
   PUZZLES,
@@ -1055,14 +1056,16 @@ export class View {
     g.translate(ox, oy);
 
     this.drawRoom(g, cam, now, stop, L, heat);
-    this.drawBench(g, s, cam);
-    this.drawTrack(g, s, cam, now, stop, 'back');
-    const slate = ['title', 'shop', 'help', 'notebook', 'editor', 'intro', 'flipbook', 'ghosts', 'letter', 'bonus'].includes(ui.mode) || (ui.mode === 'options' && ui.optFrom !== 'paused');
+    // a side quest has the studio to itself: no bench, nothing on it
+    const sideScene = ui.mode === 'side';
+    if (!sideScene) this.drawBench(g, s, cam);
+    if (!sideScene) this.drawTrack(g, s, cam, now, stop, 'back');
+    const slate = ['title', 'shop', 'help', 'notebook', 'editor', 'intro', 'flipbook', 'ghosts', 'letter', 'bonus', 'side', 'sides'].includes(ui.mode) || (ui.mode === 'options' && ui.optFrom !== 'paused');
     this.ghostNow = ui.mode === 'play' || ui.mode === 'paused' ? ui.ghost : null;
     if (!slate) this.drawPlayer(g, s, cam, now, stop, L);
     if (!slate) this.drawGhost(g, s, now, stop);
     if (!slate) this.drawWhip(g, cam, now);
-    this.drawTrack(g, s, cam, now, stop, 'front');
+    if (!sideScene) this.drawTrack(g, s, cam, now, stop, 'front');
     if (!slate) this.drawPugmill(g, s, cam, now, stop);
     if (!slate) this.drawGreatKiln(g, s, now, stop);
     if (!slate) this.drawDirector(g, s, now, stop);
@@ -1135,6 +1138,12 @@ export class View {
         break;
       case 'shelf':
         this.drawPieceShelf(g, now, stop, ui);
+        break;
+      case 'sides':
+        this.drawTakes(g, now, stop, ui);
+        break;
+      case 'side':
+        this.drawSide(g, now, stop, ui);
         break;
       case 'letter':
         this.drawLetter(g, now, stop, ui);
@@ -5806,6 +5815,521 @@ export class View {
     g.textAlign = 'left';
   }
 
+  // ------------------------------------------------------------ side quests
+
+  onSide(st, ev, now) {
+    for (const e of ev) {
+      if (e.k === 'dip' || e.k === 'wrong') this.dipFlash = { form: e.k === 'dip' ? e.form : e.got, t: now, bad: e.k === 'wrong' };
+      if (e.k === 'catch' || e.k === 'smash' || e.k === 'tangle' || e.k === 'bounce') this.catPops = [...(this.catPops || []).filter((p) => now - p.t < 0.8), { ...e, t: now }];
+      if (e.k === 'nudge') this.wheelNudge = { dir: e.dir, t: now };
+      if (e.k === 'recipe') this.recipeT = now;
+      if (e.k === 'miss') this.findMiss = [...(this.findMiss || []).filter((m) => now - m.t < 0.6), { x: e.x, y: e.y, t: now }];
+    }
+  }
+
+  drawSide(g, now, stop, ui) {
+    const st = ui.side;
+    if (!st) return;
+    this.dim(g, 0.5);
+    const info = SIDES.find((x) => x.id === st.kind);
+    if (st.kind === 'wheel') this.drawWheelGame(g, st, now, stop);
+    else if (st.kind === 'cat') this.drawCatGame(g, st, now, stop);
+    else if (st.kind === 'find') this.drawFindGame(g, st, now, stop);
+    else this.drawGlazeGame(g, st, now, stop);
+    // the rules, chalked up top for the first few seconds
+    if (!st.done && now - st.t0 < 4.5) {
+      g.font = `15px ${CHALK}`;
+      const tw = Math.min(W - 120, g.measureText(info.text).width + 30);
+      g.fillStyle = 'rgba(20,12,16,0.72)';
+      roundRect(g, W / 2 - tw / 2, 44, tw, 28, 8);
+      g.textAlign = 'center';
+      g.fillStyle = '#ffe9b0';
+      g.fillText(info.text, W / 2, 63, W - 150);
+      g.textAlign = 'left';
+    }
+    if (st.done && now - st.endAt > 0.6) {
+      this.dim(g, 0.4);
+      const x = 270;
+      const y = 120;
+      const w = 420;
+      const h = 300;
+      this.slate(g, now, stop, x, y, w, h, st.endAt + 0.6);
+      g.save();
+      g.translate(x, y);
+      g.textAlign = 'center';
+      clayText(g, info.name.toUpperCase(), w / 2, 50, 30, '#f0a860', 1, 'center');
+      const line = st.kind === 'find' ? `${st.things.filter((x) => x.found).length} of ${st.things.length} found  ·  ${st.score} points` : st.kind === 'wheel' ? `${st.score}% on the line` : st.kind === 'cat' ? `${st.score} ${st.score === 1 ? 'pot' : 'pots'} caught` : `a recipe of ${st.score} ${st.score === 1 ? 'dip' : 'dips'}`;
+      clayText(g, line, w / 2, 96, 26, '#fff1d6', 1, 'center');
+      g.font = `bold 13px ${MONO}`;
+      g.fillStyle = ui.sideBest?.fresh ? '#9fe8d8' : '#f0b44a';
+      g.fillText(ui.sideBest?.fresh ? '*  NEW BEST  *' : `BEST ${ui.sideBest?.best ?? 0}${st.kind === 'wheel' ? '%' : ''}`, w / 2, 122);
+      g.textAlign = 'left';
+      if (now - st.endAt > 1) this.drawMenu(g, ui.menu?.items || [], ui.sel, x, y, 70, 140, w - 140, 44, now, stop, { subs: false, size: 18 });
+      g.restore();
+      g.textAlign = 'left';
+    }
+  }
+
+  // Throw a pot: a banding wheel, a chalk outline, and the wall rising row by row
+  drawWheelGame(g, st, now) {
+    const cx = W / 2;
+    const base = 440;
+    const U = 120; // a radius of 1, in pixels
+    const PH = 270; // the pot's height
+    const shape = WHEEL_SHAPES.find((x) => x.id === st.shape);
+    const rowH = PH / WHEEL_ROWS;
+    // the wheel head, spinning
+    g.fillStyle = '#3a2a22';
+    g.beginPath();
+    g.ellipse(cx, base + 22, 230, 40, 0, 0, TAU);
+    g.fill();
+    g.fillStyle = '#6b5446';
+    g.beginPath();
+    g.ellipse(cx, base + 12, 210, 34, 0, 0, TAU);
+    g.fill();
+    g.strokeStyle = 'rgba(255,240,220,0.25)';
+    g.lineWidth = 2;
+    const spin = st.phase === 'throw' ? now * 6 : now * 0.6;
+    for (let k = 0; k < 6; k++) {
+      const a = spin + (k * TAU) / 6;
+      g.beginPath();
+      g.ellipse(cx, base + 12, 190, 30, 0, a, a + 0.35);
+      g.stroke();
+    }
+    // the chalk line to follow
+    g.setLineDash([7, 7]);
+    g.strokeStyle = 'rgba(255,248,230,0.85)';
+    g.lineWidth = 2.5;
+    for (const side of [-1, 1]) {
+      g.beginPath();
+      for (let k = 0; k <= 40; k++) {
+        const u = k / 40;
+        const xx = cx + side * shape.r(u) * U;
+        const yy = base - u * PH;
+        if (k) g.lineTo(xx, yy);
+        else g.moveTo(xx, yy);
+      }
+      g.stroke();
+    }
+    g.setLineDash([]);
+    // the wall thrown so far: wet clay, row by row, and the row on the wheel now
+    const rows = st.phase === 'throw' ? [...st.rows, st.r] : st.rows;
+    if (rows.length) {
+      const pts = rows.map((r, i) => [base - i * rowH, r * U]);
+      g.beginPath();
+      g.moveTo(cx - pts[0][1], base);
+      for (const [y, r] of pts) g.lineTo(cx - r, y);
+      const topY = pts[pts.length - 1][0] - rowH;
+      g.lineTo(cx - pts[pts.length - 1][1], topY);
+      g.lineTo(cx + pts[pts.length - 1][1], topY);
+      for (let i = pts.length - 1; i >= 0; i--) g.lineTo(cx + pts[i][1], pts[i][0]);
+      g.lineTo(cx + pts[0][1], base);
+      g.closePath();
+      const grd = g.createLinearGradient(cx - U * 1.2, 0, cx + U * 1.2, 0);
+      grd.addColorStop(0, '#6a3a22');
+      grd.addColorStop(0.4, '#b86a42');
+      grd.addColorStop(0.6, '#e0a07a');
+      grd.addColorStop(1, '#6a3a22');
+      g.fillStyle = grd;
+      g.fill();
+      // throwing rings, turning with the wheel
+      g.strokeStyle = 'rgba(60,24,12,0.35)';
+      g.lineWidth = 1.5;
+      for (let i = 1; i < pts.length; i += 2) {
+        const [y, r] = pts[i];
+        g.beginPath();
+        g.ellipse(cx, y, r, 4, 0, 0, Math.PI);
+        g.stroke();
+      }
+      // where a row strayed off the line, a chalk tick beside it
+      st.rows.forEach((r, i) => {
+        if (rowScore(r, shape.r(i / (WHEEL_ROWS - 1))) < 0.5) {
+          g.fillStyle = 'rgba(255,122,90,0.85)';
+          g.fillRect(cx + U * 1.3, base - i * rowH - 3, 10, 3);
+        }
+      });
+      // the potter's fingertips at the rim of the row being thrown
+      if (st.phase === 'throw') {
+        const [y, r] = pts[pts.length - 1];
+        const push = this.wheelNudge && now - this.wheelNudge.t < 0.15 ? this.wheelNudge.dir : null;
+        for (const side of [-1, 1]) {
+          const fx = cx + side * (r + 12 + (push === 'left' ? -6 : push === 'right' ? 6 : 0));
+          g.fillStyle = '#f2c8a8';
+          g.beginPath();
+          g.ellipse(fx, y - 4, 11, 8, 0, 0, TAU);
+          g.fill();
+          g.strokeStyle = 'rgba(90,50,30,0.5)';
+          g.lineWidth = 1.5;
+          g.stroke();
+        }
+      }
+    }
+    // what's happening, and the pots so far
+    g.textAlign = 'center';
+    const n = Math.min(st.pot + 1, WHEEL_POTS);
+    g.font = `bold 13px ${MONO}`;
+    g.fillStyle = 'rgba(240,180,74,0.9)';
+    g.fillText(`THROW A POT  ·  ${n} OF ${WHEEL_POTS}`, cx, 98);
+    if (st.phase === 'show') clayText(g, `Throw ${WHEEL_SHAPES.find((x) => x.id === st.shape).name}`, cx, 140, 30, '#fff1d6', 1, 'center');
+    if (st.phase === 'throw') {
+      const live = st.rows.length ? Math.round((st.rows.reduce((a, r, i) => a + rowScore(r, shape.r(i / (WHEEL_ROWS - 1))), 0) / st.rows.length) * 100) : 100;
+      clayText(g, `${live}%`, cx, 140, 30, live >= 80 ? '#9fe8d8' : live >= 50 ? '#ffe27a' : '#ff9a7a', 1, 'center');
+    }
+    if (st.phase === 'look') {
+      const pct = st.scores[st.scores.length - 1];
+      clayText(g, `${pct}%  ·  ${pct >= 90 ? 'beautiful' : pct >= 75 ? 'lovely' : pct >= 50 ? 'a bit wonky' : 'a wobbly one'}`, cx, 140, 28, '#fff1d6', 1, 'center');
+    }
+    g.textAlign = 'left';
+    st.scores.forEach((p, k) => {
+      g.font = `bold 14px ${ROUND}`;
+      g.fillStyle = '#efe6d6';
+      g.fillText(`pot ${k + 1}: ${p}%`, 40, 120 + k * 22);
+    });
+    // a tap on either half of the picture pulls in or lets out
+    if (st.phase === 'throw') {
+      this.hits.push({ id: 'side_in', x: 0, y: 80, w: W / 2, h: H - 110 });
+      this.hits.push({ id: 'side_out', x: W / 2, y: 80, w: W / 2, h: H - 110 });
+      g.font = `bold 15px ${ROUND}`;
+      g.fillStyle = 'rgba(255,240,220,0.7)';
+      const arrow = (x, d) => {
+        g.beginPath();
+        g.moveTo(x, base - 5);
+        g.lineTo(x - d * 10, base - 12);
+        g.lineTo(x - d * 10, base + 2);
+        g.closePath();
+        g.fill();
+      };
+      arrow(40, 1);
+      g.fillText('PULL IN', 50, base);
+      g.textAlign = 'right';
+      g.fillText('LET OUT', W - 50, base);
+      g.textAlign = 'left';
+      arrow(W - 30, 1);
+    }
+  }
+
+  // Cat on the shelf: the cat on a high shelf, pots falling, Slip rolling under them
+  drawCatGame(g, st, now, stop) {
+    const lx = (l) => W / 2 + (l - 1) * 200;
+    const shelfY = 150;
+    const floor = 462;
+    // the shelf, with the pots still on it
+    g.fillStyle = '#6a4228';
+    g.fillRect(150, shelfY, W - 300, 12);
+    g.fillStyle = 'rgba(0,0,0,0.3)';
+    g.fillRect(150, shelfY + 12, W - 300, 5);
+    for (let k = 0; k < 9; k++) firedPot(g, this.tex, 190 + k * 72, shelfY, 26 + (k % 3) * 6, 18, ['#c98d66', '#2f8f88', '#e8cfb0'][k % 3], k % 3 === 1, k + 50);
+    // the cat, sitting by the lane it's about to swat
+    const cxc = lx(st.cat) + 34;
+    const cy = shelfY - 6;
+    const paw = st.warn && now - st.warn.at < 0.6;
+    g.fillStyle = '#4a3f3a';
+    g.beginPath();
+    g.ellipse(cxc, cy - 30, 30, 30, 0, 0, TAU);
+    g.fill();
+    g.beginPath();
+    g.arc(cxc + 4, cy - 72, 20, 0, TAU);
+    g.fill();
+    for (const s of [-1, 1]) {
+      g.beginPath();
+      g.moveTo(cxc + 4 + s * 16, cy - 84);
+      g.lineTo(cxc + 4 + s * 12, cy - 104);
+      g.lineTo(cxc + 4 + s * 4, cy - 90);
+      g.fill();
+    }
+    // the tail, twitching on fours
+    g.strokeStyle = '#4a3f3a';
+    g.lineWidth = 8;
+    g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(cxc + 26, cy - 10);
+    g.quadraticCurveTo(cxc + 70, cy - 20 - ((stop >> 2) % 2) * 14, cxc + 60, cy - 60);
+    g.stroke();
+    g.fillStyle = '#ffe27a';
+    for (const s of [-1, 1]) {
+      g.beginPath();
+      g.ellipse(cxc + 4 + s * 8, cy - 74, 4, paw ? 2 : 4, 0, 0, TAU);
+      g.fill();
+    }
+    // the paw: up over the lane, then down
+    g.fillStyle = '#5a4d47';
+    g.beginPath();
+    g.ellipse(lx(st.cat) + 4, paw ? cy - 50 : cy - 8, 9, 7, 0, 0, TAU);
+    g.fill();
+    // falling pots, yarn and gold
+    for (const p of st.pots) {
+      const f = potFall(p, now);
+      const x = lx(p.lane);
+      if (p.landed) {
+        // what became of it, for a moment
+        if (p.yarn || p.lane === st.lane) continue;
+        g.fillStyle = '#a86a4a';
+        for (let k = 0; k < 6; k++) g.fillRect(x - 30 + k * 11, floor - 6 - (k % 2) * 6, 9, 6);
+        continue;
+      }
+      const y = shelfY - 20 + f * f * (floor - shelfY - 30);
+      g.save();
+      g.translate(x, y);
+      g.rotate(f * 4 * (p.lane - 1 || 1));
+      if (p.yarn) {
+        g.fillStyle = '#d0483a';
+        g.beginPath();
+        g.arc(0, 0, 18, 0, TAU);
+        g.fill();
+        g.strokeStyle = 'rgba(255,220,210,0.7)';
+        g.lineWidth = 2;
+        for (let k = -1; k <= 1; k++) {
+          g.beginPath();
+          g.arc(k * 6, 0, 14, 0.8, 2.4);
+          g.stroke();
+        }
+      } else firedPot(g, this.tex, 0, 18, p.gold ? 40 : 34, 24, p.gold ? '#f2c14e' : '#c98d66', p.gold, 60 + (p.at * 10) | 0);
+      g.restore();
+    }
+    // Slip, rolling to its lane
+    const tx = lx(st.lane);
+    this.catSlipX = this.catSlipX === undefined ? tx : this.catSlipX + (tx - this.catSlipX) * 0.35;
+    const sx = this.catSlipX;
+    const wob = (stop >> 2) % 2;
+    lump(g, this.tex, sx, floor - 26 - wob * 2, 34 + wob * 2, 28 - wob * 2, this.clayColor({ heat: 20 }), 17, stop >> 2, { wet: 0.6, light: [0.5, -0.8] });
+    g.fillStyle = '#fff';
+    g.beginPath();
+    g.arc(sx - 6, floor - 36, 5, 0, TAU);
+    g.arc(sx + 8, floor - 36, 5, 0, TAU);
+    g.fill();
+    g.fillStyle = '#1a1010';
+    g.fillRect(sx - 5, floor - 39, 3, 4);
+    g.fillRect(sx + 9, floor - 39, 3, 4);
+    // what just happened, popped above the lane
+    for (const p of this.catPops || []) {
+      const a = (now - p.t) / 0.8;
+      if (a > 1) continue;
+      g.textAlign = 'center';
+      g.font = `bold 20px ${ROUND}`;
+      g.fillStyle = p.k === 'catch' ? (p.gold ? '#ffd36a' : '#9fe8d8') : p.k === 'bounce' ? '#efe6d6' : '#ff7a5a';
+      g.fillText(p.k === 'catch' ? (p.gold ? '+3 GOLD!' : '+1') : p.k === 'smash' ? 'SMASH' : p.k === 'tangle' ? 'TANGLED' : 'BOING', lx(p.lane), floor - 90 - a * 30);
+      g.textAlign = 'left';
+    }
+    // the score, and a cracked pot for every slip
+    clayText(g, String(st.caught), 40, 120, 34, '#fff1d6', 1, 'left');
+    g.font = `bold 12px ${MONO}`;
+    g.fillStyle = 'rgba(240,180,74,0.9)';
+    g.fillText('CAUGHT', 42, 138);
+    for (let k = 0; k < CAT_MISSES; k++) {
+      const mx = W - 110 + k * 30;
+      g.strokeStyle = k < st.misses ? '#ff7a5a' : 'rgba(239,230,214,0.3)';
+      g.lineWidth = 4;
+      g.beginPath();
+      g.moveTo(mx - 8, 104);
+      g.lineTo(mx + 8, 120);
+      g.moveTo(mx + 8, 104);
+      g.lineTo(mx - 8, 120);
+      g.stroke();
+    }
+    g.font = `bold 12px ${MONO}`;
+    g.fillStyle = 'rgba(240,180,74,0.9)';
+    g.fillText('SLIPS', W - 120, 138);
+    // a tap on a lane rolls straight there
+    for (let l = 0; l < CAT_LANES; l++) this.hits.push({ id: 'lane' + l, x: lx(l) - 100, y: 80, w: 200, h: H - 110 });
+  }
+
+  // Lost in the studio: a cluttered set of shelves with six things hidden in it
+  drawFindGame(g, st, now, stop) {
+    // the back wall and the shelves
+    g.fillStyle = '#3b2a22';
+    g.fillRect(30, 78, W - 60, 366);
+    g.fillStyle = 'rgba(255,220,180,0.05)';
+    for (let k = 0; k < 14; k++) g.fillRect(30 + k * 66, 78, 2, 366);
+    for (const y of FIND_SHELVES) {
+      g.fillStyle = '#6a4228';
+      g.fillRect(30, y, W - 60, 10);
+      g.fillStyle = 'rgba(0,0,0,0.35)';
+      g.fillRect(30, y + 10, W - 60, 6);
+    }
+    const CL = ['#c98d66', '#8a9a7a', '#b8a48a', '#7a6a8a'];
+    // the clutter first, then the hidden things among it, in clay-ish colours so they
+    // blend, then a few more bits in front of them
+    const clutter = (c) => {
+      const col = CL[c.hue];
+      if (c.kind === 'pot' || c.kind === 'jar' || c.kind === 'bowl') {
+        const h = c.kind === 'bowl' ? c.size * 0.6 : c.kind === 'jar' ? c.size * 1.3 : c.size;
+        firedPot(g, this.tex, c.x, c.y + 4, h + 8, c.size * 0.9, col, c.hue === 1, c.seed + 80);
+      } else if (c.kind === 'lump') {
+        lump(g, this.tex, c.x, c.y - c.size * 0.35, c.size * 0.7, c.size * 0.45, [200, 140, 104], c.seed, 0, { wet: 0.3, light: [0.5, -0.8] });
+      } else if (c.kind === 'rag') {
+        g.fillStyle = c.hue % 2 ? '#a89a86' : '#8a6a5a';
+        g.beginPath();
+        g.ellipse(c.x, c.y - 6, c.size * 0.9, 8, 0.1, 0, TAU);
+        g.fill();
+      } else if (c.kind === 'tool') {
+        g.strokeStyle = '#8a6040';
+        g.lineWidth = 5;
+        g.beginPath();
+        g.moveTo(c.x - c.size * 0.8, c.y - 3);
+        g.lineTo(c.x + c.size * 0.8, c.y - 9);
+        g.stroke();
+      } else {
+        g.fillStyle = '#5a7a4a';
+        g.beginPath();
+        g.ellipse(c.x, c.y - 8, 10, 5, -0.5, 0, TAU);
+        g.fill();
+      }
+    };
+    st.clutter.forEach(clutter);
+    for (const [i, x] of st.things.entries()) {
+      if (x.found) continue;
+      g.save();
+      g.translate(x.x, x.y - x.size * 0.6);
+      g.rotate(x.rot * 0.4);
+      drawThing(g, x.kind, x.size);
+      g.restore();
+      // a hint: a sparkle ring that shrinks onto it
+      if (st.hint?.i === i && now - st.hint.at < 3) {
+        const a = (now - st.hint.at) / 3;
+        g.strokeStyle = `rgba(255,226,122,${1 - a})`;
+        g.lineWidth = 3;
+        g.beginPath();
+        g.arc(x.x, x.y - x.size * 0.6, 70 - a * 40, 0, TAU);
+        g.stroke();
+      }
+    }
+    st.front.forEach(clutter);
+    // found things lift out with a ring, for a moment
+    for (const x of st.things) {
+      if (!x.found) continue;
+      g.strokeStyle = 'rgba(159,232,216,0.9)';
+      g.lineWidth = 2.5;
+      g.beginPath();
+      g.arc(x.x, x.y - x.size * 0.6, x.size + 8, 0, TAU);
+      g.stroke();
+      g.save();
+      g.translate(x.x, x.y - x.size * 0.6);
+      g.globalAlpha = 0.5;
+      drawThing(g, x.kind, x.size);
+      g.restore();
+    }
+    // the list along the bottom, crossed off as you go
+    g.fillStyle = 'rgba(20,12,16,0.75)';
+    roundRect(g, 30, 450, W - 60, 34, 9);
+    const cw = (W - 60) / st.things.length;
+    st.things.forEach((x, k) => {
+      const tx = 30 + cw * (k + 0.5);
+      g.save();
+      g.translate(tx - 52, 467);
+      drawThing(g, x.kind, 9);
+      g.restore();
+      g.textAlign = 'left';
+      g.font = `bold 14px ${ROUND}`;
+      g.fillStyle = x.found ? 'rgba(159,232,216,0.6)' : '#fff1d6';
+      g.fillText(FIND_NAMES[x.kind], tx - 38, 472, cw - 50);
+      if (x.found) {
+        g.strokeStyle = '#9fe8d8';
+        g.lineWidth = 2;
+        g.beginPath();
+        g.moveTo(tx - 40, 467);
+        g.lineTo(tx - 38 + Math.min(cw - 50, g.measureText(FIND_NAMES[x.kind]).width) + 2, 467);
+        g.stroke();
+      }
+    });
+    // the clock, and how soon a hint is ready
+    const left = Math.max(0, Math.ceil(st.end - (st.done ? st.endAt : now)));
+    g.fillStyle = 'rgba(20,12,16,0.75)';
+    roundRect(g, W - 230, 40, 196, 30, 8);
+    g.font = `bold 15px ${MONO}`;
+    g.fillStyle = left <= 10 && (stop >> 2) % 2 ? '#ff7a5a' : '#fff1d6';
+    g.fillText(`${left}s`, W - 220, 61);
+    const ready = st.done ? 0 : Math.max(0, Math.ceil(st.hintAt + FIND_HINT_SECS - now));
+    g.font = `bold 12px ${MONO}`;
+    g.fillStyle = ready ? 'rgba(239,230,214,0.6)' : '#ffe27a';
+    g.fillText(ready ? `hint in ${ready}s` : 'BALL: a hint', W - 160, 60);
+    // a wrong tap: a little red cross where it landed
+    for (const m of this.findMiss || []) {
+      if (now - m.t > 0.6) continue;
+      g.strokeStyle = '#ff7a5a';
+      g.lineWidth = 3;
+      g.beginPath();
+      g.moveTo(m.x - 9, m.y - 9);
+      g.lineTo(m.x + 9, m.y + 9);
+      g.moveTo(m.x + 9, m.y - 9);
+      g.lineTo(m.x - 9, m.y + 9);
+      g.stroke();
+      g.font = `bold 14px ${ROUND}`;
+      g.fillStyle = '#ff7a5a';
+      g.fillText('-3s', m.x + 12, m.y - 8);
+    }
+  }
+
+  // Glaze memory: four buckets of glaze, lit in the potter's order, then yours
+  drawGlazeGame(g, st, now) {
+    // left to right as the buttons sit under your thumbs: coil, ball | spring, flat
+    const order = ['coil', 'ball', 'spring', 'flat'];
+    const NAMES = { coil: 'CELADON', ball: 'AMBER', spring: 'HONEY', flat: 'COBALT' };
+    const lit = glazeLit(st, now);
+    const fl = this.dipFlash && now - this.dipFlash.t < 0.3 ? this.dipFlash : null;
+    order.forEach((f, k) => {
+      const x = 180 + k * 200;
+      const y = 380;
+      const on = (lit && lit.form === f) || (fl && fl.form === f);
+      const lift = on ? 14 : 0;
+      // the bucket
+      g.fillStyle = '#5a5048';
+      g.beginPath();
+      g.moveTo(x - 62, y - 70 - lift);
+      g.lineTo(x + 62, y - 70 - lift);
+      g.lineTo(x + 50, y + 30 - lift);
+      g.lineTo(x - 50, y + 30 - lift);
+      g.closePath();
+      g.fill();
+      g.strokeStyle = '#2a221e';
+      g.lineWidth = 3;
+      g.stroke();
+      // the glaze in it, glowing when it's dipped
+      g.fillStyle = FORM_TINT[f];
+      g.globalAlpha = on ? 1 : 0.55;
+      g.beginPath();
+      g.ellipse(x, y - 70 - lift, 60, 14, 0, 0, TAU);
+      g.fill();
+      g.globalAlpha = 1;
+      if (on) {
+        const glow = g.createRadialGradient(x, y - 70, 10, x, y - 70, 120);
+        glow.addColorStop(0, fl?.bad ? 'rgba(255,90,70,0.6)' : 'rgba(255,250,220,0.55)');
+        glow.addColorStop(1, 'rgba(255,250,220,0)');
+        g.fillStyle = glow;
+        g.fillRect(x - 120, y - 190, 240, 240);
+        // a drip falling off the dipped pot
+        g.fillStyle = FORM_TINT[f];
+        g.beginPath();
+        g.ellipse(x, y - 130 - lift, 8, 12, 0, 0, TAU);
+        g.fill();
+      }
+      g.textAlign = 'center';
+      g.font = `bold 14px ${ROUND}`;
+      g.fillStyle = '#efe6d6';
+      g.fillText(NAMES[f], x, y + 58);
+      g.textAlign = 'left';
+      this.hits.push({ id: 'dip_' + f, x: x - 90, y: 180, w: 180, h: 300 });
+    });
+    // the recipe card: a dot for every dip, filled as you get them back
+    const n = st.seq.length;
+    const step = Math.min(30, 600 / n);
+    for (let k = 0; k < n; k++) {
+      const x = W / 2 - ((n - 1) * step) / 2 + k * step;
+      g.beginPath();
+      g.arc(x, 200, 9, 0, TAU);
+      const shown = st.phase === 'input' ? k < st.got : lit ? k <= lit.k : false;
+      g.fillStyle = shown ? (st.phase === 'input' ? FORM_TINT[st.seq[k]] : '#ffe27a') : 'rgba(255,240,220,0.18)';
+      g.fill();
+    }
+    g.textAlign = 'center';
+    g.font = `bold 13px ${MONO}`;
+    g.fillStyle = 'rgba(240,180,74,0.9)';
+    g.fillText(`GLAZE MEMORY  ·  RECIPE OF ${n}`, W / 2, 98);
+    const flash = this.recipeT && now - this.recipeT < 0.7;
+    const say = st.done ? '' : flash ? 'Just right!' : st.phase === 'show' ? 'Watch the potter dip...' : 'Your turn: dip them back';
+    clayText(g, say, W / 2, 150, 28, flash ? '#9fe8d8' : st.phase === 'show' ? '#fff1d6' : '#ffe27a', 1, 'center');
+    g.textAlign = 'left';
+  }
+
   // the slate of other ways to play
   drawTakes(g, now, stop, ui) {
     this.dim(g, 0.45);
@@ -5816,8 +6340,10 @@ export class View {
     this.slate(g, now, stop, x, y, w, h, -10);
     g.save();
     g.translate(x, y);
-    clayText(g, 'MORE TAKES', 36, 50, 34, '#f0a860', 1, 'left');
-    this.drawMenu(g, ui.menu.items, ui.sel, x, y, 30, 70, w - 60, 50, now, stop, { size: 19 });
+    clayText(g, ui.menu.title, 36, 50, 34, '#f0a860', 1, 'left');
+    // a row less tall once the list is long, so it still fits on the slate
+    const rowH = ui.menu.items.length > 7 ? 44 : 50;
+    this.drawMenu(g, ui.menu.items, ui.sel, x, y, 30, 70, w - 60, rowH, now, stop, { size: 19 });
     g.restore();
     g.textAlign = 'left';
   }
@@ -6505,6 +7031,173 @@ function colorArr(c) {
 }
 
 // a five-pointed star
+// ------------------------------------------------------------------ hidden things
+
+// Small things to find, drawn round (0, 0) about `r` across, in muted studio colours.
+function drawThing(g, kind, r) {
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  const line = (w, col) => {
+    g.lineWidth = w;
+    g.strokeStyle = col;
+  };
+  switch (kind) {
+    case 'key':
+      line(r * 0.25, '#b8964a');
+      g.beginPath();
+      g.arc(-r * 0.5, 0, r * 0.35, 0, TAU);
+      g.moveTo(-r * 0.15, 0);
+      g.lineTo(r * 0.9, 0);
+      g.moveTo(r * 0.6, 0);
+      g.lineTo(r * 0.6, r * 0.3);
+      g.moveTo(r * 0.85, 0);
+      g.lineTo(r * 0.85, r * 0.3);
+      g.stroke();
+      break;
+    case 'teacup':
+      g.fillStyle = '#c8b8a0';
+      g.beginPath();
+      g.moveTo(-r * 0.7, -r * 0.4);
+      g.lineTo(r * 0.6, -r * 0.4);
+      g.quadraticCurveTo(r * 0.55, r * 0.5, 0, r * 0.5);
+      g.quadraticCurveTo(-r * 0.65, r * 0.5, -r * 0.7, -r * 0.4);
+      g.fill();
+      line(r * 0.15, '#c8b8a0');
+      g.beginPath();
+      g.arc(r * 0.7, 0, r * 0.25, -1.2, 1.4);
+      g.stroke();
+      break;
+    case 'snail':
+      g.fillStyle = '#9a8a6a';
+      g.beginPath();
+      g.ellipse(0, r * 0.35, r, r * 0.22, 0, 0, TAU);
+      g.fill();
+      g.fillStyle = '#a0704a';
+      g.beginPath();
+      g.arc(-r * 0.1, -r * 0.05, r * 0.5, 0, TAU);
+      g.fill();
+      line(r * 0.08, '#6a4a2a');
+      g.beginPath();
+      g.arc(-r * 0.1, -r * 0.05, r * 0.25, 0, TAU * 0.8);
+      g.stroke();
+      break;
+    case 'spoon':
+      line(r * 0.16, '#a8a8a0');
+      g.beginPath();
+      g.moveTo(-r, r * 0.2);
+      g.lineTo(r * 0.2, 0);
+      g.stroke();
+      g.fillStyle = '#a8a8a0';
+      g.beginPath();
+      g.ellipse(r * 0.55, -r * 0.05, r * 0.4, r * 0.25, -0.15, 0, TAU);
+      g.fill();
+      break;
+    case 'button':
+      g.fillStyle = '#8a5a7a';
+      g.beginPath();
+      g.arc(0, 0, r * 0.55, 0, TAU);
+      g.fill();
+      g.fillStyle = 'rgba(0,0,0,0.35)';
+      for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+        g.beginPath();
+        g.arc(dx * r * 0.15, dy * r * 0.15, r * 0.08, 0, TAU);
+        g.fill();
+      }
+      break;
+    case 'fish':
+      g.fillStyle = '#7a9aa8';
+      g.beginPath();
+      g.ellipse(-r * 0.1, 0, r * 0.65, r * 0.32, 0, 0, TAU);
+      g.moveTo(r * 0.5, 0);
+      g.lineTo(r * 0.95, -r * 0.35);
+      g.lineTo(r * 0.95, r * 0.35);
+      g.fill();
+      g.fillStyle = '#1a1010';
+      g.beginPath();
+      g.arc(-r * 0.45, -r * 0.05, r * 0.07, 0, TAU);
+      g.fill();
+      break;
+    case 'star':
+      starPath(g, 0, 0, r * 0.7, r * 0.3);
+      g.fillStyle = '#b8a04a';
+      g.fill();
+      break;
+    case 'mouse':
+      g.fillStyle = '#8a8078';
+      g.beginPath();
+      g.ellipse(0, r * 0.1, r * 0.6, r * 0.35, 0, 0, TAU);
+      g.fill();
+      g.beginPath();
+      g.arc(-r * 0.3, -r * 0.25, r * 0.16, 0, TAU);
+      g.fill();
+      line(r * 0.08, '#8a8078');
+      g.beginPath();
+      g.moveTo(r * 0.55, r * 0.15);
+      g.quadraticCurveTo(r * 1.1, r * 0.1, r * 0.9, -r * 0.4);
+      g.stroke();
+      break;
+    case 'brush':
+      line(r * 0.16, '#8a6040');
+      g.beginPath();
+      g.moveTo(-r, r * 0.3);
+      g.lineTo(r * 0.3, -r * 0.1);
+      g.stroke();
+      g.fillStyle = '#3a2a1a';
+      g.beginPath();
+      g.ellipse(r * 0.6, -r * 0.2, r * 0.35, r * 0.14, -0.3, 0, TAU);
+      g.fill();
+      break;
+    case 'thimble':
+      g.fillStyle = '#a8a08a';
+      g.beginPath();
+      g.moveTo(-r * 0.4, r * 0.45);
+      g.lineTo(-r * 0.32, -r * 0.3);
+      g.quadraticCurveTo(0, -r * 0.6, r * 0.32, -r * 0.3);
+      g.lineTo(r * 0.4, r * 0.45);
+      g.closePath();
+      g.fill();
+      g.fillStyle = 'rgba(0,0,0,0.25)';
+      for (let k = 0; k < 6; k++) g.fillRect(-r * 0.28 + k * r * 0.1, -r * 0.1, r * 0.05, r * 0.05);
+      break;
+    case 'scissors':
+      line(r * 0.12, '#9a9a96');
+      g.beginPath();
+      g.moveTo(-r * 0.2, r * 0.1);
+      g.lineTo(r * 0.9, -r * 0.35);
+      g.moveTo(-r * 0.2, -r * 0.1);
+      g.lineTo(r * 0.9, r * 0.35);
+      g.stroke();
+      line(r * 0.12, '#8a4a3a');
+      g.beginPath();
+      g.arc(-r * 0.5, -r * 0.25, r * 0.22, 0, TAU);
+      g.moveTo(-r * 0.28, r * 0.25);
+      g.arc(-r * 0.5, r * 0.25, r * 0.22, 0, TAU);
+      g.stroke();
+      break;
+    default:
+      // a little clay bird
+      g.fillStyle = '#9a7a5a';
+      g.beginPath();
+      g.ellipse(0, 0, r * 0.55, r * 0.38, 0, 0, TAU);
+      g.fill();
+      g.beginPath();
+      g.arc(-r * 0.45, -r * 0.3, r * 0.25, 0, TAU);
+      g.fill();
+      g.fillStyle = '#c89a3a';
+      g.beginPath();
+      g.moveTo(-r * 0.7, -r * 0.3);
+      g.lineTo(-r * 0.95, -r * 0.22);
+      g.lineTo(-r * 0.7, -r * 0.18);
+      g.fill();
+      g.fillStyle = '#7a5a3a';
+      g.beginPath();
+      g.moveTo(r * 0.4, -r * 0.1);
+      g.lineTo(r * 0.95, -r * 0.4);
+      g.lineTo(r * 0.5, r * 0.15);
+      g.fill();
+  }
+}
+
 // ------------------------------------------------------------------ your masterpiece
 
 // Each band's swell (against the pot's own curve) and height

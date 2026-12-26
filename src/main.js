@@ -104,6 +104,14 @@ const KEYS = {
 // the tool cards), and Enter, Space or → to pick
 const MENU_KEYS = { Enter: 'ball', Space: 'ball', ArrowLeft: 'spring', KeyA: 'spring', KeyC: 'coil', KeyO: 'coil' };
 const DRAFT_KEYS = { ArrowLeft: 'spring', ArrowRight: 'flat', Enter: 'ball', Space: 'ball', ArrowUp: 'spring', ArrowDown: 'flat' };
+// a side quest under way: left and right for the wheel and the cat, the play keys
+// for the glazes, and H or Enter for a hint in the hidden-things game
+const SIDE_LR = { ArrowLeft: 'coil', KeyA: 'coil', ArrowRight: 'flat', KeyD: 'flat' };
+const SIDE_FIND = { KeyH: 'ball', Enter: 'ball', Space: 'ball' };
+const sideKey = (code) => {
+  const k = game.side?.kind;
+  return k === 'glaze' ? KEYS[code] : k === 'find' ? SIDE_FIND[code] : SIDE_LR[code];
+};
 const EDITOR_KEYS = { ArrowLeft: 'flat', ArrowRight: 'spring', KeyA: 'flat', KeyD: 'spring', Enter: 'ball', Space: 'ball' };
 addEventListener('keydown', (e) => {
   // typing a bench code: leave the keys alone
@@ -127,7 +135,9 @@ addEventListener('keydown', (e) => {
     return;
   }
   const f =
-    game.mode === 'play'
+    game.mode === 'side' && game.side && !game.side.done
+      ? sideKey(e.code)
+      : game.mode === 'play'
       ? KEYS[e.code]
       : game.mode === 'editor'
         ? EDITOR_KEYS[e.code]
@@ -223,6 +233,15 @@ const toCanvas = (e) => {
 canvas.addEventListener('pointerdown', (e) => {
   fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, done: false });
   canvas.setPointerCapture?.(e.pointerId);
+  // a side quest under way answers the moment a finger lands, not when it lifts
+  if (game.mode === 'side' && game.side && !game.side.done) {
+    fingers.get(e.pointerId).done = true;
+    sound.wake();
+    const p = toCanvas(e);
+    if (game.sideTapAt(p.x, p.y)) return;
+    const hit = view.hitAt(p.x, p.y);
+    if (hit) game.choose(hit);
+  }
 });
 // a swipe counts the moment the finger has travelled far enough, not when it lifts
 canvas.addEventListener('pointermove', (e) => {

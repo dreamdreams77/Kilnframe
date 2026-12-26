@@ -464,6 +464,26 @@ last letter from M. and the closing scene change to match. **Your masterpiece** 
 four fired, plus the one from your latest campaign take if it didn't wrap. Daily takes and ghost races don't
 make one.
 
+## Side quests
+
+**More takes → Side quests** holds four little games in the studio, for fun between takes. They're kept
+apart from everything else: no kiln coins, no notebook goals, no unlocks, nothing on the campaign's records,
+and the rules of the bench are untouched. Each keeps only its own best score.
+
+- **Throw a pot**: the wall of a pot rises on a spinning wheel, a row at a time, and the clay leans as it
+  goes. Keep it on the chalk outline: the left thumb's buttons (or ← / A, or a tap on the left half) pull
+  the wall in, the right thumb's (→ / D, or the right half) let it out. Three pots, scored by how much of
+  each wall sat on the line.
+- **Cat on the shelf**: the studio cat raises a paw over one of three spots on the top shelf and swats a pot
+  off. Roll Slip under it: left and right with the buttons or the arrow keys, or tap the spot. Gold pots
+  count three; keep out from under the balls of yarn. Three smashes or tangles and it's over. It speeds up.
+- **Lost in the studio**: six things (a key, a snail, a thimble and so on) hidden among the clutter on the
+  shelves, listed along the bottom. Tap each one you find. A wrong tap costs 3 seconds; BALL (or H) shows a
+  hint every 12 seconds. 75 seconds; ten points a find, plus a point for every second left if you find all six.
+- **Glaze memory**: the potter dips four glazes in an order; dip them back in the same order with the
+  four buttons (they sit under your thumbs the way the buckets sit on screen), or tap the buckets. One dip
+  longer each round, until a wrong one.
+
 ## The bench editor
 
 **Bench editor** on the title slate shows a bench with the real art, a highlighted frame, and a palette
@@ -865,6 +885,7 @@ src/demo.js       the opening film's scenes, and the little bot that plays them
 src/flipbook.js   keeps the take's frames for the flipbook
 src/ghost.js      writes a take down as a ghost, and reads and writes ghost codes
 src/gif.js        a small GIF encoder (palette, dithering, LZW)
+src/side.js       the side quests: throw a pot, cat on the shelf, lost in the studio, glaze memory
 src/main.js       keys, buttons, swipes, taps and controllers, vibration, the frame loop, GIF saving, full screen
 manifest.webmanifest, sw.js, icons/   what makes it installable and offline
 test/             node:test suites
