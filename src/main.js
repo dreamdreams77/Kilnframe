@@ -210,7 +210,7 @@ canvas.addEventListener('pointerdown', (e) => {
 // a swipe counts the moment the finger has travelled far enough, not when it lifts
 canvas.addEventListener('pointermove', (e) => {
   const f = fingers.get(e.pointerId);
-  if (!f || f.done || game.mode !== 'play') return;
+  if (!f || f.done || (game.mode !== 'play' && game.mode !== 'clapping')) return;
   const form = swipeForm(e.clientX - f.x, e.clientY - f.y);
   if (!form) return;
   f.done = true;
@@ -227,7 +227,7 @@ canvas.addEventListener('pointerup', (e) => {
   const dy = e.clientY - swipe.y;
   const dx = e.clientX - swipe.x;
   sound.wake();
-  if (game.mode === 'play') {
+  if (game.mode === 'play' || game.mode === 'clapping') {
     const form = swipeForm(dx, dy) || 'ball';
     game.press(form);
     flashButton(form);

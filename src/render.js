@@ -740,6 +740,7 @@ export class View {
           this.burst(wx, FY - 30, 10, 'splash', '#d0563f', now);
           break;
         case 'grab':
+          this.ropeHand = null;
           this.pop(wx, FY - 200, `ROPE! +${e.pts}`, '#ffd36a', now);
           break;
         case 'climb':
@@ -1372,7 +1373,8 @@ export class View {
   // ------------------------------------------------------------ hazards
 
   drawTrack(g, s, cam, now, stop, layer) {
-    const first = Math.floor(cam) - 2;
+    // a rope's beam reaches three frames on, so look a little further back
+    const first = Math.floor(cam) - 4;
     const last = Math.ceil(cam) + 9;
     const p = this.shotProgress(now);
     for (let i = Math.max(1, first); i <= last; i++) {
@@ -4214,7 +4216,7 @@ export class View {
     const c = column(s, at);
     const x = clamp(this.sx(at * CW, cam), 90, W - 90);
     const y = FY - 178;
-    const what = HAZARD_WORD[c.tile] || (c.item ? 'Coming up' : 'Next frame');
+    const what = (adv.least ? 'Least harm: ' : '') + (HAZARD_WORD[c.tile] || (c.item ? 'Coming up' : 'Next frame'));
     // the words, piece by piece: each shape in its own colour, "or" between
     const BIG = `900 18px ${ROUND}`;
     const SMALL = `bold 13px ${ROUND}`;

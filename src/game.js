@@ -658,7 +658,11 @@ export class Game {
     // off the bench, the coil button is a way back (or, on the title, to the options)
     if (form === 'coil' && this.mode !== 'play') {
       if (this.mode === 'title') return this.choose('options');
-      if (this.mode === 'draft' || this.mode === 'over' || this.mode === 'clapping') return;
+      if (this.mode === 'clapping') {
+        this.buffered = { form, t };
+        return;
+      }
+      if (this.mode === 'draft' || this.mode === 'over') return;
       if (this.mode === 'ending' || this.mode === 'intro' || this.mode === 'letter') form = 'ball';
       else return this.back();
     }

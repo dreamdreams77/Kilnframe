@@ -1049,3 +1049,13 @@ test('beginner difficulty, shape hints and the rehearsal timed lap', () => {
   assert.ok('advice' in ui);
   assert.equal(ui.clocked, true);
 });
+
+test('a coil press while the clapperboard closes is kept too', () => {
+  const { game, wait } = rig();
+  game.choose('act1');
+  wait(game.clapUntil - game.clock() - 0.1);
+  game.press('coil');
+  wait(0.3);
+  assert.equal(game.mode, 'play');
+  assert.equal(game.run.form, 'coil');
+});

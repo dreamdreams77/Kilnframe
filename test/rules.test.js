@@ -1736,3 +1736,28 @@ test('the shape hint names a shape that gets through, and never a hurtful one', 
   const p = rigged([T.POLE]);
   assert.deepEqual(advise(p).safe, ['coil']);
 });
+
+test('when nothing gets through untouched, the hint names the shape that costs least', async () => {
+  const { advise } = await import('../src/rules.js');
+  // bone-dry clay cracks as it leaps, but a two-wide gap swallows anything else
+  const s = rigged([T.GAP, T.GAP, T.FLOOR]);
+  s.heat = 90;
+  const a = advise(s);
+  assert.equal(a.least, true);
+  assert.deepEqual(a.safe, ['spring']);
+});
+
+test('the endless kiln gives a beginner a fresh catch at every speed-up', () => {
+  const s = newRun(3, { mode: 'marathon', diff: 'beginner' });
+  s.caught = true;
+  for (let i = 0; i < SHOTS_PER_REEL + 2 && s.alive; i++) {
+    s.heat = 20;
+    s.mass = 5;
+    shoot(s, 'ball');
+    if (s.last.some((e) => e.k === 'faster')) {
+      assert.equal(s.caught, false);
+      return;
+    }
+  }
+  assert.fail('no speed-up came');
+});

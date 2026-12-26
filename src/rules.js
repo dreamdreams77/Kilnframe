@@ -485,6 +485,7 @@ const SAFE_SHAPES = {
   [T.SLOT]: ['coil', 'spring'],
   [T.VAT]: ['ball', 'flat', 'spring'],
   [T.SPOT]: ['ball', 'flat', 'spring', 'coil'],
+  [T.ROPE]: ['ball', 'flat', 'spring', 'coil'],
 };
 function placeMoulds(state, from) {
   const cols = state.cols;
@@ -497,6 +498,8 @@ function placeMoulds(state, from) {
     let ok = SAFE_SHAPES[c.tile] || [];
     // a leap has to take off from the frame before, and a wide gap only leaps or stretches
     if (c.tile === T.GAP && (cols[i - 1]?.tile === T.GAP || cols[i + 1]?.tile === T.GAP)) ok = ok.filter((f) => f !== 'flat');
+    // over a rope's gap Slip is on the rope, which counts as in the air
+    if (c.tile === T.GAP && [1, 2, 3].some((k) => cols[i - k]?.tile === T.ROPE)) ok = ['spring'];
     if (c.tile === T.TRIM) ok = [];
     // a leap takes off from plain bench and needs plain bench under it and to land on
     const plain = (k) => cols[k] && cols[k].tile === T.FLOOR;
@@ -1504,6 +1507,7 @@ export function shoot(s, choice, quick = 0) {
     if (s.mode === 'marathon') {
       // the endless kiln never stops for a grade: it just gets faster
       ev.push({ k: 'faster', frames: s.step - s.start, reel: reel + 1 });
+      s.caught = false;
     } else endReel(s, reel, ev);
   }
   s.last = ev;
@@ -1809,13 +1813,26 @@ const hurtBy = (s, form) => {
 export function advise(s) {
   if (!s.alive) return null;
   const safe = [];
+  const cost = {};
   for (const f of FORMS) {
     const { c, hurt } = hurtBy(s, f);
+    // what this pick costs over the next two frames, at best: clay lost, and a big
+    // number for a take that ends
+    let best = Infinity;
+    if (c.alive) for (const g of FORMS) {
+      const n = hurtBy(c, g);
+      best = Math.min(best, (s.mass - n.c.mass) + (n.c.alive || n.c.won ? 0 : 50));
+    }
+    cost[f] = c.alive || c.won ? best : 100;
     if (hurt) continue;
     if (c.alive && !FORMS.some((g) => !hurtBy(c, g).hurt)) continue;
     safe.push(f);
   }
   if (safe.length === FORMS.length) return { safe, need: null };
   // the plainest of the safe shapes is the one to name: ball, then flat, spring, coil
-  return { safe, need: safe[0] || null, at: s.pos + 1 };
+  if (safe.length) return { safe, need: safe[0], at: s.pos + 1 };
+  // nothing gets through untouched (bone-dry clay cracking as it leaps, say):
+  // name the shape that costs the least clay
+  const least = [...FORMS].sort((x, y) => cost[x] - cost[y])[0];
+  return { safe: [least], need: least, least: true, at: s.pos + 1 };
 }
