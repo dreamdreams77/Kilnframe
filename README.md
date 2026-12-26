@@ -406,6 +406,64 @@ With it on, **B** (or **Autopilot** on the pause menu) hands the take to a bot t
 each shutter, using the same hint the player sees plus a little sense about heat; press it again to take
 over. An autopilot take is practice, like a director's cut.
 
+## Combo moves
+
+Two shapes on two frames in a row make a move of their own. The shape buttons show a little chalk chip
+(SUPER LEAP, ROPE WHIP, SPIN-OUT) when a combo would do something on the next frame (with shape hints on).
+
+- **Super leap** (FLAT, then SPRING): squashed clay springs harder. When a plain leap would land in a gap,
+  the super leap carries on over a third square and lands on the fourth, so a three-wide gap needs no rope.
+  Over anything else it's a normal leap with a springboard bonus.
+- **Rope whip** (BALL, then COIL): the coil lashes the frame ahead. It knocks an ember beetle away, lassoes a
+  rope there and swings Slip across its gap, or snatches an item off that frame.
+- **Spin-out** (COIL for two frames or more, then BALL): the coil snaps back into a ball and throws off a
+  little heat (4 degrees).
+
+Super leaps and rope whips that hit something count as tricks (they push the pugmill back and build
+flourishes). With the hint bot, takes last about as long as before the combos (within about 10%).
+
+## The puzzle box
+
+**Puzzle box** on the title holds ten handmade benches, opened one at a time. Each starts Slip with one
+pellet of clay (any hit ends it, unless a glaze coat or a clay heart covers it) and only so many **changes
+of shape**: par, plus one spare. Picking a shape in the air is free, and so is the shape you land in. With
+no changes left, Slip holds the shape it's in. The shutter waits for you, and there are no shape hints.
+Solve it in par for a gold star, or with the spare for a silver one. Some puzzles also want a pot fired on
+the way, and a pot takes a pellet of clay, so find a heart first. Got it wrong? **Step back a frame** (pause
+menu, or the slate after a cut) and try that bit again.
+
+| # | Puzzle | Par | The idea |
+|---|---|---|---|
+| 1 | Hold the shape | 1 | one shape gets through wires and gaps |
+| 2 | Land in shape | 1 | pick your landing shape in the air |
+| 3 | Squash and spring | 2 | a super leap over a three-wide gap |
+| 4 | Glaze coat | 1 | let the glaze take a hit |
+| 5 | Lasso | 1 | a rope whip lassoes the rope |
+| 6 | Crack the whip | 1 | a rope whip knocks a beetle away |
+| 7 | Under and over | 3 | duck a high trimmer, leap a low one |
+| 8 | Fire one | 1 | a heart first, then a pot |
+| 9 | Uncoil to cool | 3 | spin-outs keep a hot coil from cracking |
+| 10 | Opening night | 3 | all of it, and a pot |
+
+Every puzzle's par is checked by a search of every way through: each can be solved in par, and none in
+fewer changes (both are tests).
+
+## Your masterpiece
+
+Across a campaign take Slip shapes one pot of its own. At the end of every reel it gains a **band** of clay,
+shaped by the shape Slip held most in that reel: BALL swells a belly, FLAT spreads a wide shoulder, SPRING
+stretches a tall neck, COIL lays a ridged band. Every hit cracks it (eight or more and the cracks are mended
+in gold, kintsugi-style), the average heat sets the glaze (cool celadon, warm amber, hot tenmoku), a reel
+with a glazed pot in it leaves a run of teal glaze, and three perfect pots give it a lustre rim. The pot so
+far is on THE NEXT BENCH slate between reels.
+
+Wrap the campaign and it's fired, and its shape decides how the story ends: a pot that's mostly spring and
+coil is **the tall one** (the gallery keeps it for its front window), a mostly round one is **the everyday
+one** (it goes home to the potter's kitchen table), and anything between is **the one by the window**. The
+last letter from M. and the closing scene change to match. **Your masterpiece** on the title shows the last
+four fired, plus the one from your latest campaign take if it didn't wrap. Daily takes and ghost races don't
+make one.
+
 ## The bench editor
 
 **Bench editor** on the title slate shows a bench with the real art, a highlighted frame, and a palette

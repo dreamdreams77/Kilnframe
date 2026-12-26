@@ -37,9 +37,14 @@ import {
   BRANCHES,
   canBranch,
   setBranch,
+  PUZZLES,
+  puzzleInfo,
+  pieceRecord,
+  pieceLook,
+  PIECE_NAMES,
 } from './rules.js';
 import { newGhost, recordShot, unrecordShot, ghostCode, parseGhost, ghostScore, ghostForm, ghostStart } from './ghost.js';
-import { HELP, LETTERS } from './words.js';
+import { HELP, LETTERS, endLetter } from './words.js';
 import { SCENES, COUNT_SECS, SHOT_GAP, sceneSecs, sceneRun, demoPick } from './demo.js';
 
 // how long the title can sit untouched before the opening film plays again
@@ -191,6 +196,9 @@ export const GOALS = [
   { id: 'rehearsal', text: 'Finish the rehearsal', coins: 10, end: (s) => s.cause === 'rehearsed' },
   { id: 'firing', text: 'Complete the great firing', coins: 20, take: (s) => s.firings >= 1 },
   { id: 'bench', text: 'Clear a bench you built', coins: 5, end: (s) => s.cause === 'cleared' },
+  { id: 'puzzle', text: 'Solve a puzzle bench', coins: 5, end: (s) => s.cause === 'solved' },
+  { id: 'puzzleGold', text: 'Solve every puzzle bench in par', coins: 30, save: (sv) => PUZZLES.every((p) => sv.puzzles?.[p.id] === 'gold') },
+  { id: 'masterpiece', text: 'Fire your masterpiece', coins: 20, save: (sv) => (sv.shelf || []).length >= 1 },
 ];
 
 // one seed a day, the same for everyone who plays that day
@@ -239,6 +247,9 @@ const DEFAULT_SAVE = {
   letters: {}, // letters read
   bonus: false, // the bonus scene, unlocked by wrapping all five acts
   bonusSeen: false, // it plays after the credits once; later, from the notebook
+  puzzles: {}, // puzzle benches solved: 'gold' (in par) or 'silver'
+  shelf: [], // masterpieces fired by wrapping a campaign, newest first
+  lastPiece: null, // the masterpiece from the latest campaign take that didn't wrap
 };
 
 export class Game {
@@ -359,6 +370,7 @@ export class Game {
         weekly: { ...DEFAULT_SAVE.weekly, ...(saved.weekly || {}) },
         ghosts: { best: saved.ghosts?.best || '', daily: { date: '', code: '', ...(saved.ghosts?.daily || {}) } },
         letters: { ...(saved.letters || {}) },
+        puzzles: { ...(saved.puzzles || {}) },
       });
     else {
       // carry over what the second take kept
@@ -392,6 +404,11 @@ export class Game {
     if (!finishUnlocked(s, s.finish)) s.finish = 'none';
     if (typeof s.letters !== 'object' || !s.letters) s.letters = {};
     if (typeof s.bench !== 'string') s.bench = STARTER_BENCH;
+    if (typeof s.puzzles !== 'object' || !s.puzzles) s.puzzles = {};
+    const okPiece = (p) => p && typeof p === 'object' && Array.isArray(p.bands) && p.bands.every((b) => ['ball', 'flat', 'spring', 'coil'].includes(b?.form));
+    s.shelf = Array.isArray(s.shelf) ? s.shelf.filter(okPiece).slice(0, 4) : [];
+    if (!okPiece(s.lastPiece)) s.lastPiece = null;
+    for (const k of Object.keys(s.puzzles)) if (s.puzzles[k] !== 'gold' && s.puzzles[k] !== 'silver') delete s.puzzles[k];
     return s;
   }
 
@@ -466,6 +483,15 @@ export class Game {
           locked: sv.act <= i,
         }));
         items.push({ id: 'takes', label: 'More takes', sub: daily ? `daily best ${daily} · weekly, encore, endless kiln` : 'daily, weekly, encore, endless kiln, ghosts' });
+        const solved = PUZZLES.filter((p) => sv.puzzles[p.id]).length;
+        const golds = PUZZLES.filter((p) => sv.puzzles[p.id] === 'gold').length;
+        const piece = sv.shelf[0];
+        items.push({
+          id: 'shelf',
+          label: 'Your masterpiece',
+          sub: piece ? `${sv.shelf.length} fired  ·  latest: ${PIECE_NAMES[piece.ending].toLowerCase()}` : sv.lastPiece ? `unfired, ${sv.lastPiece.bands.length} bands: wrap a campaign to fire it` : 'a pot shaped by how you play a campaign',
+        });
+        items.push({ id: 'puzzles', label: 'Puzzle box', sub: solved ? `${solved} of ${PUZZLES.length} solved  ·  ${golds} in par` : 'ten handmade benches to work out' });
         items.push({ id: 'rehearsal', label: 'Rehearsal', sub: sv.rehearsed ? 'practise every move, no cost' : 'new? learn the moves here', col: 2 });
         items.push({ id: 'shop', label: 'Tool rack', sub: 'spend kiln coins on upgrades', right: `${sv.coins} coins`, col: 2 });
         const done = GOALS.filter((g) => sv.goals[g.id]).length;
@@ -505,6 +531,20 @@ export class Game {
           ],
         };
       }
+      case 'shelf':
+        return { title: 'YOUR MASTERPIECE', items: [{ id: 'back', label: 'Done' }] };
+      case 'puzzles': {
+        const items = PUZZLES.map((p, k) => ({
+          id: 'pz_' + p.id,
+          label: `${k + 1}. ${p.name}`,
+          sub: this.puzzleOpen(k) ? `par ${p.par} ${p.par === 1 ? 'change' : 'changes'}${p.pots ? `  ·  fire ${p.pots} pot` : ''}` : 'solve the one before to open',
+          right: sv.puzzles[p.id] === 'gold' ? 'in par' : sv.puzzles[p.id] === 'silver' ? 'solved' : '',
+          star: sv.puzzles[p.id] || null,
+          locked: !this.puzzleOpen(k),
+        }));
+        items.push({ id: 'back', label: 'Back' });
+        return { title: 'PUZZLE BOX', items };
+      }
       case 'paused':
         return {
           title: 'PAUSED',
@@ -516,7 +556,8 @@ export class Game {
             { id: 'options', label: 'More options' },
             ...((this.flip?.count || 0) > 2 ? [{ id: 'flipbook', label: "Director's cut" }] : []),
             ...(sv.studio && this.run?.mode !== 'rehearsal' ? [{ id: 'autopilot', label: this.autopilot ? 'Autopilot: on' : 'Autopilot: off' }] : []),
-            { id: 'restart', label: 'Restart this take' },
+            ...(this.run?.mode === 'puzzle' && (this.cuts?.length || 0) > 0 ? [{ id: 'undo', label: 'Step back a frame' }] : []),
+            { id: 'restart', label: this.run?.mode === 'puzzle' ? 'Start the puzzle again' : 'Restart this take' },
             { id: 'quit', label: 'Back to the title' },
           ],
         };
@@ -571,6 +612,15 @@ export class Game {
               { id: 'quit', label: 'Title' },
             ],
           };
+        if (m === 'puzzle') {
+          const k = PUZZLES.findIndex((p) => p.id === this.run.puzzle);
+          const next = this.run.won && k + 1 < PUZZLES.length ? [{ id: 'pz_' + PUZZLES[k + 1].id, label: 'Next puzzle' }] : [];
+          const undo = !this.run.won && (this.cuts?.length || 0) > 0 ? [{ id: 'undo', label: 'Step back a frame' }] : [];
+          return {
+            title: this.run.won ? 'SOLVED!' : 'CUT!',
+            items: [...next, ...undo, { id: 'again', label: this.run.won ? 'Play it again' : 'Try again' }, { id: 'puzzles', label: 'Puzzle box' }, { id: 'quit', label: 'Title' }],
+          };
+        }
         const share = this.rec && this.rec.steps >= 8 ? [{ id: 'ghostcode', label: 'Share as a ghost', right: 'KG1- code' }] : [];
         if (m === 'custom')
           return {
@@ -781,6 +831,8 @@ export class Game {
       case 'notebook':
       case 'options':
       case 'takes':
+      case 'puzzles':
+      case 'shelf':
         return this.choose('back');
       case 'ghosts':
         if (this.codeBox) return this.closeCode();
@@ -847,6 +899,15 @@ export class Game {
       return this.raceGhost(parseGhost(code), id === 'race_best' ? 'your best' : "today's best");
     }
     if (id === 'editor') return this.openEditor();
+    if (id.startsWith('pz_')) {
+      const k = PUZZLES.findIndex((p) => p.id === id.slice(3));
+      if (k < 0 || !this.puzzleOpen(k)) {
+        this.sound.play('nope');
+        this.view.nudge?.();
+        return;
+      }
+      return this.clap({ mode: 'puzzle', startReel: 1, puzzle: PUZZLES[k].id });
+    }
     if (id.startsWith('act') || id === 'endless' || id === 'daily') {
       const start =
         id === 'endless'
@@ -996,6 +1057,24 @@ export class Game {
         this.view.wipe?.(t);
         this.sound.play('menu');
         return;
+      case 'puzzles': {
+        this.codeBox = null;
+        this.mode = 'puzzles';
+        // the first puzzle not yet solved in par, or the last one open
+        const k = PUZZLES.findIndex((p, i) => this.puzzleOpen(i) && sv.puzzles[p.id] !== 'gold');
+        this.sel = k >= 0 ? k : 0;
+        this.view.wipe?.(t);
+        this.sound.play('menu');
+        return;
+      }
+      case 'undo':
+        return this.undoPuzzle();
+      case 'shelf':
+        this.mode = 'shelf';
+        this.sel = 0;
+        this.view.wipe?.(t);
+        this.sound.play('page');
+        return;
       case 'finish': {
         const owned = FINISHES.filter((f) => finishUnlocked(sv, f.id));
         const i = owned.findIndex((f) => f.id === sv.finish);
@@ -1092,6 +1171,10 @@ export class Game {
         if (this.mode === 'shop' && this.from === 'over') {
           this.mode = 'over';
           this.sel = 1;
+        } else if (this.mode === 'puzzles' || this.mode === 'shelf') {
+          const from = this.mode;
+          this.mode = 'title';
+          this.sel = Math.max(0, this.menu().items.findIndex((i) => i.id === from));
         } else {
           this.mode = 'title';
           this.sel = this.defaultTitleSel();
@@ -1148,8 +1231,8 @@ export class Game {
   startTake() {
     const { mode, startReel, daily, bench, ghost } = this.lastStart;
     const seed = this.lastStart.seed ?? (daily ? dailySeed(daily) : this.seed ?? undefined);
-    const plain = daily || this.lastStart.plain || mode === 'rehearsal' || mode === 'custom';
-    this.run = newRun(seed, { mode, startReel, upg: plain ? {} : this.save.upg, daily: !!daily, bench, slow: this.save.slow, diff: this.save.diff, body: plain ? 'terracotta' : this.save.skin, weekly: !!this.lastStart.weekly });
+    const plain = daily || this.lastStart.plain || mode === 'rehearsal' || mode === 'custom' || mode === 'puzzle';
+    this.run = newRun(seed, { mode, startReel, upg: plain ? {} : this.save.upg, daily: !!daily, bench, slow: this.save.slow, diff: this.save.diff, body: plain ? 'terracotta' : this.save.skin, weekly: !!this.lastStart.weekly, puzzle: this.lastStart.puzzle });
     this.snap = null;
     this.ghost = ghost || null;
     this.raced = null;
@@ -1157,6 +1240,7 @@ export class Game {
     this.pendingLetter = null;
     this.bonusSeenThisTake = false;
     this.codeBox = null;
+    this.puzzleStar = null;
     // write this take down as a ghost (not the rehearsal)
     const kind = mode === 'custom' ? 'x' : daily || this.lastStart.plain ? 'd' : mode === 'campaign' ? 'c' : null;
     this.rec = kind ? newGhost(this.run, kind, bench) : null;
@@ -1375,6 +1459,41 @@ export class Game {
     return s.form === 'coil' ? 'ball' : s.form === 'spring' ? 'ball' : s.form || 'ball';
   }
 
+  // the letter on show; the last one follows how your masterpiece came out
+  letterNow() {
+    const lt = { ...LETTERS.find((l) => l.id === this.letter.id), at: this.letter.at };
+    if (lt.id === 'end' && this.run?.piece?.bands.length) lt.lines = endLetter(pieceLook(this.run.piece));
+    return lt;
+  }
+
+  // a puzzle is open once the one before it is solved
+  puzzleOpen(k) {
+    return k === 0 || !!this.save.puzzles[PUZZLES[k - 1]?.id];
+  }
+
+  // Step a puzzle back by one frame: as it stood after the shot before last.
+  // Unlike the director's cut this is part of solving it, so the star still counts.
+  undoPuzzle() {
+    const s = this.run;
+    if (s.mode !== 'puzzle' || !this.cuts?.length) return false;
+    const was = s.cols.length;
+    this.cuts.pop();
+    if (this.cuts.length) restore(s, this.cuts[this.cuts.length - 1]);
+    else {
+      this.startTake();
+      return true;
+    }
+    for (let c = s.pos; c < was; c++) if (this.pristine.has(c) && c >= s.pos + 8) s.cols[c] = { ...this.pristine.get(c) };
+    this.flip?.trimTo?.(this.cuts.length - 1);
+    this.puzzleStar = null;
+    this.mode = 'play';
+    this.waiting = true;
+    this.wait = 0;
+    this.view.reset(this.clock(), s);
+    this.sound.play('reel');
+    return true;
+  }
+
   // can the take be played on from the flipbook frame on show?
   canPlayOn() {
     const f = this.flip?.frames?.[this.flipIdx];
@@ -1458,7 +1577,33 @@ export class Game {
       this.persist();
       return;
     }
+    if (s.mode === 'puzzle') {
+      // a puzzle pays no wages: it keeps a star, gold for solving it in par
+      this.earned = 0;
+      this.newBest = false;
+      if (s.won) {
+        const used = s.par + 1 - s.budget;
+        const star = used <= s.par ? 'gold' : 'silver';
+        const was = sv.puzzles[s.puzzle];
+        if (was !== 'gold') sv.puzzles[s.puzzle] = star;
+        this.puzzleStar = { star, used, par: s.par, first: !was, better: was === 'silver' && star === 'gold' };
+        this.sel = 0;
+      } else this.puzzleStar = null;
+      this.checkGoals(true);
+      this.persist();
+      return;
+    }
     this.earned = wagesFor(s, sv.upg);
+    // your masterpiece: fired and put on the shelf when the campaign wraps,
+    // or kept as it stands, unfired, when the take ends early
+    if (s.piece?.bands.length && s.mode === 'campaign' && !s.daily && !this.lastStart.plain) {
+      const rec = pieceRecord(s.piece, s.won);
+      if (s.won) {
+        sv.shelf = [rec, ...(sv.shelf || [])].slice(0, 4);
+        sv.lastPiece = null;
+        this.toast('Your masterpiece is fired', `${PIECE_NAMES[rec.ending]}: it's on the shelf on the title`);
+      } else sv.lastPiece = rec;
+    }
     // the campaign gets its closing scene before the wrap slate
     if (s.won && s.mode === 'campaign') {
       this.mode = 'ending';
@@ -1744,7 +1889,7 @@ export class Game {
       }
     }
     // the rehearsal waits for you, except on its timed lap at the end
-    const clocked = this.run.mode !== 'rehearsal' || !!this.run.cols[this.run.pos + 1]?.clock;
+    const clocked = this.run.mode === 'puzzle' ? false : this.run.mode !== 'rehearsal' || !!this.run.cols[this.run.pos + 1]?.clock;
     if (this.mode === 'play' && !this.waiting && clocked) {
       const T = shutterFor(this.run);
       this.wait += dt;
@@ -1765,7 +1910,8 @@ export class Game {
   // frame of film (not per screen refresh), on a throwaway copy of the take.
   advice() {
     const s = this.run;
-    const on = s.mode === 'rehearsal' || s.diff === 'beginner' || this.save.hints;
+    // a puzzle is for working out yourself: no hints
+    const on = s.mode !== 'puzzle' && (s.mode === 'rehearsal' || s.diff === 'beginner' || this.save.hints);
     if (!on || !s.alive || !['play', 'paused', 'brink'].includes(this.mode) || this.mode === 'brink') return null;
     const key = `${s.seed}|${s.step}|${s.pos}|${s.form}|${s.heat}|${s.mass}|${s.air}`;
     if (this.adviceKey !== key) {
@@ -1803,14 +1949,18 @@ export class Game {
       theme: themeFor(this.mode === 'clapping' ? 'title' : this.mode === 'options' && this.optFrom === 'paused' ? 'paused' : this.mode, s),
       ghost: this.ghostNow(),
       raced: this.raced,
-      letter: this.letter ? { ...LETTERS.find((l) => l.id === this.letter.id), at: this.letter.at } : null,
+      letter: this.letter ? this.letterNow() : null,
+      piece: s.piece?.bands.length && ['branch', 'draft', 'ending'].includes(this.mode) ? pieceRecord(s.piece, this.mode === 'ending') : null,
+      shelf: this.save.shelf,
+      lastPiece: this.save.lastPiece,
       letters: LETTERS.filter((l) => this.save.letters[l.id]),
       optFrom: this.optFrom,
       palette: this.save.palette,
       calm: this.calm,
       film: this.save.film,
       advice: this.advice(),
-      clocked: s.mode !== 'rehearsal' || !!s.cols[s.pos + 1]?.clock,
+      clocked: s.mode === 'puzzle' ? false : s.mode !== 'rehearsal' || !!s.cols[s.pos + 1]?.clock,
+      puzzle: s.mode === 'puzzle' ? { ...puzzleInfo(s.puzzle), n: PUZZLES.findIndex((p) => p.id === s.puzzle) + 1, star: this.puzzleStar, best: this.save.puzzles[s.puzzle] || null } : null,
       studio: this.save.studio,
       autopilot: !!this.autopilot,
       seed: s.seed,
@@ -1827,7 +1977,7 @@ export class Game {
       save: this.save,
       touch,
       hints:
-        s.mode === 'rehearsal'
+        s.mode === 'rehearsal' || s.mode === 'puzzle'
           ? null
           : s.step - s.start < 24
           ? touch

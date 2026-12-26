@@ -173,6 +173,27 @@
       body[data-mode='play'] .form.suggest {
         animation: suggest 0.9s ease-in-out infinite;
       }
+      /* a combo this shape would make right now: a little chalk chip on top */
+      .form .cb {
+        position: absolute;
+        top: -13px;
+        left: 50%;
+        transform: translateX(-50%) rotate(-3deg);
+        background: #fff1c2;
+        color: #6a3414;
+        font: 900 10px/1 'Arial Rounded MT Bold', 'Nunito', system-ui, sans-serif;
+        letter-spacing: 0.06em;
+        text-shadow: none;
+        padding: 3px 7px;
+        border-radius: 9px;
+        white-space: nowrap;
+        box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);
+        pointer-events: none;
+        display: none;
+      }
+      body[data-mode='play'] .form.combo .cb {
+        display: block;
+      }
       @keyframes suggest {
         0%,
         100% {

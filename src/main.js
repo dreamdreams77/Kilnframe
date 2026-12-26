@@ -174,15 +174,27 @@ function syncButtons() {
 }
 // which pebble is Slip's shape now, and which one the chalk hint suggests
 let marked = '';
+const FORM_LIST = ['ball', 'flat', 'spring', 'coil'];
 function markButtons(ui) {
   const on = game.mode === 'play' ? game.run.form : '';
   const hint = game.mode === 'play' && ui.advice?.need && !ui.advice.safe.includes(game.run.form) ? ui.advice.safe : [];
-  const key = on + '|' + hint.join();
+  // a combo this shape would make now (only the ones that do something here)
+  const combos = game.mode === 'play' ? ui.advice?.combos || {} : {};
+  const chip = (f) => ({ superleap: 'SUPER LEAP', whip: 'ROPE WHIP', spin: 'SPIN-OUT' })[combos[f]] || '';
+  const key = on + '|' + hint.join() + '|' + FORM_LIST.map(chip).join();
   if (key === marked) return;
   marked = key;
   for (const [f, b] of Object.entries(buttons)) {
     b.classList.toggle('on', f === on);
     b.classList.toggle('suggest', hint.includes(f));
+    let cb = b.querySelector('.cb');
+    if (!cb) {
+      cb = document.createElement('span');
+      cb.className = 'cb';
+      b.appendChild(cb);
+    }
+    cb.textContent = chip(f);
+    b.classList.toggle('combo', !!chip(f));
   }
 }
 

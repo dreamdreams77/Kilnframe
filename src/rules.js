@@ -118,6 +118,8 @@ export const T = {
 export const FORMS = ['ball', 'flat', 'spring', 'coil'];
 // a coil is thin clay, and thin clay dries fast
 export const COIL_HEAT = 2.5;
+// combo: a coil snapped back into a ball spins off a little heat
+export const SPIN_COOL = 4;
 export const PRESS_CYCLE = 4;
 export const VENT_CYCLE = 3;
 export const WHEEL_CYCLE = 4;
@@ -946,6 +948,8 @@ export function newRun(seed = (Math.random() * 2 ** 32) >>> 0, opts = {}) {
     won: false,
     cause: null,
     last: null, // events from the latest shot, for the renderer and audio
+    // your masterpiece: a pot that takes a band of clay for every reel of a campaign
+    piece: opts.mode === 'campaign' || !opts.mode ? (opts.daily ? null : newPiece(startReel)) : null,
   };
   s.maxMass = Math.max(s.maxMass, s.mass);
   s.commission = pickCommission(seed, startReel);
@@ -962,9 +966,10 @@ export function newRun(seed = (Math.random() * 2 ** 32) >>> 0, opts = {}) {
   }
   s.weekly = !!opts.weekly;
   // scripted benches: the rehearsal, or a bench from the editor
-  if (s.mode === 'rehearsal' || s.mode === 'custom') {
-    const body = s.mode === 'rehearsal' ? REHEARSAL : opts.bench || [];
-    const lead = s.mode === 'rehearsal' ? 3 : RUNWAY;
+  if (s.mode === 'rehearsal' || s.mode === 'custom' || s.mode === 'puzzle') {
+    const pz = s.mode === 'puzzle' ? puzzleInfo(opts.puzzle) : null;
+    const body = s.mode === 'rehearsal' ? REHEARSAL : pz ? parseBench(pz.code) : opts.bench || [];
+    const lead = s.mode === 'rehearsal' ? 3 : pz ? 2 : RUNWAY;
     s.script = [...Array.from({ length: lead }, () => ({ tile: T.FLOOR })), ...body];
     s.finish = start + s.script.length + 2;
     s.commission = null;
@@ -972,6 +977,20 @@ export function newRun(seed = (Math.random() * 2 ** 32) >>> 0, opts = {}) {
     s.boss = s.director = s.kiln = s.caster = s.gallery = null;
     s.draftsOwed = 0;
     s.heat = s.mode === 'rehearsal' ? 20 : s.heat;
+    if (pz) {
+      // a puzzle: one pellet of clay, so any hit ends it, and only so many changes of shape
+      s.puzzle = pz.id;
+      s.budget = pz.par + 1;
+      s.par = pz.par;
+      s.needPots = pz.pots || 0;
+      s.mass = 1;
+      s.maxMass = 3;
+      s.heat = pz.heat ?? 20;
+      s.glaze = false;
+      s.perks = {};
+      s.diff = 'normal';
+      s.cans = 0;
+    }
   }
   generate(s, start + 40);
   return s;
@@ -983,7 +1002,7 @@ export const column = (s, i) => {
 };
 
 // Bonus events: anything that shows off. They push the pugmill back.
-export const SHOWY = new Set(['bridge', 'under', 'stamp', 'close', 'clear', 'center', 'skim', 'squish', 'vault', 'duck', 'quench', 'bank', 'hop', 'cue', 'brace', 'wrap', 'thread', 'stretch', 'slither', 'dip', 'float', 'pose', 'cast', 'catch']);
+export const SHOWY = new Set(['bridge', 'under', 'stamp', 'close', 'clear', 'center', 'skim', 'squish', 'vault', 'duck', 'quench', 'bank', 'hop', 'cue', 'brace', 'wrap', 'thread', 'stretch', 'slither', 'dip', 'float', 'pose', 'cast', 'catch', 'superleap', 'whip']);
 
 // How many gap columns in a row this one is part of.
 function gapRun(s, i) {
@@ -1050,13 +1069,73 @@ export function shoot(s, choice, quick = 0) {
     if (lose(1, 'crack', extra)) s.cracks++;
   };
 
+  // pick up what sits on a column: on the ground, or snatched by a rope whip
+  const collect = (c, f) => {
+    if (c.item === 'drop') {
+      let cool = (f === 'flat' ? 36 : f === 'coil' ? 30 : 26) + (P.sponge ? 12 : 0) + (s.cond === 'humid' ? 10 : 0);
+      if (s.glaze && s.body !== 'celadon') cool = Math.round(cool / 2); // glaze seals the clay (celadon drinks through it)
+      if (s.body === 'stoneware') cool = Math.round(cool * 0.65);
+      const dry = tierOf(s.heat) === 2;
+      s.heat -= cool;
+      c.item = null;
+      ev.push({ k: 'drink', cool });
+      if (hasSet(s, 'wet', 3)) pay('wetset', 25);
+      if (dry) {
+        // quenching bone-dry clay: a thrill, and a thermal shock unless you spread out
+        pay('quench', 40);
+        if (f === 'ball') crack({ shock: true });
+      }
+    } else if (c.item === 'sponge') {
+      // a studio sponge: a big, gentle cool-down that never shocks
+      c.item = null;
+      s.heat -= 45;
+      ev.push({ k: 'sponge', cool: 45 });
+    } else if (c.item === 'heart') {
+      // a clay heart: two hearts of fresh clay back, or points when you're full
+      c.item = null;
+      if (s.mass < s.maxMass) {
+        const n = Math.min(2, s.maxMass - s.mass);
+        s.mass += n;
+        ev.push({ k: 'heart', n });
+      } else {
+        pay('heart', 80);
+      }
+    } else if (c.item === 'scrap') {
+      c.item = null;
+      if (s.mass < s.maxMass) {
+        s.mass += 1;
+        ev.push({ k: 'scrap' });
+      } else {
+        pay('scrap', 40);
+      }
+    } else if (c.item === 'glaze') {
+      c.item = null;
+      if (s.glaze) {
+        pay('glaze', 40);
+      } else {
+        s.glaze = true;
+        ev.push({ k: 'glaze' });
+      }
+    }
+  };
+
   let pick = choice || s.ground;
+  const wasGround = s.air === 0 && !s.inAir;
+  // a puzzle bench allows only so many changes of shape: with none left, Slip
+  // holds the shape it's in (picks in the air, and the landing, are free)
+  if (s.budget !== undefined && s.budget !== null && wasGround && pick !== prevForm) {
+    if (s.budget <= 0) {
+      pick = prevForm;
+      ev.push({ k: 'nochange' });
+    } else s.budget--;
+  }
   if (s.air === 0 && pick === 'spring') {
     if (s.inAir) {
       pick = s.ground; // can't take off from mid-air; land in your last shape
     } else if (s.soggy > 0) {
       pick = s.ground; // too heavy with slip to leap
       ev.push({ k: 'soggy' });
+      if (s.budget !== undefined && s.budget !== null && pick === prevForm && !ev.some((e) => e.k === 'nochange')) s.budget++;
     } else {
       s.air = 2;
       ev.push({ k: 'jump' });
@@ -1066,6 +1145,14 @@ export function shoot(s, choice, quick = 0) {
         s.air = gapRun(s, s.pos + 1);
         s.rope = s.pos;
         pay('grab', 30);
+      } else if (prevForm === 'flat' && wasGround) {
+        // combo, flat into spring: squashed clay springs harder. The super leap
+        // stretches over a third square when the plain leap would land in a gap.
+        s.superLeap = true;
+        if (column(s, s.pos + 3).tile === T.GAP) {
+          s.air = 3;
+          pay('superleap', 40);
+        } else pay('springboard', 10);
       }
     }
   } else if (s.rope !== null && s.rope !== undefined && s.air > 0 && choice === 'spring') {
@@ -1111,6 +1198,7 @@ export function shoot(s, choice, quick = 0) {
     const landing = s.inAir;
     s.inAir = false;
     s.rope = null;
+    s.superLeap = false;
     const f = pick === 'flat' || pick === 'coil' ? pick : 'ball';
     if (landing) ev.push({ k: 'land', form: f });
     // bone-dry clay cracks when it is reshaped
@@ -1277,52 +1365,33 @@ export function shoot(s, choice, quick = 0) {
         break;
     }
 
-    if (col.item === 'drop') {
-      let cool = (f === 'flat' ? 36 : f === 'coil' ? 30 : 26) + (P.sponge ? 12 : 0) + (s.cond === 'humid' ? 10 : 0);
-      if (s.glaze && s.body !== 'celadon') cool = Math.round(cool / 2); // glaze seals the clay (celadon drinks through it)
-      if (s.body === 'stoneware') cool = Math.round(cool * 0.65);
-      const dry = tierOf(s.heat) === 2;
-      s.heat -= cool;
-      col.item = null;
-      ev.push({ k: 'drink', cool });
-      if (hasSet(s, 'wet', 3)) pay('wetset', 25);
-      if (dry) {
-        // quenching bone-dry clay: a thrill, and a thermal shock unless you spread out
-        pay('quench', 40);
-        if (f === 'ball') crack({ shock: true });
-      }
-    } else if (col.item === 'sponge') {
-      // a studio sponge: a big, gentle cool-down that never shocks
-      col.item = null;
-      s.heat -= 45;
-      ev.push({ k: 'sponge', cool: 45 });
-    } else if (col.item === 'heart') {
-      // a clay heart: two hearts of fresh clay back, or points when you're full
-      col.item = null;
-      if (s.mass < s.maxMass) {
-        const n = Math.min(2, s.maxMass - s.mass);
-        s.mass += n;
-        ev.push({ k: 'heart', n });
-      } else {
-        pay('heart', 80);
-      }
-    } else if (col.item === 'scrap') {
-      col.item = null;
-      if (s.mass < s.maxMass) {
-        s.mass += 1;
-        ev.push({ k: 'scrap' });
-      } else {
-        pay('scrap', 40);
-      }
-    } else if (col.item === 'glaze') {
-      col.item = null;
-      if (s.glaze) {
-        pay('glaze', 40);
-      } else {
-        s.glaze = true;
-        ev.push({ k: 'glaze' });
+    collect(col, f);
+
+    // combos on the ground: two shapes on two frames in a row make a move of their own
+    if (!landing && wasGround && f !== prevForm && s.alive) {
+      if (prevForm === 'ball' && f === 'coil') {
+        // ball into coil: the rope whip lashes the frame ahead
+        const ahead = column(s, s.pos + 1);
+        if (ahead.tile === T.BEETLE && !ahead.dead && !ahead.fled) {
+          ahead.fled = true;
+          pay('whip', 50, { hit: 'beetle' });
+        } else if (ahead.tile === T.ROPE && column(s, s.pos + 2).tile === T.GAP) {
+          // lassoes the rope and swings across from here
+          s.rope = s.pos + 1;
+          s.air = 1 + gapRun(s, s.pos + 2);
+          pay('whip', 40, { hit: 'rope' });
+        } else if (ahead.item) {
+          const it = ahead.item;
+          collect(ahead, f);
+          pay('whip', 20, { hit: it });
+        } else ev.push({ k: 'whipMiss' });
+      } else if (prevForm === 'coil' && f === 'ball' && (s.coilRun || 0) >= 2) {
+        // coil into ball, after two frames or more as a coil: the spin-out flings off heat
+        s.heat -= SPIN_COOL;
+        pay('spin', 10);
       }
     }
+    s.coilRun = f === 'coil' ? (prevForm === 'coil' && !landing ? (s.coilRun || 0) + 1 : 1) : 0;
   }
 
   // the director's cue for this frame: the pose Slip is in as the shutter fires
@@ -1421,7 +1490,7 @@ export function shoot(s, choice, quick = 0) {
   }
 
   if (!soggySet && s.soggy > 0) s.soggy--;
-  const ambient = (s.mode === 'rehearsal' ? 0.6 : ambientFor(s, reel)) + (s.form === 'coil' && !s.inAir ? COIL_HEAT : 0);
+  const ambient = (s.mode === 'rehearsal' ? 0.6 : s.mode === 'puzzle' ? 1 : ambientFor(s, reel)) + (s.form === 'coil' && !s.inAir ? COIL_HEAT : 0);
   s.heat = clamp(s.heat + ambient, 0, 100);
 
   // the pugmill: grinds on, lunges at mistakes, falls back from a flourish
@@ -1512,8 +1581,13 @@ export function shoot(s, choice, quick = 0) {
     if (s.mode === 'rehearsal' && hurt) rewind(s, ev);
     if (s.pos >= s.finish) {
       s.alive = false;
-      s.won = true;
-      s.cause = s.mode === 'rehearsal' ? 'rehearsed' : 'cleared';
+      if (s.needPots && s.pots.length < s.needPots) {
+        // a puzzle that asked for pots isn't solved by just getting to the end
+        s.cause = 'unfired';
+      } else {
+        s.won = true;
+        s.cause = s.mode === 'rehearsal' ? 'rehearsed' : s.mode === 'puzzle' ? 'solved' : 'cleared';
+      }
       ev.push({ k: 'over', cause: s.cause });
     }
   } else if (reelOf(s.step) !== reel) {
@@ -1523,6 +1597,7 @@ export function shoot(s, choice, quick = 0) {
       s.caught = false;
     } else endReel(s, reel, ev);
   }
+  if (s.piece && s.alive) tallyPiece(s, hurt);
   learn(s, ev);
   s.last = ev;
   return ev;
@@ -1714,6 +1789,90 @@ export const REHEARSAL = [
   { tile: T.FLOOR, clock: true },
 ];
 
+// ------------------------------------------------------------------ your masterpiece
+
+// Across a campaign Slip works on one pot of its own. Every reel adds a band of
+// clay, shaped by the shape you held most in that reel: a ball swells the belly,
+// flat spreads a wide shoulder, spring stretches a tall neck, coil lays a ridged
+// coil. Hits leave cracks that are mended in gold (kintsugi); how hot you ran sets
+// the glaze; perfect pots give it a lustre rim. Its form decides the ending.
+export const PIECE_FORMS = ['ball', 'flat', 'spring', 'coil'];
+export function newPiece(startReel = 1) {
+  return { from: startReel, bands: [], now: [0, 0, 0, 0], seams: 0, heat: 0, frames: 0, perfects: 0 };
+}
+function tallyPiece(s, hurt) {
+  const p = s.piece;
+  const pose = s.inAir ? 'spring' : s.form;
+  p.now[PIECE_FORMS.indexOf(pose)]++;
+  p.heat += s.heat;
+  p.frames++;
+  p.seams += hurt;
+}
+export function addBand(p, reel, grade, pots = []) {
+  const n = p.now;
+  let k = 0;
+  for (let i = 1; i < 4; i++) if (n[i] > n[k]) k = i;
+  const band = { reel, form: PIECE_FORMS[k], mix: n.slice(), grade, glazed: pots.some((x) => x.glazed) };
+  p.perfects += pots.filter((x) => x.perfect).length;
+  p.bands.push(band);
+  p.now = [0, 0, 0, 0];
+  return band;
+}
+// how the finished pot looks, and which ending it brings
+export function pieceLook(p) {
+  const tot = [0, 0, 0, 0];
+  for (const b of p.bands) b.mix.forEach((v, i) => (tot[i] += v));
+  const all = tot.reduce((a, b) => a + b, 0) || 1;
+  const share = Object.fromEntries(PIECE_FORMS.map((f, i) => [f, tot[i] / all]));
+  const heat = p.frames ? p.heat / p.frames : 30;
+  const glaze = heat >= 46 ? 'tenmoku' : heat >= 34 ? 'amber' : 'celadon';
+  const tall = share.spring + share.coil;
+  const ending = tall >= PIECE_TALL ? 'gallery' : share.ball >= PIECE_ROUND ? 'table' : 'window';
+  return { share, glaze, heat, ending, gold: p.seams >= PIECE_GOLD, rim: p.perfects >= 3, bands: p.bands.length };
+}
+// what goes on the shelf: the bands' shapes and the look, small enough to save
+export function pieceRecord(p, fired) {
+  const L = pieceLook(p);
+  return {
+    bands: p.bands.map((b) => ({ form: b.form, glazed: !!b.glazed })),
+    seams: Math.min(12, p.seams),
+    glaze: L.glaze,
+    ending: L.ending,
+    gold: L.gold,
+    rim: L.rim,
+    fired: !!fired,
+    from: p.from,
+  };
+}
+export const PIECE_TALL = 0.4;
+export const PIECE_ROUND = 0.62;
+export const PIECE_GOLD = 8;
+export const PIECE_NAMES = {
+  gallery: 'The tall one',
+  table: 'The everyday one',
+  window: 'The one by the window',
+};
+
+// ------------------------------------------------------------------ puzzle benches
+
+// Short handmade benches with one pellet of clay (any hit ends it) and only so
+// many changes of shape. `par` is the fewest changes that get through; the
+// bench allows one more. Changing shape in the air, and the shape you land in,
+// are free. Some ask for pots fired on the way.
+export const PUZZLES = [
+  { id: 'hold', name: 'Hold the shape', code: 'KF1-FWFGFWFGFWFF', par: 1, text: 'Wires and gaps, and hardly any changes. One shape gets through the lot.' },
+  { id: 'land', name: 'Land in shape', code: 'KF1-FGGWWFGFWF', par: 1, heat: 70, text: "The shape you land in is free: pick it while you're in the air." },
+  { id: 'squash', name: 'Squash and spring', code: 'KF1-FFGGGFWWF', par: 2, text: 'A gap three wide and no rope. Squashed clay springs further.' },
+  { id: 'dip', name: 'Glaze coat', code: 'KF1-FQWGGWF', par: 1, text: 'A coat of glaze takes one hit for you. Sometimes a hit is the clever way through.' },
+  { id: 'lasso', name: 'Lasso', code: 'KF1-FFOYGGGFWF', par: 1, text: 'A ball that turns into a coil lashes a rope whip at the frame ahead.' },
+  { id: 'whip', name: 'Crack the whip', code: 'KF1-FFOEWWF', par: 1, text: 'An ember beetle is coming. The whip reaches further than you think.' },
+  { id: 'trim', name: 'Under and over', code: 'KF1-FT0FT1FT0FT1FF', par: 3, text: 'Trimmers swing high, then low. Duck one, leap the next.' },
+  { id: 'fire', name: 'Fire one', code: 'KF1-FFhPWPGPBF', par: 1, heat: 5, pots: 1, text: 'Fire a pot at the board. A pot takes a pellet of clay, and you only have one.' },
+  { id: 'cool', name: 'Uncoil to cool', code: 'KF1-FOOFOOOFOOOFOOF', par: 3, heat: 44, text: 'Coils dry fast. Snap back into a ball after two coil frames to spin off heat.' },
+  { id: 'night', name: 'Opening night', code: 'KF1-FhPPWFGGGFOYGGGFEFBF', par: 3, pots: 1, text: 'Everything at once, and a pot to fire at the end.' },
+];
+export const puzzleInfo = (id) => PUZZLES.find((p) => p.id === id) || PUZZLES[0];
+
 // ------------------------------------------------------------------ bench codes
 
 // The editor saves a bench as a short code: one letter per frame, a digit for
@@ -1789,6 +1948,10 @@ function endReel(s, reel, ev) {
   s.score += gpts;
   s.grades.push({ reel, grade, pts: gpts, cond: s.cond });
   ev.push({ k: 'grade', reel, grade, pts: gpts, streak });
+  if (s.piece) {
+    const band = addBand(s.piece, reel, grade, s.pots.filter((p) => p.reel === reel));
+    ev.push({ k: 'band', form: band.form, n: s.piece.bands.length });
+  }
   if (grade === 'S' && s.cans < CAN_MAX && s.mode !== 'custom') {
     s.cans++;
     ev.push({ k: 'can', why: 'grade' });
@@ -1885,6 +2048,9 @@ function endReel(s, reel, ev) {
 
 // ------------------------------------------------------------------ the chalk hint
 
+// the combo moves, by the event each one makes
+export const COMBO_NAMES = { superleap: 'Super leap', springboard: 'Super leap', whip: 'Rope whip', whipMiss: 'Rope whip', spin: 'Spin-out' };
+
 // A throwaway copy of the take to try a pick on. It never touches the real take:
 // its own columns near Slip, its own dice, and everything else copied.
 function trial(s) {
@@ -1898,7 +2064,7 @@ const hurtBy = (s, form) => {
   const c = trial(s);
   const before = c.reelStats.hurts;
   shoot(c, form, 0);
-  return { c, hurt: c.reelStats.hurts > before || (!c.alive && c.cause !== 'wrapped' && c.cause !== 'cleared' && c.cause !== 'rehearsed') };
+  return { c, hurt: c.reelStats.hurts > before || (!c.alive && c.cause !== 'wrapped' && c.cause !== 'cleared' && c.cause !== 'solved' && c.cause !== 'rehearsed') };
 };
 
 // Which shapes get Slip through the next frame without a hit, and still leave a
@@ -1908,8 +2074,12 @@ export function advise(s) {
   if (!s.alive) return null;
   const safe = [];
   const cost = {};
+  // the combo each shape would make right now, for the buttons to show
+  const combos = {};
   for (const f of FORMS) {
     const { c, hurt } = hurtBy(s, f);
+    const cb = (c.last || []).find((e) => COMBO_NAMES[e.k]);
+    if (cb) combos[f] = cb.k;
     // what this pick costs over the next two frames, at best: clay lost, and a big
     // number for a take that ends
     let best = Infinity;
@@ -1922,11 +2092,11 @@ export function advise(s) {
     if (c.alive && !FORMS.some((g) => !hurtBy(c, g).hurt)) continue;
     safe.push(f);
   }
-  if (safe.length === FORMS.length) return { safe, need: null };
+  if (safe.length === FORMS.length) return { safe, need: null, combos };
   // the plainest of the safe shapes is the one to name: ball, then flat, spring, coil
-  if (safe.length) return { safe, need: safe[0], at: s.pos + 1 };
+  if (safe.length) return { safe, need: safe[0], at: s.pos + 1, combos };
   // nothing gets through untouched (bone-dry clay cracking as it leaps, say):
   // name the shape that costs the least clay
   const least = [...FORMS].sort((x, y) => cost[x] - cost[y])[0];
-  return { safe: [least], need: least, least: true, at: s.pos + 1 };
+  return { safe: [least], need: least, least: true, at: s.pos + 1, combos };
 }

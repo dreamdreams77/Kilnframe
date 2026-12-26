@@ -5,6 +5,8 @@
 import { TAU, clamp, lerp, hash, makeRng } from './rng.js';
 import {
   T,
+  PUZZLES,
+  PIECE_NAMES,
   phaseAt,
   SAFE_SHAPES,
   column,
@@ -292,6 +294,7 @@ export class View {
   }
 
   reset(now, s = null, quiet = false) {
+    this.whip = null;
     const pos = s ? s.pos : 0;
     this.camFrom = pos;
     this.camTo = pos;
@@ -345,7 +348,7 @@ export class View {
     this.prevH = this.airH;
     // on a rope Slip hangs high, a little higher with every climb
     if (s.rope !== null && s.rope !== undefined && s.inAir) this.airH = Math.min(150, (this.prevH > 100 ? this.prevH : 112) + (ev.some((x) => x.k === 'climb') ? 14 : 0));
-    else this.airH = s.form === 'spring' ? (s.air === 1 ? 128 : 92) : 0;
+    else this.airH = s.form === 'spring' ? (s.air === 1 ? 128 : 92) + (s.superLeap && s.inAir ? 30 : 0) : 0;
     const wx = s.pos * CW;
     const clay = rgb(this.clayColor(s));
     const tier = tierOf(s.heat);
@@ -556,6 +559,31 @@ export class View {
           break;
         case 'showEnd':
           this.banner = { t0: now, text: e.smashed ? 'THE SHOW GOES ON' : 'THE SHOW IS SAVED', sub: `${e.saved} caught  ·  ${e.smashed} broken${e.pts ? `  ·  +${e.pts}` : ''}` };
+          break;
+        case 'superleap':
+          this.pop(wx, FY - 250, `SUPER LEAP +${e.pts}`, '#ffd36a', now);
+          this.burst(wx, FY - 6, 14, 'dust', '#d9c4a4', now);
+          this.burst(wx, FY - 40, 10, 'spark', '#ffe27a', now);
+          break;
+        case 'springboard':
+          this.pop(wx, FY - 230, 'SPRINGBOARD', '#ffe2a0', now);
+          this.burst(wx, FY - 6, 8, 'dust', '#d9c4a4', now);
+          break;
+        case 'whip':
+          this.pop(wx + CW * 0.5, FY - 160, e.hit === 'rope' ? `LASSO! +${e.pts}` : `ROPE WHIP +${e.pts}`, '#9fe8d8', now);
+          this.whip = { t0: now, from: wx, hit: e.hit };
+          this.burst(wx + CW, FY - 40, 12, 'spark', '#9fe8d8', now + 0.08);
+          break;
+        case 'whipMiss':
+          this.whip = { t0: now, from: wx, hit: null };
+          break;
+        case 'spin':
+          this.pop(wx, FY - 150, `SPIN-OUT +${e.pts}`, '#9fe8d8', now);
+          this.burst(wx, FY - 50, 10, 'steam', '#ffffff', now);
+          break;
+        case 'nochange':
+          this.pop(wx, FY - 200, 'NO CHANGES LEFT', SIG.danger, now);
+          this.shake = 3;
           break;
         case 'wrap':
           this.pop(wx, FY - 230, `WRAPPED +${e.pts}`, '#d7b8ff', now);
@@ -893,6 +921,53 @@ export class View {
     this.perkId = id;
   }
 
+  // the rope whip: a coil of clay lashes out to the next frame and snaps back
+  drawWhip(g, cam, now) {
+    const w = this.whip;
+    if (!w) return;
+    const t = (now - w.t0) / 0.34;
+    if (t < 0 || t > 1) {
+      if (t > 1) this.whip = null;
+      return;
+    }
+    const reach = Math.sin(Math.PI * Math.min(1, t * 1.25));
+    const x0 = this.sx(w.from, cam) + 18;
+    const y0 = FY - 34;
+    const x1 = x0 + (CW + 10) * reach;
+    const y1 = FY - (w.hit === 'rope' ? 150 : 56);
+    g.save();
+    g.lineCap = 'round';
+    for (const [lw, col] of [
+      [13, 'rgba(60,24,12,0.55)'],
+      [9, '#c98d66'],
+      [3, 'rgba(255,230,200,0.5)'],
+    ]) {
+      g.lineWidth = lw;
+      g.strokeStyle = col;
+      g.beginPath();
+      g.moveTo(x0, y0);
+      for (let k = 1; k <= 12; k++) {
+        const u = k / 12;
+        const wave = Math.sin(u * 9 - t * 14) * 9 * (1 - u) * reach;
+        g.lineTo(x0 + (x1 - x0) * u, y0 + (y1 - y0) * u * u + wave - (lw === 3 ? 2 : 0));
+      }
+      g.stroke();
+    }
+    if (reach > 0.9) {
+      // the crack at the tip
+      g.strokeStyle = '#fff6d8';
+      g.lineWidth = 2;
+      for (let k = 0; k < 5; k++) {
+        const a = (k / 5) * Math.PI * 2 + t;
+        g.beginPath();
+        g.moveTo(x1 + Math.cos(a) * 8, y1 + Math.sin(a) * 8);
+        g.lineTo(x1 + Math.cos(a) * 16, y1 + Math.sin(a) * 16);
+        g.stroke();
+      }
+    }
+    g.restore();
+  }
+
   hitAt(x, y) {
     for (let i = this.hits.length - 1; i >= 0; i--) {
       const h = this.hits[i];
@@ -986,6 +1061,7 @@ export class View {
     this.ghostNow = ui.mode === 'play' || ui.mode === 'paused' ? ui.ghost : null;
     if (!slate) this.drawPlayer(g, s, cam, now, stop, L);
     if (!slate) this.drawGhost(g, s, now, stop);
+    if (!slate) this.drawWhip(g, cam, now);
     this.drawTrack(g, s, cam, now, stop, 'front');
     if (!slate) this.drawPugmill(g, s, cam, now, stop);
     if (!slate) this.drawGreatKiln(g, s, now, stop);
@@ -1053,6 +1129,12 @@ export class View {
         break;
       case 'takes':
         this.drawTakes(g, now, stop, ui);
+        break;
+      case 'puzzles':
+        this.drawPuzzles(g, now, stop, ui);
+        break;
+      case 'shelf':
+        this.drawPieceShelf(g, now, stop, ui);
         break;
       case 'letter':
         this.drawLetter(g, now, stop, ui);
@@ -3513,6 +3595,7 @@ export class View {
     this.drawReelTag(g, s, stop);
     this.drawCondition(g, s);
     if (s.mode === 'rehearsal') this.drawTip(g, s, now, stop, ui);
+    if (s.mode === 'puzzle' && ui.puzzle) this.drawPuzzleBar(g, s, now, stop, ui.puzzle);
     this.drawToolRow(g, s, now, stop);
     // the boss bars stack up from the bottom: two of them in an encore finale
     // the boss bars sit along the bottom: side by side when two bosses team up
@@ -4515,6 +4598,26 @@ export class View {
       const col_ = p.glazed ? '#2f8f88' : p.tier === 2 ? '#e8cfb0' : '#c98d66';
       firedPot(g, this.tex, cx - 190 + col * 47, 200 + row * 90, p.tier === 2 ? 50 : 40, 28, col_, p.glazed, k + 31);
     });
+    // your masterpiece, carried out of the kiln last and set on its own plinth
+    if (ui.piece && t > 2.4) {
+      const rise = clamp(Math.floor((t - 2.4) * 8) / 8 / 0.8, 0, 1);
+      const px = cx + 345;
+      g.fillStyle = '#3a2418';
+      g.fillRect(px - 62, 452, 124, 40);
+      g.fillStyle = '#5a3826';
+      g.fillRect(px - 70, 444, 140, 10);
+      g.save();
+      g.globalAlpha = rise;
+      drawPiece(g, ui.piece, px, 444 + (1 - rise) * 30, 200, 120);
+      g.restore();
+      if (t > 3.4) {
+        g.textAlign = 'center';
+        g.font = `bold 12px ${ROUND}`;
+        g.fillStyle = '#ffe27a';
+        g.fillText(PIECE_NAMES[ui.piece.ending], px, 477, 118);
+        g.textAlign = 'left';
+      }
+    }
     // Slip rolls in to look, on fours
     if (t > 3) {
       const sx = Math.min(cx - 40, -60 + Math.floor((t - 3) * 3) * 90);
@@ -4549,6 +4652,7 @@ export class View {
         ['', 12],
         [`${s.pots.length} pots fired  ·  ${s.score} points  ·  ${s.step - s.start} frames`, 16, '#ffe27a'],
         [s.firings ? 'the great firing: complete' : 'the great firing: next time', 16, '#ffe27a'],
+        ...(ui.piece ? [[`your masterpiece  ·  ${PIECE_NAMES[ui.piece.ending].toLowerCase()}  ·  ${ui.piece.glaze} glaze`, 16, '#ffe27a']] : []),
         ['', 16],
         ['thanks for shooting', 20, '#9fe8d8'],
       ];
@@ -4985,7 +5089,9 @@ export class View {
     const tag =
       s.mode === 'rehearsal'
         ? 'REHEARSAL'
-        : s.mode === 'custom'
+        : s.mode === 'puzzle'
+          ? 'PUZZLE BENCH'
+          : s.mode === 'custom'
           ? s.weekly
             ? 'WEEKLY BENCH'
             : 'YOUR BENCH'
@@ -5337,6 +5443,12 @@ export class View {
         g.fillStyle = 'rgba(239,230,214,0.75)';
         g.fillText(it.sub, tx, ry + rowH * 0.84);
       }
+      if (it.star) {
+        g.font = `bold 14px ${MONO}`;
+        starPath(g, x + w - 14 - g.measureText(it.right || '').width - 16, ry + rowH / 2, 9, 4);
+        g.fillStyle = it.star === 'gold' ? '#ffd36a' : '#cfd6dc';
+        g.fill();
+      }
       if (it.right) {
         g.textAlign = 'right';
         g.font = `bold 14px ${MONO}`;
@@ -5464,6 +5576,232 @@ export class View {
     g.fillStyle = 'rgba(239,230,214,0.8)';
     g.fillText('Take the next reel as it comes, play it safe, or push your luck.', 38, 82);
     this.drawMenu(g, ui.menu.items, ui.sel, x, y, 30, 104, w - 60, 78, now, stop, { size: 21 });
+    // your masterpiece so far, with the band this reel just added
+    if (ui.piece) {
+      drawPiece(g, ui.piece, w - 70, 84, 62, 70);
+      g.textAlign = 'center';
+      g.font = `bold 10px ${MONO}`;
+      g.fillStyle = 'rgba(240,180,74,0.85)';
+      g.fillText(`MASTERPIECE · BAND ${ui.piece.bands.length}`, w - 70, 99);
+      g.textAlign = 'left';
+    }
+    g.restore();
+    g.textAlign = 'left';
+  }
+
+  // The puzzle box: ten handmade benches in two columns, and the brief for the one picked
+  drawPuzzles(g, now, stop, ui) {
+    this.dim(g, 0.45);
+    const x = 80;
+    const y = 36;
+    const w = 800;
+    const h = 470;
+    this.slate(g, now, stop, x, y, w, h, -6);
+    g.save();
+    g.translate(x, y);
+    clayText(g, 'PUZZLE BOX', 36, 50, 34, '#f0a860', 1, 'left');
+    g.font = `15px ${CHALK}`;
+    g.fillStyle = 'rgba(239,230,214,0.8)';
+    g.fillText('One pellet of clay, so any hit ends it, and only so many changes of shape.', 38, 78);
+    g.fillText('Changing shape in the air, and the shape you land in, are free. Solve it in par for a gold star.', 38, 96);
+    const items = ui.menu.items;
+    const half = 5;
+    const cw = (w - 80) / 2;
+    const rowH = 54;
+    this.drawMenu(g, items.slice(0, half), ui.sel, x, y, 26, 108, cw, rowH, now, stop, { size: 17 });
+    this.drawMenu(g, items.slice(half, half * 2), ui.sel - half, x, y, 54 + cw, 108, cw, rowH, now, stop, { size: 17 });
+    // the brief for the puzzle picked, and Back
+    const pick = items[ui.sel];
+    const pz = pick?.id?.startsWith('pz_') ? PUZZLES.find((p) => p.id === pick.id.slice(3)) : null;
+    g.strokeStyle = 'rgba(239,230,214,0.3)';
+    g.lineWidth = 1.5;
+    g.beginPath();
+    g.moveTo(30, 392);
+    g.lineTo(w - 30, 392);
+    g.stroke();
+    if (pz && !pick.locked) {
+      g.font = `16px ${CHALK}`;
+      g.fillStyle = '#ffe9b0';
+      g.fillText(`“${pz.text}”`, 38, 418, w - 220);
+    }
+    this.drawMenu(g, items.slice(half * 2), ui.sel - half * 2, x, y, w - 190, 398, 160, 44, now, stop, { size: 17 });
+    g.restore();
+    g.textAlign = 'left';
+  }
+
+  // A puzzle bench's own strip: its name, its brief, the changes of shape left
+  // (the last pip is the spare: spend it and the solve is out of par), and any pots it asks for
+  drawPuzzleBar(g, s, now, stop, pz) {
+    const bw = 440;
+    const bx = W / 2 - bw / 2;
+    const by = H - 62;
+    g.fillStyle = 'rgba(20,12,16,0.62)';
+    roundRect(g, bx, by, bw, 34, 9);
+    g.font = `bold 12px ${MONO}`;
+    g.fillStyle = '#f0b44a';
+    g.fillText(`PUZZLE ${pz.n} · ${pz.name.toUpperCase()}`.slice(0, 30), bx + 12, by + 21);
+    const total = s.par + 1;
+    const left = Math.max(0, s.budget);
+    const px = bx + bw - 14 - total * 18 - (s.needPots ? 64 : 0);
+    g.font = `bold 11px ${MONO}`;
+    g.fillStyle = 'rgba(239,230,214,0.75)';
+    g.textAlign = 'right';
+    g.fillText('CHANGES', px - 6, by + 21);
+    g.textAlign = 'left';
+    const flash = left === 0 && (stop >> 2) % 2 === 0;
+    for (let k = 0; k < total; k++) {
+      const cx = px + 8 + k * 18;
+      const spare = k === total - 1;
+      const on = k < left;
+      g.beginPath();
+      g.arc(cx, by + 17, 6.5, 0, TAU);
+      if (on) {
+        g.fillStyle = spare ? '#cfd6dc' : '#ffd36a';
+        g.fill();
+      } else {
+        g.strokeStyle = flash ? SIG.danger : 'rgba(255,240,220,0.4)';
+        g.lineWidth = 1.5;
+        g.stroke();
+      }
+    }
+    if (s.needPots) {
+      g.font = `bold 12px ${MONO}`;
+      g.fillStyle = s.pots.length >= s.needPots ? '#9fe8d8' : '#efe6d6';
+      g.textAlign = 'right';
+      g.fillText(`POT ${s.pots.length}/${s.needPots}`, bx + bw - 12, by + 21);
+      g.textAlign = 'left';
+    }
+    // the brief, chalked on a strip under the reel tag for the first few frames
+    // (it's on the puzzle box too), so it doesn't sit over the points as they pop
+    if (s.step - s.start > 2) return;
+    g.font = `15px ${CHALK}`;
+    const tw = Math.min(W - 460, g.measureText(pz.text).width + 28);
+    g.fillStyle = 'rgba(20,12,16,0.55)';
+    roundRect(g, W / 2 - tw / 2, 130, tw, 26, 8);
+    g.textAlign = 'center';
+    g.fillStyle = 'rgba(255,233,176,0.95)';
+    g.fillText(pz.text, W / 2, 148, W - 488);
+    g.textAlign = 'left';
+  }
+
+  // the end of a puzzle: solved (in par for a gold star) or cut, and why
+  drawPuzzleOver(g, s, now, stop, ui, t) {
+    this.dim(g, 0.45);
+    const x = 190;
+    const y = 52;
+    const w = 580;
+    const h = 436;
+    this.slate(g, now, stop, x, y, w, h, (this.overT ?? now) + 0.7);
+    g.save();
+    g.translate(x, y);
+    g.textAlign = 'center';
+    const pz = ui.puzzle || {};
+    g.font = `bold 12px ${MONO}`;
+    g.fillStyle = 'rgba(240,180,74,0.85)';
+    g.fillText(`PUZZLE ${pz.n} · ${String(pz.name || '').toUpperCase()}`, w / 2, 34);
+    clayText(g, ui.menu.title, w / 2, 78, 42, s.won ? '#9fe8d8' : '#ff7a5a', 1, 'center');
+    const st = pz.star;
+    const used = s.par + 1 - s.budget;
+    const why = s.won
+      ? st?.star === 'gold'
+        ? `In par: ${used} ${used === 1 ? 'change' : 'changes'} of shape. That's the clever way.`
+        : `Solved with ${used} changes. Par is ${s.par}: there's a cleverer way.`
+      : s.cause === 'fired'
+        ? 'Fired solid. Watch the heat: coils and hot plates add up.'
+        : s.cause === 'unfired'
+          ? `You got to the end, but the puzzle wanted ${s.needPots} pot fired on the way.`
+          : 'One hit is all it takes in a puzzle.';
+    // below the star, clear of any notebook note that pops up top
+    g.font = `17px ${CHALK}`;
+    g.fillStyle = '#efe6d6';
+    g.fillText(why, w / 2, 226, w - 40);
+    // the star: gold for par, silver for solved; it lands on a stop frame
+    if (s.won && t > 0.9) {
+      const gold = st?.star === 'gold';
+      const pop = Math.min(1, (Math.floor((t - 0.9) * 12) / 12) * 3);
+      g.save();
+      g.translate(w / 2, 142);
+      g.scale(0.6 + 0.4 * pop, 0.6 + 0.4 * pop);
+      starPath(g, 0, 0, 38, 17);
+      g.fillStyle = gold ? '#ffd36a' : '#cfd6dc';
+      g.fill();
+      g.strokeStyle = gold ? '#a86a10' : '#6c757c';
+      g.lineWidth = 3;
+      g.stroke();
+      g.restore();
+      g.font = `bold 13px ${MONO}`;
+      g.fillStyle = gold ? '#ffe27a' : '#dfe6ea';
+      const nx = PUZZLES[pz.n];
+      g.fillText(`${st?.better ? 'UPGRADED TO GOLD' : gold ? 'GOLD STAR' : 'SILVER STAR'}${st?.first && nx ? `  ·  PUZZLE ${pz.n + 1} IS OPEN` : ''}`, w / 2, 200);
+    } else if (!s.won) {
+      g.font = `15px ${CHALK}`;
+      g.fillStyle = 'rgba(239,230,214,0.75)';
+      g.fillText('Step back a frame to try that bit again, or start the puzzle over.', w / 2, 168);
+    }
+    g.textAlign = 'left';
+    if (t > 1.3) this.drawMenu(g, ui.menu.items, ui.sel, x, y, 110, 240, w - 220, 36, now, stop, { subs: false, size: 17 });
+    g.restore();
+    g.textAlign = 'left';
+  }
+
+  // Your masterpieces on a shelf: every one fired by wrapping a campaign, and the
+  // one from your latest take, still unfired, if it didn't wrap
+  drawPieceShelf(g, now, stop, ui) {
+    this.dim(g, 0.45);
+    const x = 70;
+    const y = 40;
+    const w = 820;
+    const h = 466;
+    this.slate(g, now, stop, x, y, w, h, -8);
+    g.save();
+    g.translate(x, y);
+    clayText(g, 'YOUR MASTERPIECE', 36, 50, 32, '#f0a860', 1, 'left');
+    g.font = `15px ${CHALK}`;
+    g.fillStyle = 'rgba(239,230,214,0.85)';
+    const lines = [
+      'Every reel of a campaign adds a band of clay, shaped by the shape you held most:',
+      'BALL swells a belly, FLAT spreads a shoulder, SPRING stretches a neck, COIL lays a ridge.',
+      'Hits crack it (plenty of cracks get mended in gold). How hot you ran sets the glaze.',
+      'Wrap the campaign to fire it. Its shape decides how the story ends.',
+    ];
+    lines.forEach((l, k) => g.fillText(l, 38, 80 + k * 20, w - 76));
+    const pieces = [...(ui.shelf || []).slice(0, 4), ...(ui.lastPiece ? [ui.lastPiece] : [])];
+    // the plank
+    const py = 372;
+    g.fillStyle = '#7a4e32';
+    g.fillRect(40, py, w - 80, 12);
+    g.fillStyle = 'rgba(255,230,200,0.3)';
+    g.fillRect(40, py, w - 80, 2);
+    g.fillStyle = 'rgba(0,0,0,0.3)';
+    g.fillRect(40, py + 12, w - 80, 5);
+    if (!pieces.length) {
+      g.setLineDash([6, 6]);
+      g.strokeStyle = 'rgba(239,230,214,0.4)';
+      g.lineWidth = 2;
+      g.beginPath();
+      g.ellipse(w / 2, py - 70, 50, 66, 0, 0, TAU);
+      g.stroke();
+      g.setLineDash([]);
+      g.textAlign = 'center';
+      g.font = `16px ${CHALK}`;
+      g.fillStyle = 'rgba(239,230,214,0.75)';
+      g.fillText('Nothing on the shelf yet. Play a campaign take and it starts to take shape.', w / 2, py + 40);
+    }
+    const slot = (w - 80) / Math.max(1, pieces.length);
+    pieces.forEach((p, k) => {
+      const cx = 40 + slot * (k + 0.5);
+      drawPiece(g, p, cx, py, 170, Math.min(150, slot - 30));
+      g.textAlign = 'center';
+      g.font = `bold 13px ${ROUND}`;
+      g.fillStyle = p.fired ? '#fff1d6' : 'rgba(239,230,214,0.7)';
+      g.fillText(p.fired ? PIECE_NAMES[p.ending] : 'Unfired', cx, py + 36, slot - 12);
+      g.font = `12px ${CHALK}`;
+      g.fillStyle = 'rgba(239,230,214,0.7)';
+      const sub = p.fired ? `${p.glaze} glaze  ·  ${p.bands.length} bands${p.gold ? '  ·  gold seams' : ''}` : `${p.bands.length} bands so far: wrap a campaign`;
+      g.fillText(sub, cx, py + 54, slot - 12);
+    });
+    g.textAlign = 'left';
+    this.drawMenu(g, ui.menu.items, ui.sel, x, y, w - 180, 24, 150, 44, now, stop, { size: 17 });
     g.restore();
     g.textAlign = 'left';
   }
@@ -5822,6 +6160,7 @@ export class View {
   drawOver(g, s, now, stop, ui) {
     const t = now - (this.overT ?? now);
     if (t < 0.7) return;
+    if (s.mode === 'puzzle') return this.drawPuzzleOver(g, s, now, stop, ui, t);
     this.dim(g, 0.45);
     const x = 150;
     const y = 62;
@@ -6166,6 +6505,152 @@ function colorArr(c) {
 }
 
 // a five-pointed star
+// ------------------------------------------------------------------ your masterpiece
+
+// Each band's swell (against the pot's own curve) and height
+const PIECE_SHAPE = { ball: { r: 1.12, h: 1 }, flat: { r: 1.3, h: 0.6 }, spring: { r: 0.74, h: 1.35 }, coil: { r: 0.96, h: 0.85 } };
+// glaze colours: [shadow, body, light]
+const PIECE_GLAZE = {
+  celadon: ['#3f6a5a', '#7fb79c', '#d6efe0'],
+  amber: ['#6a3a12', '#c98a3a', '#ffe0a0'],
+  tenmoku: ['#140806', '#3a1c12', '#b4683a'],
+  bisque: ['#7a5236', '#c9a07a', '#ecd2b4'],
+};
+// a pot's plain curve, foot to lip, by height 0..1: a foot, a belly, a shoulder and a neck
+const potCurve = (t) => 0.55 + 0.5 * Math.sin(Math.PI * Math.min(1, t / 0.8)) ** 0.8 - 0.15 * clamp((t - 0.8) / 0.2, 0, 1);
+// the pot's outline: [height up from the foot, radius] from the foot to the lip, in units
+function pieceProfile(bands) {
+  const n = bands.length;
+  const share = (f) => bands.filter((b) => b.form === f).length / n;
+  // a pot made mostly of springs stands tall; one made of flats sits low and wide
+  const tall = 1.9 + 1.1 * share('spring') + 0.4 * share('coil') - 0.6 * share('flat');
+  const sum = bands.reduce((a, b) => a + (PIECE_SHAPE[b.form] || PIECE_SHAPE.ball).h, 0);
+  const knots = [[0, 0.5]];
+  let y = 0;
+  const seps = [];
+  const coils = [];
+  for (const b of bands) {
+    const sh = PIECE_SHAPE[b.form] || PIECE_SHAPE.ball;
+    const h = (sh.h / sum) * tall;
+    knots.push([y + h / 2, potCurve((y + h / 2) / tall) * sh.r]);
+    if (b.form === 'coil') coils.push([y, y + h]);
+    y += h;
+    seps.push(y);
+  }
+  const last = knots[knots.length - 1][1];
+  knots.push([y, last * 0.95]);
+  knots.push([y + 0.08, last * 1.05]);
+  const top = y + 0.08;
+  // smooth between knots, with a ridge on every coil band
+  const pts = [];
+  const N = 60;
+  for (let i = 0; i <= N; i++) {
+    const yy = (top * i) / N;
+    let k = 0;
+    while (k < knots.length - 2 && knots[k + 1][0] < yy) k++;
+    const [y0, r0] = knots[k];
+    const [y1, r1] = knots[k + 1];
+    const u = y1 > y0 ? clamp((yy - y0) / (y1 - y0), 0, 1) : 0;
+    let r = r0 + (r1 - r0) * (0.5 - 0.5 * Math.cos(Math.PI * u));
+    for (const [a, b] of coils) if (yy > a && yy < b) r += 0.05 * Math.abs(Math.sin(((yy - a) / (b - a)) * Math.PI * 2));
+    pts.push([yy, r]);
+  }
+  return { pts, top, seps: seps.slice(0, -1), maxR: Math.max(...pts.map((p) => p[1])) };
+}
+// Draw a masterpiece standing on `baseY`, no taller than maxH or wider than maxW.
+function drawPiece(g, piece, cx, baseY, maxH, maxW) {
+  if (!piece?.bands?.length) return;
+  const prof = pieceProfile(piece.bands);
+  const u = Math.min(maxH / prof.top, maxW / 2 / prof.maxR);
+  const X = (r, side) => cx + side * r * u;
+  const Y = (y) => baseY - y * u;
+  const pal = PIECE_GLAZE[piece.fired === false ? 'bisque' : piece.glaze] || PIECE_GLAZE.amber;
+  const outline = () => {
+    g.beginPath();
+    prof.pts.forEach(([y, r], i) => (i ? g.lineTo(X(r, -1), Y(y)) : g.moveTo(X(r, -1), Y(y))));
+    for (let i = prof.pts.length - 1; i >= 0; i--) g.lineTo(X(prof.pts[i][1], 1), Y(prof.pts[i][0]));
+    g.closePath();
+  };
+  // a soft shadow on the shelf
+  g.fillStyle = 'rgba(0,0,0,0.3)';
+  g.beginPath();
+  g.ellipse(cx + 6, baseY + 2, prof.maxR * u * 0.9, Math.max(4, prof.maxR * u * 0.16), 0, 0, TAU);
+  g.fill();
+  g.save();
+  outline();
+  const grd = g.createLinearGradient(cx - prof.maxR * u, 0, cx + prof.maxR * u, 0);
+  grd.addColorStop(0, pal[0]);
+  grd.addColorStop(0.35, pal[1]);
+  grd.addColorStop(0.62, pal[2]);
+  grd.addColorStop(0.8, pal[1]);
+  grd.addColorStop(1, pal[0]);
+  g.fillStyle = grd;
+  g.fill();
+  g.clip();
+  // the bands: a faint throwing line where each reel's clay meets the next
+  g.strokeStyle = piece.fired === false ? 'rgba(90,50,30,0.35)' : 'rgba(255,255,255,0.18)';
+  g.lineWidth = Math.max(1, u * 0.02);
+  for (const y of prof.seps) {
+    g.beginPath();
+    g.ellipse(cx, Y(y), prof.maxR * u * 1.2, u * 0.05, 0, 0, Math.PI);
+    g.stroke();
+  }
+  // a reel with a glazed pot in it leaves a run of teal glaze dripping down from its band's top
+  const tops = [...prof.seps, prof.top - 0.08];
+  piece.bands.forEach((b, k) => {
+    if (!b.glazed || piece.fired === false) return;
+    const yt = tops[k];
+    g.fillStyle = 'rgba(47,143,136,0.75)';
+    g.beginPath();
+    g.moveTo(cx - prof.maxR * u, Y(yt + 0.02));
+    for (let i = 0; i <= 12; i++) {
+      const xx = cx - prof.maxR * u + (i / 12) * prof.maxR * u * 2;
+      g.lineTo(xx, Y(yt - 0.03 - 0.1 * hash(k * 31 + i, 9)));
+    }
+    g.lineTo(cx + prof.maxR * u, Y(yt + 0.02));
+    g.closePath();
+    g.fill();
+  });
+  // a gloss down the lit side
+  if (piece.fired !== false) {
+    const gl = g.createLinearGradient(cx + prof.maxR * u * 0.05, 0, cx + prof.maxR * u * 0.5, 0);
+    gl.addColorStop(0, 'rgba(255,255,255,0)');
+    gl.addColorStop(0.5, 'rgba(255,255,255,0.28)');
+    gl.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gl;
+    g.fillRect(cx, Y(prof.top), prof.maxR * u, prof.top * u);
+  }
+  // the cracks from every hit: mended in gold once there are plenty, else plain
+  const n = Math.min(12, piece.seams || 0);
+  g.strokeStyle = piece.gold ? '#f2c14e' : 'rgba(40,20,12,0.55)';
+  g.lineWidth = piece.gold ? Math.max(1.5, u * 0.035) : Math.max(1, u * 0.02);
+  g.lineJoin = 'round';
+  for (let k = 0; k < n; k++) {
+    let yy = prof.top * (0.15 + 0.7 * hash(k, 41));
+    let xx = (hash(k, 42) - 0.5) * 0.9;
+    g.beginPath();
+    g.moveTo(cx + xx * u, Y(yy));
+    for (let j = 0; j < 4; j++) {
+      yy -= 0.05 + 0.06 * hash(k * 7 + j, 43);
+      xx += (hash(k * 7 + j, 44) - 0.5) * 0.25;
+      g.lineTo(cx + xx * u, Y(yy));
+    }
+    g.stroke();
+  }
+  g.restore();
+  // the mouth, and a lustre rim for a take with perfect pots in it
+  const lipR = prof.pts[prof.pts.length - 1][1] * u;
+  g.fillStyle = '#1a0e0a';
+  g.beginPath();
+  g.ellipse(cx, Y(prof.top), lipR * 0.86, Math.max(2, lipR * 0.2), 0, 0, TAU);
+  g.fill();
+  g.strokeStyle = piece.rim ? '#ffd36a' : pal[2];
+  g.lineWidth = piece.rim ? Math.max(2, u * 0.06) : Math.max(1, u * 0.03);
+  g.beginPath();
+  g.ellipse(cx, Y(prof.top), lipR, Math.max(2.5, lipR * 0.24), 0, 0, TAU);
+  g.stroke();
+}
+
 function starPath(g, x, y, ro, ri) {
   g.beginPath();
   for (let k = 0; k < 10; k++) {

@@ -172,6 +172,20 @@ export const HELP = [
       'high gloss, banded and gold lustre. Pick one on the title. Just for show.',
     ],
   },
+  {
+    title: 'Combos, puzzles and your masterpiece',
+    lines: [
+      'COMBOS: two shapes on two frames in a row. FLAT then SPRING is a SUPER',
+      'LEAP: it clears a third square of gap. BALL then COIL cracks a ROPE WHIP at',
+      'the next frame: it knocks a beetle away, lassoes a rope, or snatches an item.',
+      'COIL (two frames or more) then BALL is a SPIN-OUT that throws off heat.',
+      '',
+      'The PUZZLE BOX has ten handmade benches: one pellet of clay and only so many',
+      'changes of shape. Shapes picked in the air, and landings, are free.',
+      '',
+      'YOUR MASTERPIECE: each campaign reel adds a band to a pot of your own.',
+    ],
+  },
 ];
 
 // Letters from the potter who made Slip, left on the bench between acts.
@@ -236,3 +250,15 @@ export const LETTERS = [
     ],
   },
 ];
+
+// The last letter, as your masterpiece came out of the campaign: tall and wild,
+// round and everyday, or somewhere in between. Cracks mended in gold get a line.
+export function endLetter(look) {
+  const first = "The doors are shut and the gallery's dark. Every pot went home with someone.";
+  const gold = look?.gold ? "Your cracks are mended in gold now. They're the best part." : null;
+  if (look?.ending === 'gallery')
+    return [first, '', 'Except yours. The gallery kept it for the front window: tall, a bit wild,', gold || 'reaching for the lamp. People stop in the street to look.', "I told them it isn't for sale. Leave the light on for the cat."];
+  if (look?.ending === 'table')
+    return [first, '', 'Yours came home with me. Round and steady: a pot that gets used.', gold || "It's on the kitchen table now, full of tea every morning.", 'That is the best thing a pot can be. Leave the light on for the cat.'];
+  return [first, '', "I kept yours back. You're the best thing I ever made,", gold || 'and I barely made you. You did the rest, a frame at a time.', "There's a shelf by my window now. Leave the light on for the cat."];
+}

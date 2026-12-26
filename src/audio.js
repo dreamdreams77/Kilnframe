@@ -293,7 +293,22 @@ export class Sound {
           break;
         case 'stretch':
         case 'slither':
+        case 'whipMiss':
           this.play('swish');
+          break;
+        case 'superleap':
+          this.play('boing');
+          this.play('point');
+          break;
+        case 'whip':
+          this.play('swish');
+          this.play('point');
+          break;
+        case 'spin':
+          this.play('swish');
+          break;
+        case 'nochange':
+          this.play('nope');
           break;
         case 'stamp':
           this.play('stamp');
