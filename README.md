@@ -47,7 +47,9 @@ Every tool draft also offers a **dare** for the next reel (keep it for points, b
 pick), tools come in **families** that make **sets** with bonuses, and every boss gets angrier for the
 **last stretch** of its reel. Each clay colour is its own **clay body** that plays differently, **film
 cans** let you reshoot the frame that would have ended your take, and **S grades in a row** pay more
-each time.
+each time. **More takes** on the title holds a **weekly bench**, the **endless kiln** (one long reel that
+keeps speeding up), and, once you've wrapped the campaign, **Overtime** and the **encore** (all five acts
+remixed and harder, with bosses in pairs). Notebook goals unlock **finishes** for Slip's clay.
 
 It runs in any modern browser, on desktop or phone, with no build step.
 
@@ -68,6 +70,8 @@ It runs in any modern browser, on desktop or phone, with no build step.
 | ![The bonus scene after the credits](docs/bonus.jpg) | ![The studio notebook's bonus scene page](docs/notebook.jpg) |
 | ![The tool draft: each card shows its family and set, with a dare for the next reel underneath](docs/dare.jpg) | ![The last stretch: the slip-caster speeds up for the end of its reel](docs/laststretch.jpg) |
 | ![A frame that would end the take: reshoot it with a film can, or let it stand](docs/reshoot.jpg) | |
+| ![More takes: daily, weekly, the endless kiln, Overtime, the encore and ghost races](docs/takes.jpg) | ![The encore: the Director and the great kiln at once, their bars stacked](docs/encore.jpg) |
+| ![The endless kiln: one long reel that keeps getting hotter](docs/endlesskiln.jpg) | |
 | ![Stamped by a press](docs/stamp.jpg) | ![That's a wrap: every reel graded, with the pots you fired](docs/wrap.jpg) |
 
 ## How to play
@@ -497,18 +501,45 @@ take a few percent; raku trades survival for bigger scores.
 
 ### The studio notebook
 
-Thirty-two goals, from finishing the rehearsal to reaching reel 5 in Overtime, each worth 5 to 30 kiln coins the
+Thirty-five goals, from finishing the rehearsal to reaching reel 5 in Overtime, each worth 5 to 30 kiln coins the
 first time. Open it from the title slate to see what's ticked.
 
-### The daily take
+### More takes
 
-A campaign take on a bench built from today's date, so it's the same for anyone who plays it that day, with
-no shop upgrades. It keeps its own best for the day.
+The acts sit on the left of the title slate. Everything else you can play lives under **More takes**:
 
-### Overtime
+| Take | Opens | What it is |
+|---|---|---|
+| **Daily take** | from the start | a campaign take on a bench built from today's date, the same for anyone who plays it that day, with no shop upgrades; it keeps its own best for the day |
+| **Weekly bench** | from the start | a 60-frame bench built fresh each week (Monday to Sunday) and written out like an editor bench, the same for everyone, with no upgrades; it keeps its best for the week and pays kiln coins |
+| **Endless kiln** | reach Act II | one long reel with no grades, jobs or conditions: you start with two tools, and every 48 frames the kiln burns hotter and the shutter gets quicker; how far can you get? |
+| **Overtime** | wrap the campaign | the reels keep coming, the light keeps cycling, and every third reel is a finale (the five bosses take turns) |
+| **Encore** | wrap the campaign | all fifteen reels again, remixed and harder (see below) |
+| **Ghost race** | from the start | race a replay of your best take, today's best daily take, or a friend's |
 
-Once you've wrapped the campaign, **Overtime** on the title slate is an endless take: the reels keep coming,
-the light keeps cycling, every third reel is a finale (the five bosses take turns), and it keeps its own best score.
+Overtime, the encore and the endless kiln each keep their own best score.
+
+### The encore
+
+Once you've wrapped the campaign, the **Encore** plays all five acts again, harder:
+
+* **remixed:** each reel draws on tricks from up to six reels further on, so Act I already has presses,
+  posts and beetles,
+* **tighter:** less room between hazards, fewer water drops, a quicker shutter and a hotter kiln,
+* **bosses in pairs:** every finale brings two bosses at once: the pugmill and the Director, the Director
+  and the great kiln, the great kiln and the slip-caster, the slip-caster and the falling gallery, and to
+  close, the falling gallery with the pugmill. Their bars stack at the bottom of the screen, and they never
+  ask for two different shapes on the same frame.
+
+There are no letters and no closing film in the encore; wrap it and it says so, and the notebook pays 40
+coins. A bot clears the encore's acts about 45 to 55 percent of the time, against 57 to 72 for the
+campaign after Act I.
+
+### Finishes for Slip
+
+Tick off notebook goals and you find **finishes** for Slip's clay: **Speckled** (4 goals), **Crackle** (9),
+**High gloss** (14), **Banded** (20) and **Gold lustre** (27). Pick one with the **Finish** row on the title
+slate. They're just for show and work with any clay body.
 
 ### The opening film
 
@@ -672,7 +703,7 @@ defaults, the opening film, saving and loading an older save) with no browser at
 the slates with a stand-in canvas and checks that every menu row lands inside the picture, where it can be
 tapped, and that the whole opening film draws. A third checks the GIF encoder's LZW
 against an independent decoder, and a fourth round-trips ghost codes. The coil, posts, slots, rope work and
-the slower shutter have rule tests of their own, and so do Acts IV and V (vats, spotlights, moulds, falling pots, both new bosses and the bonus scene), and the last stretch, every dare, every tool family's sets, which boss tools are offered when, each clay body, film cans and reshoots (a snapshot replays a frame exactly), and S streaks, and every reel's job is checked to be doable on the
+the slower shutter have rule tests of their own, and so do Acts IV and V (vats, spotlights, moulds, falling pots, both new bosses and the bonus scene), and the last stretch, every dare, every tool family's sets, which boss tools are offered when, each clay body, film cans and reshoots (a snapshot replays a frame exactly), and S streaks, the encore's paired bosses (which never clash on a frame), the endless kiln, the weekly bench (ISO weeks, the same bench all week, and a bot clears nearly all of them), and finishes, and every reel's job is checked to be doable on the
 bench it comes with, across 120 seeds and every starting act. Saves from earlier versions, and damaged
 ones, are checked to load.
 

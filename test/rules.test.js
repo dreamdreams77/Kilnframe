@@ -65,6 +65,10 @@ import {
   canPay,
   streakBonus,
   UPGRADES,
+  bossesOf,
+  weekKey,
+  weeklyBench,
+  BENCH_MAX,
 } from '../src/rules.js';
 
 // Put a hand-made strip of columns in front of Slip.
@@ -1503,4 +1507,114 @@ test('S grades in a row pay more each time, up to triple', () => {
   }
   assert.deepEqual(grades.map((g) => g.streak), [1, 2, 3]);
   assert.equal(grades[2].pts, 250 * 4 * 2);
+});
+
+
+// ------------------------------------------------------------ twelfth take: encore, endless kiln, weekly bench
+
+test('the encore pairs the bosses up; the endless kiln has none', () => {
+  assert.deepEqual(bossesOf(3), ['pugmill']);
+  assert.deepEqual(bossesOf(3, 'encore'), ['pugmill', 'director']);
+  assert.deepEqual(bossesOf(15, 'encore'), ['gallery', 'pugmill']);
+  assert.deepEqual(bossesOf(3, 'marathon'), []);
+  assert.deepEqual(bossesOf(4, 'encore'), []);
+  const s = newRun(1, { mode: 'encore', startReel: 6 });
+  assert.ok(s.director && s.kiln && !s.boss);
+  // a harder shutter than the campaign's at the same reel
+  assert.ok(shutterFor(s) < shutterFor(newRun(1, { startReel: 6 })));
+});
+
+test("in the encore, two bosses never ask for clashing shapes on one frame", () => {
+  for (let seed = 1; seed <= 60; seed++) {
+    const s = newRun(seed, { mode: 'encore' });
+    column(s, 15 * SHOTS_PER_REEL + 4);
+    for (let i = 0; i < 15 * SHOTS_PER_REEL; i++) {
+      const c = s.cols[i];
+      assert.ok(!(c.cue && c.mould), `seed ${seed} col ${i}: a cue and a mould`);
+      assert.ok(!(c.fall && (c.mould || c.cue)), `seed ${seed} col ${i}: a falling pot on a cue or mould`);
+      const kiln = bossesOf(reelOf(i), 'encore').includes('kiln');
+      if (kiln && blastAt(i)) {
+        assert.notEqual(c.cue, 'ball', `seed ${seed} col ${i}: a ball cue on a blast`);
+        assert.notEqual(c.mould, 'ball', `seed ${seed} col ${i}: a ball mould on a blast`);
+      }
+    }
+  }
+});
+
+test('the encore wraps after reel 15, and a bot can get through its acts', () => {
+  const w = newRun(1, { mode: 'encore', startReel: 15 });
+  w.cols = plainCols(16 * SHOTS_PER_REEL);
+  w.boss = w.gallery = null;
+  w.step = w.pos = 15 * SHOTS_PER_REEL - 1;
+  shoot(w, 'ball');
+  assert.ok(w.won && w.cause === 'wrapped');
+  let cleared = 0;
+  for (let seed = 1; seed <= 30; seed++) {
+    const s = newRun(seed, { mode: 'encore', startReel: 13 });
+    s.mass = s.maxMass = 9;
+    let n = 0;
+    while (s.alive && n++ < 400) {
+      if (s.draftsOwed > 0) takePerk(s, perkOffer(s)[0]);
+      if (s.heat > 80) s.heat = 60;
+      shoot(s, bot(s));
+    }
+    if (s.won) cleared++;
+  }
+  assert.ok(cleared >= 18, `the bot wrapped ${cleared} of 30 Act V encores`);
+});
+
+test('the endless kiln: one long reel with no grades or jobs, two tools to start, hotter as it goes', () => {
+  const s = newRun(2, { mode: 'marathon' });
+  assert.equal(s.commission, null);
+  assert.equal(s.draftsOwed, 2);
+  s.cols = plainCols(6 * SHOTS_PER_REEL);
+  s.draftsOwed = 0;
+  const ev = [];
+  s.heat = 0;
+  for (let k = 0; k < 2 * SHOTS_PER_REEL + 2; k++) {
+    s.heat = Math.min(s.heat, 40);
+    shoot(s, 'ball');
+    ev.push(...s.last);
+  }
+  assert.ok(!ev.some((e) => e.k === 'grade' || e.k === 'reel'));
+  assert.equal(ev.filter((e) => e.k === 'faster').length, 2);
+  assert.ok(s.alive);
+  const heatGain = (step) => {
+    const r = newRun(2, { mode: 'marathon' });
+    r.cols = plainCols(20 * SHOTS_PER_REEL);
+    r.step = r.pos = step;
+    r.heat = 10;
+    shoot(r, 'ball');
+    return r.heat - 10;
+  };
+  assert.ok(heatGain(10 * SHOTS_PER_REEL + 5) > heatGain(4 * SHOTS_PER_REEL + 5));
+});
+
+test('the weekly bench: ISO weeks, the same bench for everyone in a week, a fresh one the next', () => {
+  assert.equal(weekKey('2026-12-25'), '2026-W52');
+  assert.equal(weekKey('2027-01-01'), '2026-W53');
+  assert.equal(weekKey('2027-01-04'), '2027-W01');
+  assert.equal(weekKey('2026-01-01'), '2026-W01');
+  const a = weeklyBench('2026-W52');
+  assert.equal(a.length, BENCH_MAX);
+  assert.equal(benchCode(a), benchCode(weeklyBench('2026-W52')));
+  assert.notEqual(benchCode(a), benchCode(weeklyBench('2026-W53')));
+  assert.ok(parseBench(benchCode(a)));
+  let cleared = 0;
+  for (let w = 1; w <= 40; w++) {
+    const s = newRun(5, { mode: 'custom', bench: weeklyBench(`2027-W${String(w).padStart(2, '0')}`), weekly: true });
+    let n = 0;
+    while (s.alive && n++ < 400) shoot(s, bot(s));
+    if (s.won) cleared++;
+  }
+  assert.ok(cleared >= 36, `the bot cleared ${cleared} of 40 weekly benches`);
+});
+
+test('the weekly bench pays kiln coins; your own benches still do not', () => {
+  const w = newRun(1, { mode: 'custom', bench: weeklyBench('2026-W52'), weekly: true });
+  w.score = 9000;
+  assert.ok(wagesFor(w) > 0);
+  const c = newRun(1, { mode: 'custom', bench: weeklyBench('2026-W52') });
+  c.score = 9000;
+  assert.equal(wagesFor(c), 0);
 });

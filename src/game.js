@@ -14,6 +14,8 @@ import {
   snapshot,
   restore,
   BODIES,
+  weekKey,
+  weeklyBench,
   takePerk,
   perkInfo,
   UPGRADES,
@@ -114,6 +116,18 @@ export const SKINS = [
   { id: 'celadon', name: 'Celadon', need: 'wrap the campaign' },
 ];
 
+// Finishes for Slip: purely for show, each found by ticking off notebook goals.
+export const FINISHES = [
+  { id: 'none', name: 'Plain', need: 0 },
+  { id: 'speckle', name: 'Speckled', need: 4 },
+  { id: 'crackle', name: 'Crackle', need: 9 },
+  { id: 'gloss', name: 'High gloss', need: 14 },
+  { id: 'stripe', name: 'Banded', need: 20 },
+  { id: 'lustre', name: 'Gold lustre', need: 27 },
+];
+export const goalsDone = (save) => Object.keys(save.goals || {}).filter((k) => save.goals[k]).length;
+export const finishUnlocked = (save, id) => goalsDone(save) >= (FINISHES.find((f) => f.id === id)?.need ?? Infinity);
+
 export function skinUnlocked(save, id) {
   switch (id) {
     case 'porcelain':
@@ -157,6 +171,9 @@ export const GOALS = [
   { id: 'daily', text: 'Finish a daily take', coins: 5, end: (s) => s.daily },
   { id: 'reshoot', text: 'Reshoot a frame with a film can', coins: 10, take: (s) => s.reshoots >= 1 },
   { id: 'sStreak', text: 'Earn three S grades in a row', coins: 20, take: (s) => s.sStreak >= 3 },
+  { id: 'encore', text: 'Wrap the encore', coins: 40, save: (sv) => sv.encoreWon },
+  { id: 'kiln300', text: 'Last 300 frames in the endless kiln', coins: 20, take: (s) => s.mode === 'marathon' && s.step - s.start >= 300 },
+  { id: 'weekly', text: "Clear this week's weekly bench", coins: 10, take: (s) => s.weekly && s.won },
   { id: 'dare', text: 'Keep a dare', coins: 10, take: (s) => s.daresWon >= 1 },
   { id: 'dares3', text: 'Keep three dares in one take', coins: 20, take: (s) => s.daresWon >= 3 },
   { id: 'overtime5', text: 'Reach reel 5 in Overtime', coins: 20, take: (s) => s.mode === 'endless' && s.step >= 4 * 48 },
@@ -183,6 +200,11 @@ const DEFAULT_SAVE = {
   skin: 'terracotta',
   best: 0,
   bestEndless: 0,
+  bestEncore: 0,
+  bestKiln: 0,
+  encoreWon: false,
+  weekly: { week: '', best: 0, cleared: false },
+  finish: 'none',
   kiln: 0, // pots fired across every take
   take: 1,
   cleanEscape: false,
@@ -319,6 +341,7 @@ export class Game {
         upg: { ...(saved.upg || {}) },
         goals: { ...(saved.goals || {}) },
         daily: { ...DEFAULT_SAVE.daily, ...(saved.daily || {}) },
+        weekly: { ...DEFAULT_SAVE.weekly, ...(saved.weekly || {}) },
         ghosts: { best: saved.ghosts?.best || '', daily: { date: '', code: '', ...(saved.ghosts?.daily || {}) } },
         letters: { ...(saved.letters || {}) },
       });
@@ -339,7 +362,10 @@ export class Game {
     if (!PALETTES.some((p) => p.id === s.palette)) s.palette = 'standard';
     if (s.motion !== 'full' && s.motion !== 'reduced') s.motion = null;
     for (const k of ['music', 'vibrate', 'won', 'rehearsed', 'seenHelp', 'cleanEscape', 'leader', 'bonus', 'bonusSeen']) s[k] = !!s[k];
-    for (const k of ['coins', 'best', 'bestEndless', 'kiln', 'take', 'act']) if (!Number.isFinite(s[k])) s[k] = DEFAULT_SAVE[k];
+    for (const k of ['coins', 'best', 'bestEndless', 'bestEncore', 'bestKiln', 'kiln', 'take', 'act']) if (!Number.isFinite(s[k])) s[k] = DEFAULT_SAVE[k];
+    if (!s.weekly || typeof s.weekly !== 'object' || !Number.isFinite(s.weekly.best)) s.weekly = { ...DEFAULT_SAVE.weekly };
+    s.encoreWon = !!s.encoreWon;
+    if (!finishUnlocked(s, s.finish)) s.finish = 'none';
     if (typeof s.letters !== 'object' || !s.letters) s.letters = {};
     if (typeof s.bench !== 'string') s.bench = STARTER_BENCH;
     return s;
@@ -362,6 +388,8 @@ export class Game {
       this.goalCoins = (this.goalCoins || 0) + g.coins;
       this.toast(`Notebook: ${g.text}`, `+${g.coins} kiln coins`);
       this.sound.play('coin');
+      const fin = FINISHES.find((f) => f.need === goalsDone(sv) && f.need > 0);
+      if (fin) this.toast(`New finish for Slip: ${fin.name}`, 'pick it on the title slate');
     }
   }
 
@@ -413,18 +441,7 @@ export class Game {
           sub: sv.act > i ? `reels ${a.start} to ${a.start + 2}` : `reach reel ${a.start} to start here`,
           locked: sv.act <= i,
         }));
-        items.push({
-          id: 'endless',
-          label: 'Overtime  ·  endless',
-          sub: sv.won ? `best ${sv.bestEndless}` : 'wrap the campaign to open',
-          locked: !sv.won,
-        });
-        items.push({
-          id: 'daily',
-          label: `Daily take  ·  ${niceDate(today)}`,
-          sub: daily ? `today's best ${daily}` : 'a new bench every day, no upgrades',
-        });
-        items.push({ id: 'ghosts', label: 'Ghost race', sub: "race your best take, or a friend's" });
+        items.push({ id: 'takes', label: 'More takes', sub: daily ? `daily best ${daily} · weekly, encore, endless kiln` : 'daily, weekly, encore, endless kiln, ghosts' });
         items.push({ id: 'rehearsal', label: 'Rehearsal', sub: sv.rehearsed ? 'practise every move, no cost' : 'new? learn the moves here', col: 2 });
         items.push({ id: 'shop', label: 'Tool rack', sub: 'spend kiln coins on upgrades', right: `${sv.coins} coins`, col: 2 });
         const done = GOALS.filter((g) => sv.goals[g.id]).length;
@@ -433,9 +450,36 @@ export class Game {
         const sk = SKINS.find((k) => k.id === sv.skin);
         const owned = SKINS.filter((k) => skinUnlocked(sv, k.id)).length;
         items.push({ id: 'skin', label: `Clay: ${sk.name}`, sub: BODIES[sk.id]?.trait || '', right: owned > 1 ? 'change' : '', col: 2 });
+        const fin = FINISHES.find((f) => f.id === sv.finish) || FINISHES[0];
+        const nextFin = FINISHES.find((f) => f.need > goalsDone(sv));
+        items.push({
+          id: 'finish',
+          label: `Finish: ${fin.name}`,
+          sub: nextFin ? `${nextFin.need - goalsDone(sv)} more goals for the next` : 'every finish found',
+          right: FINISHES.filter((f) => finishUnlocked(sv, f.id)).length > 1 ? 'change' : '',
+          col: 2,
+        });
         items.push({ id: 'help', label: 'How to play', sub: 'the rules, page by page', col: 2 });
         items.push({ id: 'options', label: 'Options', sub: 'sound, music, vibration, colours, motion', col: 2 });
         return { title: 'KILNFRAME', items };
+      }
+      case 'takes': {
+        const today = this.today();
+        const daily = sv.daily.date === today ? sv.daily.best : 0;
+        const wk = weekKey(today);
+        const weekly = sv.weekly.week === wk ? sv.weekly.best : 0;
+        return {
+          title: 'MORE TAKES',
+          items: [
+            { id: 'daily', label: `Daily take  ·  ${niceDate(today)}`, sub: daily ? `today's best ${daily}` : 'a new bench every day, no upgrades' },
+            { id: 'weekly', label: `Weekly bench  ·  week ${Number(wk.slice(6))}`, sub: weekly ? `this week's best ${weekly}` : "everyone's bench this week, no upgrades" },
+            { id: 'marathon', label: 'Endless kiln', sub: sv.act >= 2 ? `one long reel that keeps speeding up${sv.bestKiln ? `  ·  best ${sv.bestKiln}` : ''}` : 'reach Act II to open', locked: sv.act < 2 },
+            { id: 'endless', label: 'Overtime', sub: sv.won ? `the reels keep coming${sv.bestEndless ? `  ·  best ${sv.bestEndless}` : ''}` : 'wrap the campaign to open', locked: !sv.won },
+            { id: 'encore', label: 'Encore', sub: sv.won ? `five acts remixed, harder, bosses in pairs${sv.bestEncore ? `  ·  best ${sv.bestEncore}` : ''}` : 'wrap the campaign to open', locked: !sv.won },
+            { id: 'ghosts', label: 'Ghost race', sub: "race your best take, or a friend's" },
+            { id: 'back', label: 'Back' },
+          ],
+        };
       }
       case 'paused':
         return {
@@ -683,6 +727,7 @@ export class Game {
       case 'help':
       case 'notebook':
       case 'options':
+      case 'takes':
         return this.choose('back');
       case 'ghosts':
         if (this.codeBox) return this.closeCode();
@@ -726,7 +771,20 @@ export class Game {
       this.view.nudge?.();
       return;
     }
+    // a locked take refuses wherever it is chosen from
+    const lockedTake = (id === 'endless' || id === 'encore') ? !sv.won : id === 'marathon' ? sv.act < 2 : /^act\d$/.test(id) ? sv.act < Number(id[3]) : false;
+    if (lockedTake) {
+      this.sound.play('nope');
+      this.view.nudge?.();
+      return;
+    }
     if (id === 'rehearsal') return this.clap({ mode: 'rehearsal', startReel: 1 });
+    if (id === 'encore') return this.clap({ mode: 'encore', startReel: 1 });
+    if (id === 'marathon') return this.clap({ mode: 'marathon', startReel: 1 });
+    if (id === 'weekly') {
+      const wk = weekKey(this.today());
+      return this.clap({ mode: 'custom', startReel: 1, bench: weeklyBench(wk), weekly: wk });
+    }
     if (id.startsWith('race_')) {
       if (id === 'race_code') {
         this.codeBox = { mode: 'load', what: 'ghost', code: '' };
@@ -816,6 +874,20 @@ export class Game {
         if (this.optFrom !== 'paused') this.view.wipe?.(t);
         this.sound.play('menu');
         return;
+      case 'takes':
+        this.mode = 'takes';
+        this.sel = 0;
+        this.view.wipe?.(t);
+        this.sound.play('menu');
+        return;
+      case 'finish': {
+        const owned = FINISHES.filter((f) => finishUnlocked(sv, f.id));
+        const i = owned.findIndex((f) => f.id === sv.finish);
+        sv.finish = owned[(i + 1) % owned.length].id;
+        this.persist();
+        this.sound.play(owned.length > 1 ? 'glaze' : 'nope');
+        return;
+      }
       case 'ghosts':
         this.mode = 'ghosts';
         this.sel = sv.ghosts.best ? 0 : 2;
@@ -955,7 +1027,7 @@ export class Game {
     const { mode, startReel, daily, bench, ghost } = this.lastStart;
     const seed = this.lastStart.seed ?? (daily ? dailySeed(daily) : this.seed ?? undefined);
     const plain = daily || this.lastStart.plain || mode === 'rehearsal' || mode === 'custom';
-    this.run = newRun(seed, { mode, startReel, upg: plain ? {} : this.save.upg, daily: !!daily, bench, slow: this.save.slow, body: plain ? 'terracotta' : this.save.skin });
+    this.run = newRun(seed, { mode, startReel, upg: plain ? {} : this.save.upg, daily: !!daily, bench, slow: this.save.slow, body: plain ? 'terracotta' : this.save.skin, weekly: !!this.lastStart.weekly });
     this.snap = null;
     this.ghost = ghost || null;
     this.raced = null;
@@ -1064,7 +1136,7 @@ export class Game {
     const T = shutterFor(s);
     const quick = choice ? 1 - this.wait / T : 0;
     // with a film can in the bag, keep the frame as it was in case it has to be reshot
-    this.snap = s.cans > 0 && (s.mode === 'campaign' || s.mode === 'endless') ? snapshot(s) : null;
+    this.snap = s.cans > 0 && ['campaign', 'endless', 'encore', 'marathon'].includes(s.mode) ? snapshot(s) : null;
     const ev = shoot(s, choice, quick);
     recordShot(this.rec, s);
     this.view.onShot(s, ev, t);
@@ -1159,10 +1231,26 @@ export class Game {
       this.endAt = this.clock();
     }
     sv.coins += this.earned;
-    const key = s.mode === 'endless' ? 'bestEndless' : 'best';
-    if (s.mode !== 'rehearsal' && s.mode !== 'custom' && s.score > sv[key]) {
+    const key = { endless: 'bestEndless', encore: 'bestEncore', marathon: 'bestKiln', campaign: 'best' }[s.mode];
+    if (key && !s.daily && s.score > sv[key]) {
       sv[key] = s.score;
       this.newBest = true;
+    }
+    if (s.daily && s.score > sv.best) {
+      sv.best = s.score;
+      this.newBest = true;
+    }
+    // the weekly bench keeps its own best for the week
+    if (s.weekly) {
+      const wk = this.lastStart.weekly;
+      if (sv.weekly.week !== wk) sv.weekly = { week: wk, best: 0, cleared: false };
+      if (s.score > sv.weekly.best) this.newBest = true;
+      sv.weekly.best = Math.max(sv.weekly.best, s.score);
+      if (s.won) sv.weekly.cleared = true;
+    }
+    if (s.won && s.mode === 'encore' && !sv.encoreWon) {
+      sv.encoreWon = true;
+      this.toast('Encore wrapped!', 'all five acts, remixed and harder');
     }
     if (s.won && s.mode === 'campaign' && !sv.bonus) {
       sv.bonus = true;
@@ -1170,7 +1258,7 @@ export class Game {
     }
     if (s.won && s.mode === 'campaign' && !sv.won) {
       sv.won = true;
-      this.toast('Overtime unlocked', 'an endless take, from the title slate');
+      this.toast('Overtime and the encore are open', 'find them under More takes on the title');
     }
     if (s.daily) {
       const d = this.lastStart.daily;
@@ -1440,6 +1528,7 @@ export class Game {
       newBest: this.newBest,
       clapT: this.clapT,
       skin: this.save.skin,
+      finish: this.save.finish,
       menu: this.menu(),
       sel: this.sel,
       page: this.page,

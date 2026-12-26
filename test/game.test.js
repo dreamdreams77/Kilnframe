@@ -222,7 +222,7 @@ test('the daily take uses the date for its bench, skips upgrades, and keeps its 
   assert.ok(game.run.score >= 777);
   assert.equal(mem.save.daily.date, '2026-12-22');
   assert.ok(mem.save.goals.daily);
-  game.mode = 'title';
+  game.mode = 'takes';
   const row = game.menu().items.find((i) => i.id === 'daily');
   assert.match(row.label, /Dec 22/);
   assert.match(row.sub, /best/);
@@ -359,6 +359,7 @@ test('five acts on the title, and a save from before Acts IV and V that wrapped 
   for (const a of ['act1', 'act2', 'act3', 'act4', 'act5']) assert.ok(ids.includes(a), a);
   assert.equal(game.menu().items.find((i) => i.id === 'act4').locked, false);
   assert.equal(game.menu().items.find((i) => i.id === 'act5').locked, true);
+  game.choose('takes');
   assert.equal(game.menu().items.find((i) => i.id === 'endless').locked, false, 'Overtime stays open');
   assert.equal(game.save.bonus, false, 'the bonus scene waits for all five acts');
 });
@@ -913,4 +914,100 @@ test('the clay colour you pick is the clay body you play, except in the daily ta
   game.choose('daily');
   wait(0.5);
   assert.equal(game.run.body, 'terracotta');
+});
+
+test('more takes: a slate of its own, and locked takes refuse from anywhere', async () => {
+  const { weekKey } = await import('../src/rules.js');
+  const { game, wait, sounds } = rig();
+  const ids = game.menu().items.map((i) => i.id);
+  assert.ok(ids.includes('takes') && !ids.includes('daily'));
+  game.choose('takes');
+  assert.equal(game.mode, 'takes');
+  const take = (id) => game.menu().items.find((i) => i.id === id);
+  assert.ok(take('encore').locked && take('endless').locked && take('marathon').locked);
+  assert.match(take('weekly').label, new RegExp(`week ${Number(weekKey('2026-12-22').slice(6))}`));
+  game.choose('encore');
+  game.choose('marathon');
+  assert.equal(game.mode, 'takes');
+  assert.equal(sounds.filter((s) => s === 'nope').length, 2);
+  game.back();
+  assert.equal(game.mode, 'title');
+  game.choose('encore'); // not on this slate, still locked
+  assert.equal(game.mode, 'title');
+  game.choose('weekly');
+  wait(0.5);
+  assert.equal(game.mode, 'play');
+  assert.ok(game.run.weekly && game.run.mode === 'custom');
+});
+
+test('an encore take, an endless kiln take and a weekly bench each keep their own best', () => {
+  const { game, wait, mem } = rig({ save: { letters: READ, act: 5, won: true } });
+  for (const [id, key] of [['encore', 'bestEncore'], ['marathon', 'bestKiln']]) {
+    game.choose(id);
+    wait(0.5);
+    while (game.mode === 'draft') {
+      wait(1);
+      game.sel = 0;
+      game.press('ball');
+    }
+    assert.equal(game.run.mode, id);
+    game.run.perks = {};
+    game.run.glaze = false;
+    game.run.score = 4321;
+    game.run.mass = 1;
+    game.run.cols[game.run.pos + 1] = { tile: T.WIRE, item: null, phase0: 0 };
+    game.press('ball');
+    assert.equal(game.mode, 'over');
+    assert.equal(mem.save[key], game.run.score);
+    assert.equal(mem.save.best, 0, 'not the campaign best');
+    wait(2);
+    game.choose('quit');
+  }
+  game.choose('weekly');
+  wait(0.5);
+  game.run.score = 777;
+  game.run.mass = 1;
+  game.run.cols[game.run.pos + 1] = { tile: T.WIRE, item: null, phase0: 0 };
+  game.press('ball');
+  assert.equal(mem.save.weekly.week, '2026-W52');
+  assert.ok(mem.save.weekly.best >= 777);
+});
+
+test('finishes for Slip come from notebook goals, and cycle on the title', async () => {
+  const { FINISHES } = await import('../src/game.js');
+  const goals = {};
+  for (let i = 0; i < 9; i++) goals['g' + i] = true;
+  const { game } = rig({ save: { letters: READ, goals, finish: 'lustre' } });
+  assert.equal(game.save.finish, 'none', 'a finish not yet found falls back to plain');
+  const row = () => game.menu().items.find((i) => i.id === 'finish');
+  assert.match(row().label, /Plain/);
+  game.choose('finish');
+  assert.match(row().label, /Speckled/);
+  game.choose('finish');
+  assert.match(row().label, /Crackle/);
+  game.choose('finish');
+  assert.match(row().label, /Plain/, 'only three found so far');
+  assert.equal(FINISHES.length, 6);
+  assert.equal(game.ui(true).finish, 'none');
+});
+
+test('wrapping the encore skips the closing film and says so', () => {
+  const { game, wait, mem } = rig({ save: { letters: READ, act: 5, won: true } });
+  game.choose('encore');
+  wait(0.5);
+  while (game.mode === 'draft') {
+    wait(1);
+    game.sel = 0;
+    game.press('ball');
+  }
+  const s = game.run;
+  s.step = s.pos = 15 * SHOTS_PER_REEL - 2;
+  flatten(s, 10);
+  s.boss = s.gallery = s.director = s.kiln = s.caster = null;
+  s.heat = 10;
+  game.press('ball');
+  game.press('ball');
+  assert.equal(s.won, true);
+  assert.equal(game.mode, 'over');
+  assert.equal(mem.save.encoreWon, true);
 });

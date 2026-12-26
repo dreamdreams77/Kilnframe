@@ -176,3 +176,12 @@ test('the reshoot question draws both choices where they can be tapped', () => {
     assert.ok(hit && hit.x >= 0 && hit.x + hit.w <= W && hit.y >= 24 && hit.y + hit.h <= H - 22, id);
   }
 });
+
+test('the more-takes slate fits, and so does a title with the finish row', () => {
+  const goals = {};
+  for (let i = 0; i < 30; i++) goals['g' + i] = true;
+  const r = rig({ letters: READ, act: 5, won: true, goals });
+  tappable(r, 'title with finishes');
+  r.game.choose('takes');
+  tappable(r, 'more takes');
+});

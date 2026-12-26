@@ -130,6 +130,20 @@ export const HELP = [
       'S grades in a row pay more each time: half again, double, then triple.',
     ],
   },
+  {
+    title: 'More takes, and finishes for Slip',
+    lines: [
+      'MORE TAKES on the title holds the other ways to play:',
+      'DAILY and WEEKLY benches are the same for everyone, with no upgrades.',
+      'The ENDLESS KILN is one long reel that gets hotter and faster: how far?',
+      'OVERTIME keeps the reels coming once the campaign is wrapped.',
+      'The ENCORE replays all five acts remixed and harder, and every finale',
+      'brings two bosses at once.',
+      '',
+      'Tick off notebook goals to find FINISHES for Slip: speckled, crackle,',
+      'high gloss, banded and gold lustre. Pick one on the title. Just for show.',
+    ],
+  },
 ];
 
 // Letters from the potter who made Slip, left on the bench between acts.

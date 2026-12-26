@@ -105,6 +105,8 @@ const roomOf = (reel) => {
   const r = ((reel - 1) % 15) + 1;
   return r <= 9 ? 'studio' : r <= 12 ? 'glaze' : 'gallery';
 };
+// what the encore banner calls each boss
+const BOSS_NAMES = { pugmill: 'the pugmill', director: 'the director', kiln: 'the great kiln', caster: 'the slip-caster', gallery: 'the falling gallery' };
 // each tool family's colour, for its ring and its line on the draft card
 const FAMILY_COL = { wet: '#5fb8d8', tough: '#d08a5a', flair: '#e070c8', trade: '#d9a030' };
 const FAMILY_INK = { wet: '#1f6a8a', tough: '#8a4a1c', flair: '#8e2a78', trade: '#7a5408' };
@@ -483,6 +485,11 @@ export class View {
         case 'cansPaid':
           this.pop(wx, FY - 300, `UNUSED FILM +${e.pts}`, '#d8e8ff', now + 0.4);
           break;
+        case 'faster':
+          this.pop(wx, FY - 230, 'THE KILN BURNS HOTTER', '#ff9a4a', now + 0.1);
+          this.leakT = now;
+          this.lightFrom = this.light(now);
+          break;
         case 'mend':
           this.pop(wx, FY - 200, 'TOUGH CLAY: PELLET BACK', '#d08a5a', now + 0.3);
           break;
@@ -697,10 +704,12 @@ export class View {
           const info = reelInfo(e.reel);
           const act = actOf(e.reel);
           const actStart = e.reel <= CAMPAIGN_REELS && (e.reel - 1) % 3 === 0;
+          const pair = e.encore && e.bosses?.length > 1 ? e.bosses.map((b) => BOSS_NAMES[b]).join(' and ') : null;
           this.pendingBanner = {
-            text: actStart ? `${ACTS[act - 1].name.toUpperCase()}: ${ACTS[act - 1].title.toUpperCase()}` : e.finale ? `FINALE · REEL ${e.reel}` : `REEL ${e.reel}`,
-            sub:
-              e.finale === 'pugmill'
+            text: (e.encore ? 'ENCORE · ' : '') + (actStart ? `${ACTS[act - 1].name.toUpperCase()}: ${ACTS[act - 1].title.toUpperCase()}` : e.finale ? `FINALE · REEL ${e.reel}` : `REEL ${e.reel}`),
+            sub: pair
+              ? `${info.name}  ·  ${pair}, together`
+              : e.finale === 'pugmill'
                 ? `${info.name}  ·  outrun the pugmill!`
                 : e.finale === 'director'
                   ? `${info.name}  ·  the director is watching: hit your cues`
@@ -836,6 +845,7 @@ export class View {
     this.cond = s.cond;
     this.run = s;
     this.ramp = RAMPS[ui.skin] || CLAY_RAMP;
+    this.finish = ui.finish || 'none';
     this.editing = ui.mode === 'editor';
     this.filming = ui.mode === 'leader';
     this.dark = s.cond === 'powercut' && s.alive && (ui.mode === 'play' || ui.mode === 'paused');
@@ -876,8 +886,8 @@ export class View {
     if (!slate) this.drawGhost(g, s, now, stop);
     this.drawTrack(g, s, cam, now, stop, 'front');
     if (!slate) this.drawPugmill(g, s, cam, now, stop);
-    if (!slate) this.drawDirector(g, s, now, stop);
     if (!slate) this.drawGreatKiln(g, s, now, stop);
+    if (!slate) this.drawDirector(g, s, now, stop);
     this.drawParticles(g, cam, now);
     this.drawGrade(g, L);
     this.drawLabels(g);
@@ -933,6 +943,9 @@ export class View {
         break;
       case 'ghosts':
         this.drawGhostMenu(g, now, stop, ui);
+        break;
+      case 'takes':
+        this.drawTakes(g, now, stop, ui);
         break;
       case 'letter':
         this.drawLetter(g, now, stop, ui);
@@ -2433,6 +2446,7 @@ export class View {
         ...look,
       });
       this.drawMarks(g, s, x, cy, rx, ry, form);
+      this.drawFinish(g, x, cy, rx, ry, this.finish);
       if (s.soggy > 0) this.drawDrips(g, x, cy + ry, rx, color, stop);
       if (now - this.shatterT < 0.5) this.drawShell(g, x, cy, rx, ry, now - this.shatterT);
       if (form === 'coil') {
@@ -2580,6 +2594,63 @@ export class View {
     lumpPath(g, x, top, R * 0.62, R * 0.55, 61, boil, 0.05);
     clayFill(g, this.tex, x, top, R * 0.62, R * 0.55, c, { wet, rim, seed: 61, light: L.key, dry: look.dry, gloss: look.gloss, sss: look.sss });
     this.drawFace(g, { heat: 0 }, x + R * 0.28, top - 2, R * 0.75, 'spring', 0);
+  }
+
+  // A finish on Slip's clay, found by ticking off notebook goals. Just for show.
+  drawFinish(g, x, cy, rx, ry, kind) {
+    if (!kind || kind === 'none') return;
+    g.save();
+    lumpPath(g, x, cy, rx, ry, 17, 0, 0.04);
+    g.clip();
+    if (kind === 'speckle') {
+      g.fillStyle = 'rgba(50,30,24,0.55)';
+      for (let k = 0; k < 16; k++) {
+        const a = hash(k, 71) * TAU;
+        const d = Math.sqrt(hash(k, 72)) * 0.9;
+        g.beginPath();
+        g.arc(x + Math.cos(a) * rx * d, cy + Math.sin(a) * ry * d, 1.2 + hash(k, 73) * 1.6, 0, TAU);
+        g.fill();
+      }
+    } else if (kind === 'crackle') {
+      g.strokeStyle = 'rgba(40,24,20,0.45)';
+      g.lineWidth = 1;
+      for (let k = 0; k < 7; k++) {
+        let px = x + (hash(k, 81) - 0.5) * rx * 1.8;
+        let py = cy + (hash(k, 82) - 0.5) * ry * 1.8;
+        g.beginPath();
+        g.moveTo(px, py);
+        for (let j = 0; j < 4; j++) {
+          px += (hash(k, j, 83) - 0.5) * rx * 0.6;
+          py += (hash(k, j, 84) - 0.5) * ry * 0.6;
+          g.lineTo(px, py);
+        }
+        g.stroke();
+      }
+    } else if (kind === 'gloss') {
+      g.fillStyle = 'rgba(255,255,255,0.32)';
+      g.beginPath();
+      g.ellipse(x - rx * 0.35, cy - ry * 0.45, rx * 0.35, ry * 0.18, -0.4, 0, TAU);
+      g.fill();
+      g.fillStyle = 'rgba(255,255,255,0.7)';
+      g.beginPath();
+      g.arc(x - rx * 0.5, cy - ry * 0.5, Math.max(1.5, rx * 0.06), 0, TAU);
+      g.fill();
+    } else if (kind === 'stripe') {
+      g.fillStyle = 'rgba(255,244,220,0.28)';
+      for (let k = -1; k <= 1; k++) g.fillRect(x - rx, cy + k * ry * 0.5 - ry * 0.08, rx * 2, ry * 0.16);
+    } else if (kind === 'lustre') {
+      const gr = g.createLinearGradient(x - rx, cy - ry, x + rx, cy + ry);
+      gr.addColorStop(0, 'rgba(255,220,120,0.45)');
+      gr.addColorStop(0.5, 'rgba(200,150,40,0.15)');
+      gr.addColorStop(1, 'rgba(255,230,150,0.4)');
+      g.fillStyle = gr;
+      g.fillRect(x - rx, cy - ry, rx * 2, ry * 2);
+      g.fillStyle = 'rgba(255,250,220,0.85)';
+      g.beginPath();
+      g.arc(x - rx * 0.3, cy - ry * 0.4, Math.max(1.5, rx * 0.05), 0, TAU);
+      g.fill();
+    }
+    g.restore();
   }
 
   drawMarks(g, s, x, cy, rx, ry, form) {
@@ -3108,17 +3179,21 @@ export class View {
 
     this.drawReelTag(g, s, stop);
     this.drawCondition(g, s);
-    if (s.director) this.drawApplause(g, s, stop);
-    if (s.kiln) this.drawFiringBar(g, s);
-    if (s.caster || s.gallery) this.drawBossBar(g, s);
     if (s.mode === 'rehearsal') this.drawTip(g, s, now, stop);
     this.drawToolRow(g, s, now, stop);
-    if (s.boss) this.drawPugBar(g, s, stop);
-    if ((s.boss || s.director || s.kiln || s.caster || s.gallery) && lateIn(s.pos) && ui.mode !== 'leader') {
+    // the boss bars stack up from the bottom: two of them in an encore finale
+    let slot = 0;
+    const barY = () => H - 58 - 34 * slot++;
+    if (s.boss) this.drawPugBar(g, s, stop, barY());
+    if (s.director) this.drawApplause(g, s, stop, barY());
+    if (s.kiln) this.drawFiringBar(g, s, barY());
+    if (s.caster) this.drawBossBar(g, s, 'caster', barY());
+    if (s.gallery) this.drawBossBar(g, s, 'gallery', barY());
+    if (slot && lateIn(s.pos) && ui.mode !== 'leader') {
       g.textAlign = 'center';
       g.font = `bold 12px ${MONO}`;
       g.fillStyle = (stop >> 2) % 2 ? '#ff7a5a' : '#ffd0a0';
-      g.fillText('LAST STRETCH', W / 2, H - 66);
+      g.fillText('LAST STRETCH', W / 2, H - 66 - 34 * (slot - 1));
       g.textAlign = 'left';
     }
 
@@ -3475,7 +3550,8 @@ export class View {
   drawDirector(g, s, now, stop) {
     const d = s.director;
     if (!d) return;
-    const x = W - 84;
+    // with the great kiln behind him, he pulls his chair out in front of it
+    const x = s.kiln ? W - 215 : W - 84;
     const y = FY - 70;
     const happy = d.applause >= 4;
     const cross = d.applause <= 1;
@@ -3551,10 +3627,9 @@ export class View {
     g.restore();
   }
 
-  drawApplause(g, s, stop) {
+  drawApplause(g, s, stop, y = H - 58) {
     const d = s.director;
     const x = W / 2 - 150;
-    const y = s.boss ? H - 92 : H - 58;
     g.fillStyle = 'rgba(20,12,16,0.6)';
     roundRect(g, x, y, 300, 30, 8);
     g.font = `bold 12px ${MONO}`;
@@ -3914,13 +3989,12 @@ export class View {
   }
 
   // the slip-caster's and the gallery's tallies, where the kiln's bar goes
-  drawBossBar(g, s) {
+  drawBossBar(g, s, which = s.caster ? 'caster' : 'gallery', y = H - 58) {
     const x = W / 2 - 150;
-    const y = H - 58;
     g.fillStyle = 'rgba(20,12,16,0.6)';
     roundRect(g, x, y, 300, 30, 8);
     g.font = `bold 12px ${MONO}`;
-    const [name, good, bad, goodName, badName] = s.caster
+    const [name, good, bad, goodName, badName] = which === 'caster'
       ? ['SLIP-CASTER', s.caster.cast, s.caster.missed, 'cast', 'missed']
       : ['THE SHOW', s.gallery.saved, s.gallery.smashed, 'caught', 'broken'];
     g.fillStyle = '#d8e8ff';
@@ -3933,10 +4007,9 @@ export class View {
     g.textAlign = 'left';
   }
 
-  drawFiringBar(g, s) {
+  drawFiringBar(g, s, y = H - 58) {
     const k = s.kiln;
     const x = W / 2 - 150;
-    const y = H - 58;
     g.fillStyle = 'rgba(20,12,16,0.6)';
     roundRect(g, x, y, 300, 30, 8);
     g.font = `bold 12px ${MONO}`;
@@ -4359,10 +4432,16 @@ export class View {
       s.mode === 'rehearsal'
         ? 'REHEARSAL'
         : s.mode === 'custom'
-          ? 'YOUR BENCH'
+          ? s.weekly
+            ? 'WEEKLY BENCH'
+            : 'YOUR BENCH'
           : s.mode === 'endless'
             ? `OVERTIME · REEL ${reel}`
-            : `REEL ${reel} OF ${CAMPAIGN_REELS}`;
+            : s.mode === 'marathon'
+              ? `ENDLESS KILN · FRAME ${s.step - s.start}`
+              : s.mode === 'encore'
+                ? `ENCORE · REEL ${reel} OF ${CAMPAIGN_REELS}`
+                : `REEL ${reel} OF ${CAMPAIGN_REELS}`;
     g.font = `bold 11px ${MONO}`;
     g.textAlign = 'center';
     g.fillStyle = s.boss ? ((stop >> 2) % 2 ? '#ff7a5a' : '#ffb08a') : 'rgba(255,241,214,0.75)';
@@ -4400,10 +4479,9 @@ export class View {
     });
   }
 
-  drawPugBar(g, s, stop) {
+  drawPugBar(g, s, stop, y = H - 58) {
     const left = SHOTS_PER_REEL - (s.step % SHOTS_PER_REEL);
     const x = W / 2 - 150;
-    const y = H - 58;
     g.fillStyle = 'rgba(20,12,16,0.6)';
     roundRect(g, x, y, 300, 30, 8);
     g.font = `bold 12px ${MONO}`;
@@ -4756,6 +4834,22 @@ export class View {
     clayText(g, m.title, W / 2, y + 50, 36, '#f0b44a', 1, 'center');
     g.textAlign = 'left';
     this.drawMenu(g, m.items, ui.sel, 0, 0, x + 20, y + 66, w - 40, rowH, now, stop, { subs: false, size: 18 });
+  }
+
+  // the slate of other ways to play
+  drawTakes(g, now, stop, ui) {
+    this.dim(g, 0.45);
+    const x = 170;
+    const y = 52;
+    const w = 620;
+    const h = 436;
+    this.slate(g, now, stop, x, y, w, h, -10);
+    g.save();
+    g.translate(x, y);
+    clayText(g, 'MORE TAKES', 36, 50, 34, '#f0a860', 1, 'left');
+    this.drawMenu(g, ui.menu.items, ui.sel, x, y, 30, 70, w - 60, 50, now, stop, { size: 19 });
+    g.restore();
+    g.textAlign = 'left';
   }
 
   // the ghost race slate

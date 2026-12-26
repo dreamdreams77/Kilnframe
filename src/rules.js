@@ -167,8 +167,23 @@ export const actOf = (reel) => Math.min(ACTS.length, Math.ceil(reel / 3));
 export const isFinale = (reel) => reel % 3 === 0;
 export const FINALES = ['pugmill', 'director', 'kiln', 'caster', 'gallery'];
 export const finaleKind = (reel) => (!isFinale(reel) ? null : FINALES[(reel / 3 - 1) % FINALES.length]);
-export const hasCaster = (reel) => finaleKind(reel) === 'caster';
-export const hasGallery = (reel) => finaleKind(reel) === 'gallery';
+// In the encore the bosses team up two at a time.
+export const ENCORE_PAIRS = [
+  ['pugmill', 'director'],
+  ['director', 'kiln'],
+  ['kiln', 'caster'],
+  ['caster', 'gallery'],
+  ['gallery', 'pugmill'],
+];
+// The bosses on a reel: one in a campaign or Overtime, two in the encore,
+// none in the endless kiln.
+export function bossesOf(reel, mode = 'campaign') {
+  if (!isFinale(reel) || mode === 'marathon') return [];
+  if (mode === 'encore') return ENCORE_PAIRS[(reel / 3 - 1) % ENCORE_PAIRS.length];
+  return [finaleKind(reel)];
+}
+export const hasCaster = (reel, mode) => bossesOf(reel, mode).includes('caster');
+export const hasGallery = (reel, mode) => bossesOf(reel, mode).includes('gallery');
 // the slip-caster's moulds come down every fourth frame
 // The last third of a finale reel: the boss gets serious. Moulds come every
 // third frame, the kiln breathes every fourth, cues and falling pots crowd in,
@@ -183,9 +198,9 @@ export const castPay = (reel) => 60 * actOf(reel);
 export const castBonus = (reel, missed) => (missed === 0 ? 1200 * actOf(reel) : 0);
 export const catchPay = (reel) => 70 * actOf(reel);
 export const showBonus = (reel, smashed) => (smashed === 0 ? 1200 * actOf(reel) : 0);
-export const hasPugmill = (reel) => finaleKind(reel) === 'pugmill';
-export const hasDirector = (reel) => finaleKind(reel) === 'director';
-export const hasKiln = (reel) => finaleKind(reel) === 'kiln';
+export const hasPugmill = (reel, mode) => bossesOf(reel, mode).includes('pugmill');
+export const hasDirector = (reel, mode) => bossesOf(reel, mode).includes('director');
+export const hasKiln = (reel, mode) => bossesOf(reel, mode).includes('kiln');
 
 // ------------------------------------------------------------------ the kiln
 
@@ -234,7 +249,7 @@ export const shutterTime = (reel) => Math.max(0.42, 1.3 - 0.1 * (reel - 1));
 export const shutterFor = (s) =>
   Math.max(
     0.36,
-    shutterTime(reelOf(s.step)) +
+    shutterTime(reelOf(s.step) + (s.mode === 'encore' ? 3 : 0)) +
       (s.shutterBonus || 0) +
       (s.perks?.steady ? 0.15 : 0) -
       (s.cond === 'rush' ? 0.15 : s.cond === 'humid' ? 0.08 : 0),
@@ -243,8 +258,10 @@ export const shutterFor = (s) =>
 // Heat added by the kiln every shot, whatever you do.
 export const ambientHeat = (reel) => (reel >= 4 ? 1.6 : reel >= 3 ? 1.35 : 1.1);
 const COND_HEAT = { humid: 0.85, draught: 0.6, heatwave: 1.4 };
+// the encore runs a little hotter; the endless kiln hotter and hotter
+const modeHeat = (s, reel) => (s.mode === 'encore' ? 1.2 : s.mode === 'marathon' ? 1 + 0.04 * Math.min(12, reel - 1) : 1);
 const ambientFor = (s, reel) =>
-  ambientHeat(reel) * (s.perks.brick ? 0.75 : 1) * (hasSet(s, 'wet') ? 0.9 : 1) * (bodyHeat[s.body] || 1) * (s.coolStudio ? 0.9 : 1) * (COND_HEAT[s.cond] || 1);
+  modeHeat(s, reel) * ambientHeat(reel) * (s.perks.brick ? 0.75 : 1) * (hasSet(s, 'wet') ? 0.9 : 1) * (bodyHeat[s.body] || 1) * (s.coolStudio ? 0.9 : 1) * (COND_HEAT[s.cond] || 1);
 
 export function phaseAt(col, step) {
   if (col.tile === T.PRESS) return (col.phase0 + step) % PRESS_CYCLE;
@@ -426,12 +443,14 @@ function placeCues(state, from) {
     const c = cols[i];
     if (c.cueDone) continue;
     c.cueDone = true;
-    if (!hasDirector(reelOf(i)) || c.tile !== T.FLOOR || c.item || i < (state.start || 0) + RUNWAY) continue;
+    if (!hasDirector(reelOf(i), state.mode) || c.tile !== T.FLOOR || c.item || i < (state.start || 0) + RUNWAY) continue;
     if (i - (state.lastCue || -99) < (lateIn(i) ? 2 : 4) || hash(state.seed, i, 7) > (lateIn(i) ? 0.7 : 0.42)) continue;
     const prev = cols[i - 1];
     const h = hash(state.seed, i, 8);
     // a leap cue needs plain floor to take off from
     c.cue = h < 0.34 ? 'ball' : h < 0.67 || !prev || prev.tile !== T.FLOOR ? 'flat' : 'spring';
+    // with the great kiln also breathing, no ball cue lands on a blast
+    if (c.cue === 'ball' && hasKiln(reelOf(i), state.mode) && blastAt(i)) c.cue = 'flat';
     state.lastCue = i;
   }
 }
@@ -463,7 +482,7 @@ function placeMoulds(state, from) {
     const c = cols[i];
     if (c.mouldDone) continue;
     c.mouldDone = true;
-    if (!hasCaster(reelOf(i)) || !mouldAt(i) || i < (state.start || 0) + RUNWAY) continue;
+    if (!hasCaster(reelOf(i), state.mode) || !mouldAt(i) || i < (state.start || 0) + RUNWAY || c.cue) continue;
     let ok = SAFE_SHAPES[c.tile] || [];
     // a leap has to take off from the frame before, and a wide gap only leaps or stretches
     if (c.tile === T.GAP && (cols[i - 1]?.tile === T.GAP || cols[i + 1]?.tile === T.GAP)) ok = ok.filter((f) => f !== 'flat');
@@ -472,6 +491,8 @@ function placeMoulds(state, from) {
     const plain = (k) => cols[k] && cols[k].tile === T.FLOOR;
     if (!plain(i - 1) || !plain(i + 1) || !plain(i + 2)) ok = ok.filter((f) => f !== 'spring');
     if (c.item === 'drop' && ok.length > 1) ok = ok.filter((f) => f !== 'spring');
+    // with the great kiln breathing too, a mould on a blast frame never asks for a ball
+    if (hasKiln(reelOf(i), state.mode) && blastAt(i)) ok = ok.filter((f) => f !== 'ball');
     if (!ok.length) continue;
     c.mould = ok[Math.floor(hash(state.seed, i, 21) * ok.length)];
   }
@@ -483,7 +504,7 @@ function placeFalls(state, from) {
     const c = cols[i];
     if (c.fallDone) continue;
     c.fallDone = true;
-    if (!hasGallery(reelOf(i)) || c.tile !== T.FLOOR || c.item || i < (state.start || 0) + RUNWAY) continue;
+    if (!hasGallery(reelOf(i), state.mode) || c.tile !== T.FLOOR || c.item || c.mould || c.cue || i < (state.start || 0) + RUNWAY) continue;
     if (i - (state.lastFall || -99) < (lateIn(i) ? 2 : 3) || hash(state.seed, i, 23) > (lateIn(i) ? 0.8 : 0.6)) continue;
     c.fall = true;
     state.lastFall = i;
@@ -522,11 +543,12 @@ function generateCols(state, r, cols, upTo) {
       cols.push(floorCol(), { tile: T.BOARD, item: null, phase0: 0 }, floorCol());
       continue;
     }
-    // breathing room between hazards shrinks as the reels go on
-    const pad = Math.max(1, 3 - Math.floor(reel / 2)) + (r.chance(0.35) ? 1 : 0);
+    // breathing room between hazards shrinks as the reels go on (the encore starts tight)
+    const tight = state.mode === 'encore' ? reel + 2 : reel;
+    const pad = Math.max(1, 3 - Math.floor(tight / 2)) + (r.chance(0.35) ? 1 : 0);
     for (let i = 0; i < pad; i++) {
       const roll = r();
-      const dropOdds = Math.max(0.07, 0.19 - 0.02 * reel);
+      const dropOdds = Math.max(0.07, 0.19 - 0.02 * tight);
       const glazeOdds = reel >= 2 ? 0.035 : 0;
       const spongeOdds = reel >= 4 ? 0.025 : 0;
       cols.push(
@@ -544,8 +566,9 @@ function generateCols(state, r, cols, upTo) {
       );
     }
     // the great firing wants pots: every other stretch of its reel is a ware board
-    let name = r.pick(available(reel));
-    if (hasKiln(reel) && (state.kilnPat = (state.kilnPat || 0) + 1) % 2 === 0) name = 'boardPat';
+    // the encore is remixed: later acts' tricks turn up early
+    let name = r.pick(available(state.mode === 'encore' ? Math.min(REELS.length, reel + 6) : reel));
+    if (hasKiln(reel, state.mode) && (state.kilnPat = (state.kilnPat || 0) + 1) % 2 === 0) name = 'boardPat';
     // rope work: posts and slots turn up far more often
     else if (reel >= 2 && conditionFor(state.seed, reel) === 'ropework' && r.chance(0.45)) name = r.pick(ROPE_PATS.slice(0, reel >= 5 ? 4 : 2));
     // make sure the reel's job can be done before the ware board comes
@@ -620,7 +643,7 @@ export function perkOffer(s, nonce = 0) {
   // a boss's tool only helps against a finale that's still to come in this take
   const coming = (kind) => {
     if (s.mode === 'endless') return true;
-    for (let r = reel; r <= CAMPAIGN_REELS; r++) if (finaleKind(r) === kind) return true;
+    for (let r = reel; r <= CAMPAIGN_REELS; r++) if (bossesOf(r, s.mode).includes(kind)) return true;
     return false;
   };
   const ahead = (p) => (BOSS_TOOL[p] ? coming(BOSS_TOOL[p]) : true);
@@ -683,6 +706,34 @@ export function restore(s, snap) {
   snap.cols.forEach((c, k) => (s.cols[snap.pos + k] = { ...c }));
 }
 
+// ------------------------------------------------------------------ the weekly bench
+
+// The ISO week a date falls in, as 2026-W52.
+export function weekKey(date) {
+  const d = new Date(String(date).slice(0, 10) + 'T12:00:00Z');
+  const day = (d.getUTCDay() + 6) % 7; // Monday is 0
+  d.setUTCDate(d.getUTCDate() - day + 3); // the week's Thursday
+  const year = d.getUTCFullYear();
+  const week = Math.ceil((Math.floor((d - Date.UTC(year, 0, 1)) / 86400000) + 1) / 7);
+  return `${year}-W${String(week).padStart(2, '0')}`;
+}
+
+// This week's bench, the same for everyone: cut from a seeded run of the
+// later reels and written out as an editor bench, so it plays like one.
+export function weeklyBench(key) {
+  let seed = 2166136261;
+  for (const ch of 'kilnframe-week:' + key) seed = Math.imul(seed ^ ch.charCodeAt(0), 16777619);
+  seed >>>= 0;
+  const reel = 4 + (seed % 5) + (seed % 5 >= 2 ? 1 : 0); // 4, 5, 7, 8 or 10: never a finale
+  const run = newRun(seed, { startReel: reel });
+  const from = run.start + RUNWAY;
+  column(run, from + BENCH_MAX + 4);
+  const cols = run.cols.slice(from, from + BENCH_MAX).map((c) => ({ tile: c.tile, phase0: c.phase0 || 0, item: c.item || null }));
+  // end on plain bench, so the finish line is never mid-hazard
+  for (let k = cols.length - 3; k < cols.length; k++) cols[k] = { tile: T.FLOOR, phase0: 0, item: null };
+  return parseBench(benchCode(cols));
+}
+
 // ------------------------------------------------------------------ dares
 
 // On the tool draft you can take a dare for the coming reel. Keep it and it
@@ -701,10 +752,10 @@ export const darePay = (reel, id) => Math.round(400 * actOf(reel) * (DARES.find(
 
 // the dare on offer for the reel about to start, or null
 export function dareOffer(s) {
-  if ((s.mode !== 'campaign' && s.mode !== 'endless') || s.script) return null;
+  if ((s.mode !== 'campaign' && s.mode !== 'endless' && s.mode !== 'encore') || s.script) return null;
   const reel = reelOf(s.step);
   // the slip-caster and the falling gallery need a pancake
-  const pool = DARES.filter((d) => !(d.id === 'round' && (hasCaster(reel) || hasGallery(reel))));
+  const pool = DARES.filter((d) => !(d.id === 'round' && (hasCaster(reel, s.mode) || hasGallery(reel, s.mode))));
   return pool[Math.floor(hash(s.seed, reel, 31) * pool.length)].id;
 }
 export function takeDare(s, on = true) {
@@ -733,7 +784,7 @@ export const upgradeCost = (id, level) => UPGRADES.find((u) => u.id === id)?.cos
 // Kiln coins a finished take pays into the shop. The score part grows with
 // the square root, so a long take pays well without dwarfing everything else.
 export function wagesFor(s, upg = {}) {
-  if (s.mode === 'rehearsal' || s.mode === 'custom') return 0;
+  if (s.mode === 'rehearsal' || (s.mode === 'custom' && !s.weekly)) return 0;
   const grades = s.grades.reduce((n, g) => n + (g.grade === 'S' ? 2 : g.grade === 'A' ? 1 : 0), 0);
   const base =
     Math.floor(Math.sqrt(s.score) / 6) +
@@ -861,11 +912,18 @@ export function newRun(seed = (Math.random() * 2 ** 32) >>> 0, opts = {}) {
   };
   s.maxMass = Math.max(s.maxMass, s.mass);
   s.commission = pickCommission(seed, startReel);
-  if (hasPugmill(startReel)) s.boss = { gap: PUG_START, bites: 0 };
-  if (hasDirector(startReel)) s.director = { applause: APPLAUSE_START, hits: 0, misses: 0 };
-  if (hasKiln(startReel)) s.kiln = { pots: 0, blasts: 0 };
-  if (hasCaster(startReel)) s.caster = { cast: 0, missed: 0 };
-  if (hasGallery(startReel)) s.gallery = { saved: 0, smashed: 0 };
+  if (hasPugmill(startReel, s.mode)) s.boss = { gap: PUG_START, bites: 0 };
+  if (hasDirector(startReel, s.mode)) s.director = { applause: APPLAUSE_START, hits: 0, misses: 0 };
+  if (hasKiln(startReel, s.mode)) s.kiln = { pots: 0, blasts: 0 };
+  if (hasCaster(startReel, s.mode)) s.caster = { cast: 0, missed: 0 };
+  if (hasGallery(startReel, s.mode)) s.gallery = { saved: 0, smashed: 0 };
+  // the endless kiln: one long reel, no jobs or conditions, two tools to start
+  if (s.mode === 'marathon') {
+    s.commission = null;
+    s.cond = null;
+    s.draftsOwed = 2 + (upg.apprentice ? 1 : 0);
+  }
+  s.weekly = !!opts.weekly;
   // scripted benches: the rehearsal, or a bench from the editor
   if (s.mode === 'rehearsal' || s.mode === 'custom') {
     const body = s.mode === 'rehearsal' ? REHEARSAL : opts.bench || [];
@@ -1377,7 +1435,10 @@ export function shoot(s, choice, quick = 0) {
       ev.push({ k: 'over', cause: s.cause });
     }
   } else if (reelOf(s.step) !== reel) {
-    endReel(s, reel, ev);
+    if (s.mode === 'marathon') {
+      // the endless kiln never stops for a grade: it just gets faster
+      ev.push({ k: 'faster', frames: s.step - s.start, reel: reel + 1 });
+    } else endReel(s, reel, ev);
   }
   s.last = ev;
   return ev;
@@ -1588,7 +1649,7 @@ function endReel(s, reel, ev) {
     ev.push({ k: 'dare', id: d.id, won: kept, pts });
     s.dare = null;
   }
-  if (s.mode === 'campaign' && reel >= CAMPAIGN_REELS) {
+  if ((s.mode === 'campaign' || s.mode === 'encore') && reel >= CAMPAIGN_REELS) {
     // film cans left in the camera bag at the wrap
     if (s.cans > 0) {
       const pts = s.cans * canPay(reel);
@@ -1604,14 +1665,14 @@ function endReel(s, reel, ev) {
   const next = reel + 1;
   s.commission = pickCommission(s.seed, next, s.commission && s.commission.id);
   s.reelStats = { hurts: 0, autos: 0 };
-  if (hasPugmill(next)) s.boss = { gap: PUG_START, bites: 0 };
-  if (hasDirector(next)) s.director = { applause: APPLAUSE_START, hits: 0, misses: 0 };
-  if (hasKiln(next)) s.kiln = { pots: 0, blasts: 0 };
-  if (hasCaster(next)) s.caster = { cast: 0, missed: 0 };
-  if (hasGallery(next)) s.gallery = { saved: 0, smashed: 0 };
+  if (hasPugmill(next, s.mode)) s.boss = { gap: PUG_START, bites: 0 };
+  if (hasDirector(next, s.mode)) s.director = { applause: APPLAUSE_START, hits: 0, misses: 0 };
+  if (hasKiln(next, s.mode)) s.kiln = { pots: 0, blasts: 0 };
+  if (hasCaster(next, s.mode)) s.caster = { cast: 0, missed: 0 };
+  if (hasGallery(next, s.mode)) s.gallery = { saved: 0, smashed: 0 };
   s.cond = conditionFor(s.seed, next);
   s.cushionUsed = false;
-  if ((s.perks.glazer || (hasSet(s, 'tough') && finaleKind(next))) && !s.glaze) {
+  if ((s.perks.glazer || (hasSet(s, 'tough') && bossesOf(next, s.mode).length)) && !s.glaze) {
     s.glaze = true;
     ev.push({ k: 'glaze', fresh: true });
   }
@@ -1622,5 +1683,6 @@ function endReel(s, reel, ev) {
   }
   // a broken dare costs the tool pick after the reel
   if (!forfeit) s.draftsOwed++;
-  ev.push({ k: 'reel', reel: next, job: s.commission.text, finale: finaleKind(next), cond: s.cond, forfeit });
+  const bosses = bossesOf(next, s.mode);
+  ev.push({ k: 'reel', reel: next, job: s.commission.text, finale: bosses[0] || null, bosses, encore: s.mode === 'encore', cond: s.cond, forfeit });
 }
