@@ -469,7 +469,7 @@ function placeCues(state, from) {
 // The slip-caster's moulds: one every fourth frame of its reel, cut in a shape
 // that can get through whatever is on the bench there. Like the cues, they use
 // their own hash so they never shift the layout.
-const SAFE_SHAPES = {
+export const SAFE_SHAPES = {
   [T.FLOOR]: ['ball', 'flat', 'spring', 'coil'],
   [T.GAP]: ['coil', 'spring'],
   [T.WIRE]: ['flat', 'coil'],
@@ -509,6 +509,7 @@ function placeMoulds(state, from) {
     if (hasKiln(reelOf(i), state.mode) && blastAt(i)) ok = ok.filter((f) => f !== 'ball');
     if (!ok.length) continue;
     c.mould = ok[Math.floor(hash(state.seed, i, 21) * ok.length)];
+    c.mouldOk = ok; // the shapes it could have asked for, for a caster that learns
   }
 }
 // The falling gallery: a pot topples onto a plain frame every few frames.
@@ -571,11 +572,14 @@ function generateCols(state, r, cols, upTo) {
       continue;
     }
     // breathing room between hazards shrinks as the reels go on (the encore starts tight)
-    const tight = state.mode === 'encore' ? reel + 2 : reel;
-    const pad = Math.max(1, 3 - Math.floor(tight / 2)) + (r.chance(0.35) ? 1 : 0);
+    // a branched reel: a steady bench has more room and water, a wild one is packed
+    const br = state.branchReel === reel ? state.branch : null;
+    const tight = (state.mode === 'encore' ? reel + 2 : reel) + (br === 'wild' ? 2 : 0);
+    const pad0 = Math.max(1, 3 - Math.floor(tight / 2)) + (r.chance(0.35) ? 1 : 0);
+    const pad = br === 'steady' ? pad0 + 1 : br === 'wild' ? Math.max(1, pad0 - 1) : pad0;
     for (let i = 0; i < pad; i++) {
       const roll = r();
-      const dropOdds = Math.max(0.07, 0.19 - 0.02 * tight);
+      const dropOdds = Math.max(0.07, 0.19 - 0.02 * tight) + (br === 'steady' ? 0.07 : 0);
       const glazeOdds = reel >= 2 ? 0.035 : 0;
       const spongeOdds = reel >= 4 ? 0.025 : 0;
       cols.push(
@@ -594,7 +598,7 @@ function generateCols(state, r, cols, upTo) {
     }
     // the great firing wants pots: every other stretch of its reel is a ware board
     // the encore is remixed: later acts' tricks turn up early
-    let name = r.pick(available(state.mode === 'encore' ? Math.min(REELS.length, reel + 6) : reel));
+    let name = r.pick(available(state.mode === 'encore' ? Math.min(REELS.length, reel + 6) : br === 'wild' ? Math.min(REELS.length, reel + 3) : reel));
     // from reel 3 some gaps come with a rope (picked by the bench's own hash, so the dice roll on as before)
     if ((name === 'gap1' || name === 'gap2') && reel >= 3 && hash(state.seed, cols.length, 61) < 0.3) name = 'ropeSwing';
     if (hasKiln(reel, state.mode) && (state.kilnPat = (state.kilnPat || 0) + 1) % 2 === 0) name = 'boardPat';
@@ -1373,7 +1377,8 @@ export function shoot(s, choice, quick = 0) {
     if (pose === 'flat') {
       s.gallery.saved++;
       s.catches++;
-      pay('catch', catchPay(reel));
+      // a gallery that has learned you love going flat glazes its pots slippery
+      pay('catch', leanOf(s) === 'flat' ? Math.round(catchPay(reel) / 2) : catchPay(reel));
     } else if (pose === 'coil') {
       ev.push({ k: 'dodge' });
       s.gallery.smashed++;
@@ -1403,6 +1408,10 @@ export function shoot(s, choice, quick = 0) {
     if (s.inAir) {
       s.heat += 8;
       ev.push({ k: 'updraft', heat: 8 });
+    } else if (s.form === 'flat' && leanOf(s) === 'flat') {
+      // it has learned your brace: the blast comes in low and hot
+      s.heat += 6;
+      pay('brace', 15, { learned: true });
     } else if (s.form === 'flat' || s.form === 'coil') {
       pay('brace', 40);
     } else {
@@ -1422,6 +1431,9 @@ export function shoot(s, choice, quick = 0) {
     b.gap -= pugGrind(s, reel) * (late ? 1.5 : 1);
     if (!choice) b.gap -= 1;
     if (hurt) b.gap -= 2;
+    // it has learned the shape you lean on, and creeps in when it sees you
+    // hold it frame after frame
+    if (leanOf(s) && (s.leanRun || 0) >= 3) b.gap -= 0.3;
     // once it's angry a flourish shoves it back twice as far
     if (ev.some((e) => SHOWY.has(e.k))) b.gap += late ? 2 : 1;
     b.gap = Math.min(PUG_MAX, b.gap);
@@ -1447,7 +1459,8 @@ export function shoot(s, choice, quick = 0) {
   const condBonus = s.cond === 'critic' ? 1.5 : 1;
   const condAll = s.cond === 'rush' ? 1.5 : s.cond === 'powercut' ? 1.25 : 1;
   const bodyAll = s.body === 'porcelain' ? 1.15 : 1;
-  const gained = Math.round((10 * mult + bonus * condBonus + quickPts * mult) * cm * condAll * bodyAll);
+  const branchAll = s.branchReel === reel ? s.branchMult || 1 : 1;
+  const gained = Math.round((10 * mult + bonus * condBonus + quickPts * mult) * cm * condAll * bodyAll * branchAll);
   s.score += gained;
   ev.push({ k: 'shot', pts: gained, auto: !choice });
 
@@ -1510,8 +1523,89 @@ export function shoot(s, choice, quick = 0) {
       s.caught = false;
     } else endReel(s, reel, ev);
   }
+  learn(s, ev);
   s.last = ev;
   return ev;
+}
+
+// ------------------------------------------------------------------ branching reels
+
+// Between reels you can take the next one as a steady bench (more room, more
+// water, score x0.8) or a wild one (packed tighter, later reels' tricks early,
+// score x1.5). The bench from a couple of frames ahead is rebuilt to suit.
+export const BRANCHES = {
+  steady: { name: 'Steady bench', mult: 0.8, text: 'more room and more water  ·  score x0.8' },
+  wild: { name: 'Wild bench', mult: 1.5, text: "packed tight, later reels' tricks early  ·  score x1.5" },
+};
+export const canBranch = (s) => ['campaign', 'encore', 'endless'].includes(s.mode) && !s.daily && !s.weekly && !s.script;
+export function setBranch(s, kind) {
+  const b = BRANCHES[kind];
+  if (!b || !canBranch(s)) return false;
+  const keep = s.pos + 3;
+  const next = reelOf(s.pos + 1);
+  // the reels whose ware boards were in the part being rebuilt get them back
+  for (let i = keep; i < s.cols.length; i++) if (s.cols[i].tile === T.BOARD) s.boards[reelOf(i)] = false;
+  s.cols.length = Math.min(s.cols.length, keep);
+  if ((s.lastCue || 0) >= keep) s.lastCue = keep - 1;
+  if ((s.lastFall || 0) >= keep) s.lastFall = keep - 1;
+  s.branch = kind;
+  s.branchReel = next;
+  s.branchMult = b.mult;
+  generate(s, s.pos + 40);
+  return true;
+}
+
+// ------------------------------------------------------------------ bosses that learn
+
+// Slip's habits: a fading count of the shape it's in each frame. A boss reads it.
+const HABIT_FADE = 0.88;
+// the shape Slip leans on, once it's at least half of the recent frames
+export function leanOf(s) {
+  const h = s.habit;
+  if (!h) return null;
+  let tot = 0;
+  let best = null;
+  for (const f of FORMS) {
+    tot += h[f] || 0;
+    if (!best || (h[f] || 0) > (h[best] || 0)) best = f;
+  }
+  return tot > 4 && (h[best] || 0) / tot >= 0.5 ? best : null;
+}
+const anyBoss = (s) => !!(s.boss || s.director || s.kiln || s.caster || s.gallery);
+function learn(s, ev) {
+  if (!s.alive) return;
+  const h = (s.habit ||= { ball: 0, flat: 0, spring: 0, coil: 0 });
+  const pose = s.inAir ? 'spring' : s.form;
+  for (const f of FORMS) h[f] = (h[f] || 0) * HABIT_FADE + (f === pose ? 1 : 0);
+  s.leanRun = pose === leanOf(s) ? (s.leanRun || 0) + 1 : 0;
+  if (!anyBoss(s)) {
+    s.noticed = null;
+    return;
+  }
+  const lean = leanOf(s);
+  if (lean && lean !== s.noticed) ev.push({ k: 'noticed', form: lean });
+  s.noticed = lean;
+  if (!lean) return;
+  // a cue or a mould just out of sight is recut away from the shape you lean on
+  const i = s.pos + 8;
+  const c = column(s, i);
+  const least = (opts) => opts.filter((f) => f !== lean).sort((a, b) => (h[a] || 0) - (h[b] || 0))[0];
+  if (c.cue && !c.learned && c.cue === lean && s.director) {
+    const prev = column(s, i - 1);
+    const opts = ['ball', 'flat', 'spring'].filter((f) => (f !== 'spring' || prev.tile === T.FLOOR) && !(f === 'ball' && s.kiln && blastAt(i)));
+    const alt = least(opts);
+    if (alt) {
+      c.cue = alt;
+      c.learned = true;
+    }
+  }
+  if (c.mould && !c.learned && c.mould === lean && s.caster && c.mouldOk) {
+    const alt = least(c.mouldOk);
+    if (alt) {
+      c.mould = alt;
+      c.learned = true;
+    }
+  }
 }
 
 // The rehearsal winds the film back to just before the lesson you fumbled.

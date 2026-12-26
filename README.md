@@ -368,6 +368,44 @@ daily and weekly benches always play at Normal, so scores stay comparable.
 
 A press made while the clapperboard is still closing is kept and shot the moment the take starts.
 
+## Director's cut
+
+Every shot of a take is kept (the state of the take after the shot, plus the bench ahead as it first
+came into view), alongside the flipbook's picture of it. **Director's cut**, on the pause menu or the
+slate after a take, opens the flipbook: drag along the bar (or step with ◀ ▶) to any frame, then **Play
+on from here** (or BALL while paused) and the take carries on from exactly that frame, with the frames
+after it cut. A cut take is practice: it pays no coins, sets no records and saves no ghost. The flipbook
+holds the last 120 frames.
+
+## The next bench (branching reels)
+
+After the tool draft at the end of every reel of the campaign, Overtime or the encore, **THE NEXT BENCH**
+offers three ways to take the coming reel: **As it comes** (the bench the seed planned, score x1), a
+**Steady bench** (more room between things and more water, score x0.8) or a **Wild bench** (packed tighter,
+with tricks from three reels further on, score x1.5). Picking steady or wild rebuilds the bench from two
+frames ahead, so every campaign can differ; a branched take no longer matches its seed, so it saves no
+ghost. The daily and weekly benches, the endless kiln and your own benches don't branch.
+
+## Bosses that learn
+
+Every boss watches Slip's habits: a fading count of the shape Slip is in each frame. Once one shape is
+half of the recent frames, the boss **notices** (a chip by the shutter says which) and plays against it:
+the **pugmill** creeps in faster while you hold that shape frame after frame; the **director** recuts a
+cue for that pose, just out of sight, into the pose you use least; the **slip-caster** does the same with
+its moulds (always to a shape that can get through); the **great kiln** learns a flat brace and sends its
+blast in low and hot; and the **falling gallery** glazes its pots slippery so a flat catch pays half.
+Mix your shapes up and it loses the scent.
+
+## Behind the scenes
+
+**Behind the scenes** (Options) shows what the game sees: a box over every frame of bench in view with
+the shapes that pass it as Slip will meet it (moving things by their pose then), anything on it (items,
+cues, moulds), Slip's own box, and a panel with the seed, mode, reel, frame, heat, clay, form, shutter,
+streak, difficulty, bench, Slip's habit counts, the current hint, and how long each frame takes to draw.
+With it on, **B** (or **Autopilot** on the pause menu) hands the take to a bot that plays live a beat into
+each shutter, using the same hint the player sees plus a little sense about heat; press it again to take
+over. An autopilot take is practice, like a director's cut.
+
 ## The bench editor
 
 **Bench editor** on the title slate shows a bench with the real art, a highlighted frame, and a palette

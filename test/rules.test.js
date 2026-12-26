@@ -1761,3 +1761,40 @@ test('the endless kiln gives a beginner a fresh catch at every speed-up', () => 
   }
   assert.fail('no speed-up came');
 });
+
+test('bosses learn the shape you lean on', async () => {
+  const { leanOf } = await import('../src/rules.js');
+  // the director: a ball cue just out of sight is recut once you lean on ball
+  const s = newRun(4, { startReel: 6 });
+  assert.ok(s.director, 'the Act II finale has the director');
+  for (let i = s.pos + 1; i < s.pos + 30; i++) s.cols[i] = { tile: T.FLOOR, item: null, phase0: 0 };
+  const at = s.pos + 16;
+  s.cols[at] = { tile: T.FLOOR, item: null, phase0: 0, cue: 'ball' };
+  let noticed = false;
+  for (let k = 0; k < 8; k++) {
+    shoot(s, 'ball');
+    if (s.last.some((e) => e.k === 'noticed' && e.form === 'ball')) noticed = true;
+  }
+  assert.equal(leanOf(s), 'ball');
+  assert.ok(noticed);
+  assert.notEqual(s.cols[at].cue, 'ball');
+  assert.ok(s.cols[at].learned);
+  // mixing it up: no single shape is leaned on any more
+  for (const f of ['flat', 'ball', 'flat', 'spring', 'spring', 'flat', 'coil', 'coil', 'flat', 'ball']) shoot(s, f);
+  assert.equal(leanOf(s), null);
+});
+
+test('the great kiln learns a flat brace', () => {
+  const s = newRun(4, { startReel: 9 });
+  assert.ok(s.kiln);
+  s.habit = { ball: 0, flat: 9, spring: 0, coil: 0 };
+  for (let i = s.pos + 1; i < s.pos + 40; i++) s.cols[i] = { tile: T.FLOOR, item: null, phase0: 0 };
+  let seen = false;
+  for (let k = 0; k < 30 && !seen; k++) {
+    shoot(s, 'flat');
+    s.heat = 20;
+    s.mass = 5;
+    if (s.last.some((e) => e.k === 'brace' && e.learned)) seen = true;
+  }
+  assert.ok(seen);
+});

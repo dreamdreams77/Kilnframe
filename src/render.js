@@ -6,6 +6,7 @@ import { TAU, clamp, lerp, hash, makeRng } from './rng.js';
 import {
   T,
   phaseAt,
+  SAFE_SHAPES,
   column,
   tierOf,
   HEAT_TIERS,
@@ -107,6 +108,19 @@ const roomOf = (reel) => {
   return r <= 9 ? 'studio' : r <= 12 ? 'glaze' : 'gallery';
 };
 // what the encore banner calls each boss
+const FORMS_ALL = ['ball', 'flat', 'spring', 'coil'];
+// what gets over a gap: a pancake bridges one alone, a coil stretches up to two,
+// and a rope's three-wide gap is only crossed on the rope
+function gapPass(s, i) {
+  let a = i;
+  let b = i;
+  while (column(s, a - 1).tile === T.GAP) a--;
+  while (column(s, b + 1).tile === T.GAP) b++;
+  if (column(s, a - 1).tile === T.ROPE) return ['spring'];
+  return b - a + 1 === 1 ? ['flat', 'spring', 'coil'] : b - a + 1 <= 2 ? ['spring', 'coil'] : ['spring'];
+}
+// the tiles that cycle through poses, for behind the scenes
+const CYCLE_OF = { press: 1, vent: 1, wheel: 1, trim: 1 };
 // the shape buttons' colours and marks, shared with the chalk hints
 const FORM_TINT = { ball: '#f09a6a', flat: '#7fb0ef', spring: '#ffc35a', coil: '#79d6c0' };
 // how to make each shape: [keys, touch]
@@ -688,7 +702,7 @@ export class View {
           break;
         case 'brace':
           this.shake = 5;
-          this.pop(wx, FY - 120, `BRACED +${e.pts}`, '#9fe8d8', now);
+          this.pop(wx, FY - 120, e.learned ? `IT KNOWS YOUR BRACE +${e.pts}` : `BRACED +${e.pts}`, e.learned ? '#ffb07a' : '#9fe8d8', now);
           this.burst(wx, FY - 20, 10, 'ember', '#ffb347', now);
           break;
         case 'updraft':
@@ -733,6 +747,12 @@ export class View {
         case 'tut':
           this.pop(wx + 60, FY - 70, 'CRITIC: -150', '#ffd6a0', now + 0.2);
           break;
+        case 'noticed': {
+          const who = s.boss ? 'THE PUGMILL' : s.director ? 'THE DIRECTOR' : s.kiln ? 'THE KILN' : s.caster ? 'THE CASTER' : 'THE GALLERY';
+          this.pop(wx, FY - 250, `${who} HAS NOTICED YOUR ${e.form.toUpperCase()}`, FORM_TINT[e.form], now + 0.1);
+          this.noticedT = now;
+          break;
+        }
         case 'heart':
           this.heartT = now;
           this.heartN = e.n || 0;
@@ -1027,6 +1047,9 @@ export class View {
         break;
       case 'ghosts':
         this.drawGhostMenu(g, now, stop, ui);
+        break;
+      case 'branch':
+        this.drawBranch(g, now, stop, ui);
         break;
       case 'takes':
         this.drawTakes(g, now, stop, ui);
@@ -3480,6 +3503,8 @@ export class View {
     }
 
     this.drawCones(g, s, stop);
+    if (s.noticed && s.alive && (ui.mode === 'play' || ui.mode === 'paused')) this.drawNoticed(g, s, now);
+    if (ui.studio && (ui.mode === 'play' || ui.mode === 'paused')) this.drawStudio(g, s, now, ui);
     this.drawShutter(g, ui.shutter, ui.waiting);
     if (s.alive && !ui.waiting && ui.mode === 'play' && ui.clocked !== false) this.drawShutterNear(g, ui.shutter);
     this.drawJob(g, s, now, stop);
@@ -4817,16 +4842,22 @@ export class View {
     g.textAlign = 'right';
     g.fillText(fb.playing ? 'PLAYING · 12 FPS' : 'II PAUSED', x + fw, y + fh + 26);
     g.textAlign = 'left';
-    // scrubber
+    // scrubber: tap or drag along it to jump to a frame
     g.fillStyle = 'rgba(255,255,255,0.15)';
     g.fillRect(x, y + fh + 36, fw, 6);
     g.fillStyle = '#f0b44a';
     g.fillRect(x, y + fh + 36, (fw * (fb.idx + 1)) / Math.max(1, fb.frames.length), 6);
+    const kx = x + (fw * (fb.idx + 0.5)) / Math.max(1, fb.frames.length);
+    g.beginPath();
+    g.arc(kx, y + fh + 39, 8, 0, TAU);
+    g.fill();
+    this.scrub = { x, y: y + fh + 24, w: fw, h: 30, n: fb.frames.length };
     // chips
-    let cx = x + fw - 260;
+    const CHIP = { playon: 190, gif: 130, back: 90 };
+    let cx = x + fw - ui.menu.items.reduce((a, it) => a + (CHIP[it.id] || 100) + 10, -10);
     for (const it of ui.menu.items) {
-      const w = it.id === 'gif' ? 150 : 100;
-      g.fillStyle = it.id === 'gif' ? '#2f8f88' : 'rgba(239,230,214,0.18)';
+      const w = CHIP[it.id] || 100;
+      g.fillStyle = it.id === 'playon' ? '#c8693d' : it.id === 'gif' ? '#2f8f88' : 'rgba(239,230,214,0.18)';
       roundRect(g, cx, y + fh + 52, w, 40, 10);
       g.textAlign = 'center';
       g.font = `bold 15px ${ROUND}`;
@@ -4838,7 +4869,113 @@ export class View {
     }
     g.font = `bold 13px ${ROUND}`;
     g.fillStyle = 'rgba(255,255,255,0.6)';
-    g.fillText(ui.touch ? 'tap the picture to pause' : '● pause   ◀ ▶ step a frame', x, y + fh + 77);
+    g.fillText(ui.touch ? 'tap to pause · drag the bar' : '● pause  ◀ ▶ step', x, y + fh + 77);
+    if (fb.cut) {
+      g.font = `bold 12px ${MONO}`;
+      g.fillStyle = '#f0b44a';
+      g.fillText("DIRECTOR'S CUT", x, y - 12);
+    }
+  }
+
+  // frame timing from the page, for behind the scenes
+  timing(drawMs, dt, scale) {
+    this.drawMs = this.drawMs === undefined ? drawMs : this.drawMs * 0.92 + drawMs * 0.08;
+    this.frameMs = this.frameMs === undefined ? dt * 1000 : this.frameMs * 0.92 + dt * 1000 * 0.08;
+    this.pxScale = scale;
+  }
+
+  // Behind the scenes: what the game sees. A box over every frame of bench in
+  // view with the shapes that pass it, Slip's own box, and the numbers.
+  drawStudio(g, s, now, ui) {
+    const cam = this.cam(now);
+    g.save();
+    g.lineWidth = 1.5;
+    g.font = `bold 10px ${MONO}`;
+    g.textAlign = 'center';
+    for (let i = s.pos; i <= s.pos + 7; i++) {
+      const col = column(s, i);
+      const cx = this.sx(i * CW, cam);
+      if (cx < -CW || cx > W + CW) continue;
+      const ph = phaseAt(col, s.step + (i - s.pos));
+      // the shapes that pass this frame as Slip will meet it (moving things by their pose then)
+      const safe =
+        col.tile === T.TRIM ? (trimLow(ph) ? ['spring'] : ['flat', 'coil'])
+        : col.tile === T.PRESS ? (ph === 2 ? ['flat'] : FORMS_ALL)
+        : col.tile === T.WHEEL ? (wheelSpinning(ph) ? ['ball'] : FORMS_ALL)
+        : col.tile === T.VENT ? (ph === 2 ? ['spring'] : FORMS_ALL)
+        : col.tile === T.GAP ? gapPass(s, i)
+        : SAFE_SHAPES[col.tile] || FORMS_ALL;
+      const all = safe.length === 4;
+      g.setLineDash(all ? [3, 5] : [6, 3]);
+      g.strokeStyle = all ? 'rgba(160,230,255,0.35)' : 'rgba(255,120,90,0.85)';
+      g.strokeRect(cx - CW / 2 + 3, FY - 150, CW - 6, 150);
+      g.setLineDash([]);
+      g.fillStyle = 'rgba(10,14,20,0.7)';
+      g.fillRect(cx - CW / 2 + 4, FY + 4, CW - 8, 30);
+      g.fillStyle = all ? 'rgba(200,240,255,0.8)' : '#ffb39a';
+      g.fillText(`${i} ${col.tile}${CYCLE_OF[col.tile] ? ' p' + ph : ''}`, cx, FY + 16);
+      g.fillStyle = 'rgba(200,240,255,0.75)';
+      g.fillText(safe.length ? safe.map((f) => f[0].toUpperCase()).join(' ') : '—', cx, FY + 29);
+      if (col.item || col.cue || col.mould) {
+        g.fillStyle = '#ffe27a';
+        g.fillText([col.item, col.cue && 'cue:' + col.cue, col.mould && 'mould:' + col.mould].filter(Boolean).join(' '), cx, FY - 156);
+      }
+    }
+    // Slip's box
+    const R = 20 + Math.max(s.mass, 0.6) * 3.6;
+    const [bx, by] = BASE[s.inAir ? 'spring' : s.form] || [1, 1];
+    g.strokeStyle = '#7fffd4';
+    g.setLineDash([4, 3]);
+    g.strokeRect(PX - R * bx, FY - 2 - (this.airNow || 0) - R * by * 2, R * bx * 2, R * by * 2);
+    g.setLineDash([]);
+    // the numbers
+    const lines = [
+      `seed ${s.seed}  ${s.mode}${s.daily ? ' daily' : ''}${s.weekly ? ' weekly' : ''}  reel ${reelOf(s.step)}  frame ${s.step}`,
+      `heat ${s.heat.toFixed(1)}  clay ${s.mass}/${s.maxMass}  form ${s.form}${s.inAir ? ' (air ' + s.air + ')' : ''}${s.rope !== null && s.rope !== undefined ? ' rope' : ''}`,
+      `shutter ${(ui.shutter * 100).toFixed(0)}%  streak ${s.clean}  diff ${s.diff}${s.branch && s.branchReel === reelOf(s.step) ? '  bench ' + s.branch : ''}`,
+      `habit ${['ball', 'flat', 'spring', 'coil'].map((f) => f[0] + (s.habit?.[f] || 0).toFixed(1)).join(' ')}${s.noticed ? '  noticed ' + s.noticed : ''}`,
+      `hint ${ui.advice?.need ? ui.advice.safe.join('/') + (ui.advice.least ? ' (least harm)' : '') : 'all clear'}`,
+      `draw ${(this.drawMs || 0).toFixed(1)} ms  frame ${(this.frameMs || 0).toFixed(1)} ms  pixels x${(this.pxScale || 1).toFixed(2)}`,
+    ];
+    if (ui.autopilot) lines.unshift('AUTOPILOT  (B or the pause menu to take over)');
+    const pw = 420;
+    const ph2 = 16 * lines.length + 14;
+    const px = W - pw - 16;
+    const py = 136;
+    g.fillStyle = 'rgba(8,12,18,0.82)';
+    roundRect(g, px, py, pw, ph2, 8);
+    g.textAlign = 'left';
+    g.font = `11px ${MONO}`;
+    lines.forEach((l, k) => {
+      g.fillStyle = k === 0 && ui.autopilot ? '#7fffd4' : 'rgba(210,235,255,0.92)';
+      g.fillText(l, px + 10, py + 18 + k * 16);
+    });
+    g.restore();
+  }
+
+  // a boss that has learned your habit says so, by the shutter
+  drawNoticed(g, s, now) {
+    const f = s.noticed;
+    const y = 166;
+    const fresh = now - (this.noticedT ?? -9) < 0.6;
+    g.save();
+    g.font = `bold 12px ${MONO}`;
+    const text = `IT'S WATCHING YOUR ${f.toUpperCase()}: MIX IT UP`;
+    const w = g.measureText(text).width + 40;
+    g.fillStyle = fresh ? 'rgba(80,20,20,0.92)' : 'rgba(40,20,22,0.78)';
+    roundRect(g, W / 2 - w / 2, y - 14, w, 22, 11);
+    formIcon(g, f, W / 2 - w / 2 + 14, y - 3, 6, FORM_TINT[f]);
+    g.fillStyle = '#ffd0b0';
+    g.textAlign = 'left';
+    g.fillText(text, W / 2 - w / 2 + 26, y + 1);
+    g.restore();
+  }
+
+  // where along the flipbook's scrub bar a point falls, as a frame, or null
+  scrubAt(px, py) {
+    const b = this.scrub;
+    if (!b || px < b.x - 10 || px > b.x + b.w + 10 || py < b.y || py > b.y + b.h) return null;
+    return clamp(Math.floor(((px - b.x) / b.w) * b.n), 0, b.n - 1);
   }
 
   // ------------------------------------------------------------ hud extras
@@ -5310,6 +5447,25 @@ export class View {
       this.drawMenu(g, m.items.slice(0, split), ui.sel, 0, 0, x + 20, y + 66, cw, rowH, now, stop, { subs: false, size: 18 });
       this.drawMenu(g, m.items.slice(split), ui.sel - split, 0, 0, x + 40 + cw, y + 66, cw, rowH, now, stop, { subs: false, size: 18 });
     }
+  }
+
+  // Between reels: the bench as it comes, a steady one or a wild one
+  drawBranch(g, now, stop, ui) {
+    this.dim(g, 0.5);
+    const x = 150;
+    const y = 70;
+    const w = 660;
+    const h = 380;
+    this.slate(g, now, stop, x, y, w, h, -8);
+    g.save();
+    g.translate(x, y);
+    clayText(g, 'THE NEXT BENCH', 36, 52, 34, '#f0a860', 1, 'left');
+    g.font = `15px ${CHALK}`;
+    g.fillStyle = 'rgba(239,230,214,0.8)';
+    g.fillText('Take the next reel as it comes, play it safe, or push your luck.', 38, 82);
+    this.drawMenu(g, ui.menu.items, ui.sel, x, y, 30, 104, w - 60, 78, now, stop, { size: 21 });
+    g.restore();
+    g.textAlign = 'left';
   }
 
   // the slate of other ways to play

@@ -24,12 +24,19 @@ export class Flipbook {
   }
 
   // copy the picture as it stands into a small frame of its own
-  capture(src) {
+  // `cut` is the shot this picture shows, for the director's cut
+  capture(src, cut) {
     const c = this.frames.length >= FLIP_MAX ? this.frames.shift() : this.spare.pop() || makeCanvas(FLIP_W, FLIP_H);
+    c.cut = cut;
     const g = c.getContext('2d');
     g.imageSmoothingEnabled = true;
     g.drawImage(src, 0, 0, src.width, src.height, 0, 0, FLIP_W, FLIP_H);
     this.frames.push(c);
+  }
+
+  // drop every frame shot after `cut` (the director's cut played on from it)
+  trimTo(cut) {
+    while (this.frames.length && this.frames[this.frames.length - 1].cut > cut) this.spare.push(this.frames.pop());
   }
 
   // the whole flipbook (or its last `max` frames) as an animated GIF

@@ -34,6 +34,9 @@ import {
   parseBench,
   reelOf,
   advise,
+  BRANCHES,
+  canBranch,
+  setBranch,
 } from './rules.js';
 import { newGhost, recordShot, unrecordShot, ghostCode, parseGhost, ghostScore, ghostForm, ghostStart } from './ghost.js';
 import { HELP, LETTERS } from './words.js';
@@ -59,6 +62,7 @@ export function themeFor(mode, run) {
     case 'brink':
     case 'paused':
     case 'letter':
+    case 'branch':
     case 'draft': {
       if (!run) return 'title';
       if (run.mode === 'rehearsal') return 'rehearsal';
@@ -229,6 +233,7 @@ const DEFAULT_SAVE = {
   film: 'smooth', // 'smooth' glides between frames; 'stop' steps like real stop motion
   diff: 'normal', // beginner: longer shutter, cooler kiln, first hit each reel caught; brisk: no warm-up
   hints: true, // chalk hints over what's coming, saying which shape gets you through
+  studio: false, // behind the scenes: hit boxes, the seed and the numbers, and the autopilot
   leader: true, // the opening film at launch
   ghosts: { best: '', daily: { date: '', code: '' } },
   letters: {}, // letters read
@@ -376,6 +381,7 @@ export class Game {
     if (!SHUTTERS.some((x) => x.v === s.slow)) s.slow = 1;
     if (!DIFFS.some((d) => d.id === s.diff)) s.diff = 'normal';
     if (typeof s.hints !== 'boolean') s.hints = true;
+    if (typeof s.studio !== 'boolean') s.studio = false;
     if (s.film !== 'smooth' && s.film !== 'stop') s.film = 'smooth';
     if (!PALETTES.some((p) => p.id === s.palette)) s.palette = 'standard';
     if (s.motion !== 'full' && s.motion !== 'reduced') s.motion = null;
@@ -508,6 +514,8 @@ export class Game {
             { id: 'music', label: this.save.music ? 'Music: on' : 'Music: off' },
             { id: 'vibrate', label: this.save.vibrate ? 'Vibration: on' : 'Vibration: off' },
             { id: 'options', label: 'More options' },
+            ...((this.flip?.count || 0) > 2 ? [{ id: 'flipbook', label: "Director's cut" }] : []),
+            ...(sv.studio && this.run?.mode !== 'rehearsal' ? [{ id: 'autopilot', label: this.autopilot ? 'Autopilot: on' : 'Autopilot: off' }] : []),
             { id: 'restart', label: 'Restart this take' },
             { id: 'quit', label: 'Back to the title' },
           ],
@@ -524,6 +532,7 @@ export class Game {
             { id: 'palette', label: 'Colours', right: pal.name },
             { id: 'diff', label: 'Difficulty', right: (DIFFS.find((d) => d.id === sv.diff) || DIFFS[0]).name },
             { id: 'hints', label: 'Shape hints', right: sv.hints ? 'on' : 'off' },
+            { id: 'studio', label: 'Behind the scenes', right: sv.studio ? 'on' : 'off' },
             { id: 'film', label: 'Film', right: sv.film === 'stop' ? 'stop-motion' : 'smooth' },
             { id: 'motion', label: 'Motion', right: this.calm ? 'reduced' : 'full' },
             { id: 'slow', label: 'Shutter', right: sh.name },
@@ -573,20 +582,32 @@ export class Game {
           { id: 'shop', label: 'Tool rack', right: `${sv.coins} coins` },
           { id: 'quit', label: 'Title' },
         ];
-        if ((this.flip?.count || 0) > 4) items.splice(1, 0, { id: 'flipbook', label: 'Watch the flipbook', right: `${this.flip.count} frames` });
+        if ((this.flip?.count || 0) > 4) items.splice(1, 0, { id: 'flipbook', label: "Director's cut", right: `${this.flip.count} frames` });
         if (share.length) items.splice(items.length - 1, 0, ...share);
         return { title: this.run.won ? "THAT'S A WRAP!" : 'CUT!', items };
       }
       case 'editor':
         return { title: 'BENCH EDITOR', items: this.editorItems() };
-      case 'flipbook':
+      case 'branch':
         return {
-          title: 'FLIPBOOK',
+          title: 'THE NEXT BENCH',
           items: [
+            { id: 'bench_plain', label: 'As it comes', sub: 'the bench as planned  ·  score x1' },
+            { id: 'bench_steady', label: BRANCHES.steady.name, sub: BRANCHES.steady.text },
+            { id: 'bench_wild', label: BRANCHES.wild.name, sub: BRANCHES.wild.text },
+          ],
+        };
+      case 'flipbook': {
+        const can = this.canPlayOn();
+        return {
+          title: "DIRECTOR'S CUT",
+          items: [
+            ...(can ? [{ id: 'playon', label: 'Play on from here' }] : []),
             { id: 'gif', label: 'Make a GIF' },
             { id: 'back', label: 'Done' },
           ],
         };
+      }
       case 'shop': {
         const items = UPGRADES.map((u) => {
           const lvl = sv.upg[u.id] || 0;
@@ -636,8 +657,9 @@ export class Game {
     if (this.mode === 'notebook') return { flat: ['▶ PAGE', ''], ball: ['● DONE', ''], spring: ['◀ PAGE', ''], coil: back };
     if (this.mode === 'editor') return { flat: ['◀ LEFT', '← / S'], ball: ['● TILE', 'Enter'], spring: ['RIGHT ▶', '→ / W'], coil: back };
     if (this.mode === 'ending' || this.mode === 'intro' || this.mode === 'letter' || this.mode === 'leader' || this.mode === 'bonus') return { flat: ['● SKIP', ''], ball: ['● SKIP', ''], spring: ['● SKIP', ''], coil: ['● SKIP', ''] };
-    if (this.mode === 'flipbook') return { flat: ['◀ STEP', ''], ball: [this.flipPlay ? '● PAUSE' : '● PLAY', ''], spring: ['STEP ▶', ''], coil: back };
+    if (this.mode === 'flipbook') return { flat: ['◀ STEP', ''], ball: [this.flipPlay ? '● PAUSE' : this.canPlayOn() ? '● PLAY ON' : '● PLAY', ''], spring: ['STEP ▶', ''], coil: back };
     if (this.mode === 'draft') return { flat: ['▶ NEXT', ''], ball: ['● TAKE', ''], spring: ['◀ PREV', ''], coil: ['', ''] };
+    if (this.mode === 'branch') return { flat: ['▼ DOWN', ''], ball: ['● PICK', ''], spring: ['▲ UP', ''], coil: ['', ''] };
     if (this.mode === 'title') return { flat: ['▼ DOWN', ''], ball: ['● PICK', ''], spring: ['▲ UP', ''], coil: ['⚙ OPTIONS', ''] };
     if (this.mode === 'over') return { flat: ['▼ DOWN', ''], ball: ['● PICK', ''], spring: ['▲ UP', ''], coil: ['', ''] };
     return { flat: ['▼ DOWN', ''], ball: ['● PICK', ''], spring: ['▲ UP', ''], coil: back };
@@ -662,7 +684,7 @@ export class Game {
         this.buffered = { form, t };
         return;
       }
-      if (this.mode === 'draft' || this.mode === 'over') return;
+      if (this.mode === 'draft' || this.mode === 'over' || this.mode === 'branch') return;
       if (this.mode === 'ending' || this.mode === 'intro' || this.mode === 'letter') form = 'ball';
       else return this.back();
     }
@@ -694,6 +716,8 @@ export class Game {
       case 'flipbook': {
         const n = this.flip?.count || 0;
         if (!n) return;
+        // paused on a frame: BALL plays on from it (the director's cut)
+        if (form === 'ball' && !this.flipPlay && this.canPlayOn()) return this.choose('playon');
         if (form === 'ball') this.flipPlay = !this.flipPlay;
         else {
           this.flipPlay = false;
@@ -718,6 +742,7 @@ export class Game {
         if (t - this.overAt < 1.3) return;
         break;
       case 'draft':
+      case 'branch':
         if (t < this.draftAt) return;
         break;
     }
@@ -851,11 +876,43 @@ export class Game {
       return this.nextDraftOrPlay();
     }
     switch (id) {
+      case 'bench_plain':
+      case 'bench_steady':
+      case 'bench_wild': {
+        if (this.mode !== 'branch' || t < this.draftAt) return;
+        const kind = id.slice(6);
+        if (kind !== 'plain' && setBranch(this.run, kind)) {
+          // the bench ahead is rebuilt: the director's cut forgets the old one,
+          // and the ghost of this take would no longer fit the seed's bench
+          for (const k of [...(this.pristine?.keys() || [])]) if (k >= this.run.pos + 3) this.pristine.delete(k);
+          this.notePristine();
+          this.rec = null;
+          this.toast(BRANCHES[kind].name, BRANCHES[kind].text);
+        }
+        this.sound.play('menu');
+        this.mode = 'play';
+        this.waiting = true;
+        this.wait = 0;
+        this.view.wipe?.(t);
+        if (this.pendingLetter) {
+          const pl = this.pendingLetter;
+          this.pendingLetter = null;
+          this.queueLetter(pl);
+        }
+        return;
+      }
+      case 'playon': {
+        const f = this.flip?.frames?.[this.flipIdx];
+        if (f && Number.isInteger(f.cut)) this.playOn(f.cut);
+        return;
+      }
       case 'flipbook':
         this.codeBox = null;
+        this.flipFrom = this.mode;
         this.mode = 'flipbook';
-        this.flipIdx = 0;
-        this.flipPlay = true;
+        // from the pause menu it opens on the latest frame, paused, ready to scrub back
+        this.flipIdx = this.flipFrom === 'paused' ? Math.max(0, (this.flip?.count || 1) - 1) : 0;
+        this.flipPlay = this.flipFrom !== 'paused';
         this.flipT = 0;
         this.view.wipe?.(t);
         return;
@@ -889,6 +946,19 @@ export class Game {
         this.sound.play('menu');
         return;
       }
+      case 'studio':
+        sv.studio = !sv.studio;
+        if (!sv.studio) this.autopilot = false;
+        this.persist();
+        this.sound.play('menu');
+        return;
+      case 'autopilot':
+        this.toggleAutopilot();
+        if (this.mode === 'paused') {
+          this.mode = 'play';
+          this.waiting = true;
+        }
+        return;
       case 'hints':
         sv.hints = !sv.hints;
         this.persist();
@@ -1007,6 +1077,12 @@ export class Game {
           return;
         }
         if (this.mode === 'flipbook') {
+          if (this.flipFrom === 'paused') {
+            this.mode = 'paused';
+            this.sel = 0;
+            this.view.wipe?.(t);
+            return;
+          }
           this.mode = 'over';
           this.overAt = t - 2;
           this.sel = 1;
@@ -1086,6 +1162,13 @@ export class Game {
     this.rec = kind ? newGhost(this.run, kind, bench) : null;
     this.goalCoins = 0;
     this.flip?.reset();
+    // the director's cut: the take as it stood after every shot, so it can be
+    // played on from any frame, and the bench as it first came into view
+    this.branchDue = false;
+    this.autopilot = false;
+    this.cuts = [];
+    this.pristine = new Map();
+    this.notePristine();
     this.wait = 0;
     this.waiting = true;
     this.newBest = false;
@@ -1161,9 +1244,18 @@ export class Game {
     if (!this.offers.length) this.nextDraftOrPlay();
   }
 
+  openBranch(delay) {
+    this.branchDue = false;
+    this.mode = 'branch';
+    this.sel = 0;
+    this.draftAt = this.clock() + delay;
+    this.view.wipe?.(this.clock());
+  }
+
   nextDraftOrPlay() {
     if (this.run.draftsOwed > 0 && perkOffer(this.run).length) return this.openDraft(0.15);
     this.run.draftsOwed = 0;
+    if (this.branchDue) return this.openBranch(0.15);
     this.mode = 'play';
     this.waiting = true;
     this.wait = 0;
@@ -1185,6 +1277,7 @@ export class Game {
     this.snap = s.cans > 0 && ['campaign', 'endless', 'encore', 'marathon'].includes(s.mode) ? snapshot(s) : null;
     const ev = shoot(s, choice, quick);
     recordShot(this.rec, s);
+    this.noteCut();
     this.view.onShot(s, ev, t);
     this.sound.shot(ev, s);
     this.feel(ev);
@@ -1219,7 +1312,10 @@ export class Game {
       return;
     }
     if (!s.alive) return this.finish();
+    // a new reel: after the tool draft, the choice of bench (steady or wild)
+    if (ev.some((e) => e.k === 'reel') && s.alive && canBranch(s)) this.branchDue = true;
     if (ev.some((e) => e.k === 'reel') && s.draftsOwed > 0) this.openDraft(0.9);
+    else if (this.branchDue) this.openBranch(0.9);
     else if (this.pendingLetter) {
       const id = this.pendingLetter;
       this.pendingLetter = null;
@@ -1238,10 +1334,95 @@ export class Game {
   }
 
   // Spend a film can: the take goes back to just before the fatal frame.
+  // the bench a little way ahead, kept as it was before anything touched it
+  notePristine() {
+    const s = this.run;
+    if (!s || !this.pristine) return;
+    for (let c = s.pos; c <= s.pos + 8; c++) if (!this.pristine.has(c) && s.cols[c]) this.pristine.set(c, { ...s.cols[c] });
+  }
+
+  noteCut() {
+    if (!this.cuts) return;
+    this.notePristine();
+    this.cuts.push(snapshot(this.run));
+  }
+
+  // Behind the scenes: a bot that plays the take live, using the same hint the
+  // player sees, plus a little sense about heat. Its takes are practice.
+  toggleAutopilot() {
+    if (!this.save.studio || !this.run || this.run.mode === 'rehearsal') return;
+    this.autopilot = !this.autopilot;
+    if (this.autopilot) {
+      this.run.cut = true;
+      this.rec = null;
+    }
+    this.toast(this.autopilot ? 'Autopilot on' : 'Autopilot off', this.autopilot ? 'the bot is playing: practice, no records' : 'your hands again');
+  }
+
+  botPick() {
+    const s = this.run;
+    const a = advise(s);
+    const next = s.cols[s.pos + 1] || {};
+    if (a && a.need) {
+      // keep the shape you're in if it works (no needless reshaping), else the hint's
+      if (a.safe.includes(s.form) && s.form !== 'spring') return s.form;
+      if (s.heat > 66 && a.safe.includes('flat')) return 'flat';
+      return a.safe[0];
+    }
+    // nothing in the way: fire a pot when hot, drink when hot, otherwise roll
+    if (next.tile === 'board' && s.heat > 45) return 'flat';
+    if (s.heat > 70 && next.item === 'drop') return 'flat';
+    return s.form === 'coil' ? 'ball' : s.form === 'spring' ? 'ball' : s.form || 'ball';
+  }
+
+  // can the take be played on from the flipbook frame on show?
+  canPlayOn() {
+    const f = this.flip?.frames?.[this.flipIdx];
+    const s = this.run;
+    return !!(f && Number.isInteger(f.cut) && this.cuts?.[f.cut] && s && !['wrapped', 'cleared', 'rehearsed'].includes(s.cause) && s.mode !== 'rehearsal');
+  }
+
+  // jump the flipbook to a frame (from the scrub bar)
+  seekFlip(i) {
+    const n = this.flip?.count || 0;
+    if (!n) return;
+    this.flipPlay = false;
+    this.flipIdx = Math.max(0, Math.min(n - 1, i));
+  }
+
+  // Director's cut: wind the take back to how it stood after shot `idx` and
+  // play on from there. A cut take is practice: it sets no records and pays
+  // no coins, so rewinding can't be used to farm them.
+  playOn(idx) {
+    const cut = this.cuts?.[idx];
+    if (!cut) return false;
+    const s = this.run;
+    const was = s.cols.length;
+    restore(s, cut);
+    for (let c = cut.pos + 8; c < was; c++) if (this.pristine.has(c)) s.cols[c] = { ...this.pristine.get(c) };
+    s.cut = true;
+    this.cuts.length = idx + 1;
+    this.flip?.trimTo?.(idx);
+    this.rec = null;
+    this.ghost = null;
+    this.snap = null;
+    this.flipPlay = false;
+    this.mode = 'play';
+    this.waiting = true;
+    this.wait = 0;
+    this.ticked = 0;
+    this.view.reset(this.clock(), s);
+    this.view.wipe?.(this.clock());
+    this.toast("Director's cut", 'playing on from this frame: practice, no records');
+    if (s.draftsOwed > 0) this.openDraft(0.4);
+    return true;
+  }
+
   reshoot() {
     if (this.mode !== 'brink' || !this.snap) return;
     const s = this.run;
     restore(s, this.snap);
+    this.cuts?.pop();
     s.cans--;
     s.reshoots++;
     this.snap = null;
@@ -1270,6 +1451,13 @@ export class Game {
     this.overAt = this.clock();
     this.sel = 0;
     if (s.cause === 'rehearsed') sv.rehearsed = true;
+    if (s.cut) {
+      // a director's cut is practice: no coins, records, ghosts or unlocks
+      this.earned = 0;
+      this.newBest = false;
+      this.persist();
+      return;
+    }
     this.earned = wagesFor(s, sv.upg);
     // the campaign gets its closing scene before the wrap slate
     if (s.won && s.mode === 'campaign') {
@@ -1547,6 +1735,14 @@ export class Game {
       this.buffered = null;
       if (t - b.t < 0.45) this.press(b.form);
     } else if (this.buffered && this.mode !== 'clapping') this.buffered = null;
+    // behind the scenes: the autopilot plays the take, a beat into each shutter
+    if (this.autopilot && this.mode === 'play' && this.run.alive) {
+      const T = shutterFor(this.run);
+      if (this.waiting || this.wait >= T * 0.42) {
+        this.waiting = false;
+        this.press(this.botPick());
+      }
+    }
     // the rehearsal waits for you, except on its timed lap at the end
     const clocked = this.run.mode !== 'rehearsal' || !!this.run.cols[this.run.pos + 1]?.clock;
     if (this.mode === 'play' && !this.waiting && clocked) {
@@ -1603,7 +1799,7 @@ export class Game {
       edit: this.mode === 'editor' ? this.edit : null,
       introAt: this.introAt,
       leader: this.leader ? { at: this.leader.at, scene: this.leader.scene, caption: SCENES[this.leader.scene]?.caption, attract: this.leader.attract } : null,
-      flip: this.mode === 'flipbook' ? { frames: this.flip?.frames || [], idx: this.flipIdx, playing: this.flipPlay } : null,
+      flip: this.mode === 'flipbook' ? { frames: this.flip?.frames || [], idx: this.flipIdx, playing: this.flipPlay, cut: true } : null,
       theme: themeFor(this.mode === 'clapping' ? 'title' : this.mode === 'options' && this.optFrom === 'paused' ? 'paused' : this.mode, s),
       ghost: this.ghostNow(),
       raced: this.raced,
@@ -1615,6 +1811,9 @@ export class Game {
       film: this.save.film,
       advice: this.advice(),
       clocked: s.mode !== 'rehearsal' || !!s.cols[s.pos + 1]?.clock,
+      studio: this.save.studio,
+      autopilot: !!this.autopilot,
+      seed: s.seed,
       endAt: this.endAt,
       bonusAt: this.bonusAt,
       bonus: this.save.bonus,

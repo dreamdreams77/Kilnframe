@@ -30,6 +30,20 @@ export const HELP = [
     ],
   },
   {
+    title: "Director's cut, branches and bosses that learn",
+    lines: [
+      "DIRECTOR'S CUT (pause menu, or after a take): scrub the take frame by frame,",
+      'then PLAY ON FROM HERE to try it again from that frame. A cut take is',
+      'practice: it pays no coins and sets no records.',
+      'THE NEXT BENCH: after each reel, take it as it comes, a STEADY bench',
+      '(more room and water, score x0.8) or a WILD one (packed, score x1.5).',
+      'Bosses watch your habits: lean on one shape and they notice, recut their',
+      'cues and moulds away from it, and punish it. Mix it up.',
+      'BEHIND THE SCENES (Options): hit boxes, the seed and live numbers. Press B',
+      '(or the pause menu) to hand the take to the autopilot and watch it play.',
+    ],
+  },
+  {
     title: 'The kiln is always on',
     lines: [
       'Heat hardens Slip, and harder clay scores more: x1 soft, x2 leather-hard,',

@@ -74,9 +74,36 @@ test('finishing a reel opens a tool draft, and taking a tool resumes the take', 
   wait(1);
   game.press('flat');
   game.press('ball');
+  // then the choice of bench for the next reel
+  assert.equal(game.mode, 'branch');
+  wait(0.3);
+  game.press('ball'); // as it comes
   assert.equal(game.mode, 'play');
   assert.equal(Object.keys(s.perks).length, 1);
   assert.equal(game.waiting, true, 'the shutter holds until your next pick');
+});
+
+test('branching reels: a wild bench is rebuilt tighter and pays half again', () => {
+  const { game, wait } = rig();
+  game.choose('act1');
+  wait(0.5);
+  const s = game.run;
+  flatten(s, 300);
+  while (s.step < SHOTS_PER_REEL) game.press('ball');
+  wait(1);
+  game.press('ball'); // a tool
+  assert.equal(game.mode, 'branch');
+  wait(0.3);
+  const before = s.cols.length;
+  game.choose('bench_wild');
+  assert.equal(game.mode, 'play');
+  assert.equal(s.branch, 'wild');
+  assert.equal(s.branchReel, 2);
+  assert.ok(s.cols.length > s.pos + 30, 'the bench ahead was rebuilt');
+  assert.ok(before > 0);
+  // the rebuilt bench is not the flattened one any more
+  assert.ok(s.cols.slice(s.pos + 3, s.pos + 30).some((c) => c.tile !== T.FLOOR));
+  assert.equal(game.rec, null, 'a branched take no longer fits the seed, so no ghost');
 });
 
 test('pausing stops the shutter, and quitting goes back to the title', () => {
@@ -554,6 +581,9 @@ test("the potter's letters: the first at the start, the next when Act II begins"
   assert.equal(game.mode, 'draft');
   wait(1);
   game.press('ball');
+  assert.equal(game.mode, 'branch');
+  wait(0.3);
+  game.press('ball');
   assert.equal(game.mode, 'letter');
   assert.equal(game.ui(false).letter.id, 'act2');
   // read once: it doesn't come back next take
@@ -820,6 +850,9 @@ test('the draft offers a dare for the next reel: taking it keeps the draft open,
   game.press('ball');
   game.sel = 0;
   game.press('ball'); // take a tool
+  assert.equal(game.mode, 'branch');
+  wait(0.3);
+  game.press('ball');
   assert.equal(game.mode, 'play');
   assert.equal(s.dare.reel, 2, 'the dare rides into the reel');
 });
@@ -837,12 +870,15 @@ test('a kept dare pays and the draft follows; a broken one costs the tool pick',
     wait(1);
     game.sel = 0;
     game.press('ball');
+    wait(0.3);
+    game.press('ball'); // the bench as it comes
     assert.equal(game.mode, 'play');
     s.dare = { id, reel: 2, broken: false, pots: 0 };
     shootTo(game, s, 2 * SHOTS_PER_REEL, form);
     assert.ok(s.alive);
     assert.equal(s.daresWon, kept ? 1 : 0);
-    assert.equal(game.mode, kept ? 'draft' : 'play');
+    // a broken dare costs the tool pick; the choice of bench still comes
+    assert.equal(game.mode, kept ? 'draft' : 'branch');
   }
 });
 
@@ -1058,4 +1094,61 @@ test('a coil press while the clapperboard closes is kept too', () => {
   wait(0.3);
   assert.equal(game.mode, 'play');
   assert.equal(game.run.form, 'coil');
+});
+
+test("director's cut: play on from an earlier frame, as practice", () => {
+  const { game, wait } = rig();
+  game.choose('act1');
+  wait(1.2);
+  const s = game.run;
+  flatten(s, 40);
+  for (let i = 0; i < 8; i++) {
+    game.press('ball');
+    wait(0.3);
+  }
+  // pretend the flipbook caught a picture of every shot
+  game.flip = { frames: game.cuts.map((_, k) => ({ cut: k })), get count() { return this.frames.length; }, trimTo(c) { this.frames = this.frames.filter((f) => f.cut <= c); }, reset() {} };
+  const at3 = JSON.parse(game.cuts[3].state);
+  game.back();
+  assert.equal(game.mode, 'paused');
+  game.choose('flipbook');
+  assert.equal(game.mode, 'flipbook');
+  game.seekFlip(3);
+  assert.equal(game.canPlayOn(), true);
+  game.press('ball');
+  assert.equal(game.mode, 'play');
+  assert.equal(game.run.pos, at3.pos);
+  assert.equal(game.run.score, at3.score);
+  assert.equal(game.run.cut, true);
+  assert.equal(game.cuts.length, 4);
+  // a cut take ends with no coins or records
+  const coins = game.save.coins;
+  const best = game.save.best;
+  game.run.mass = 1;
+  game.run.cols[game.run.pos + 1] = { tile: 'wire', item: null, phase0: 0 };
+  game.run.cans = 0;
+  game.press('ball');
+  wait(0.5);
+  assert.equal(game.mode, 'over');
+  assert.equal(game.save.coins, coins);
+  assert.equal(game.save.best, best);
+});
+
+test('behind the scenes: the autopilot plays a take, and its takes are practice', () => {
+  const { game, wait } = rig();
+  game.choose('options');
+  game.choose('studio');
+  assert.equal(game.save.studio, true);
+  game.choose('back');
+  game.choose('act1');
+  wait(1);
+  game.toggleAutopilot();
+  assert.equal(game.autopilot, true);
+  assert.equal(game.run.cut, true);
+  const step = game.run.step;
+  wait(5);
+  assert.ok(game.run.step > step + 3, 'the bot took shots on its own');
+  const ui = game.ui(true);
+  assert.equal(ui.studio, true);
+  assert.equal(ui.seed, game.run.seed);
 });

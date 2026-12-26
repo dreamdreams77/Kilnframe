@@ -116,6 +116,11 @@ addEventListener('keydown', (e) => {
     toggleAll();
     return;
   }
+  // behind the scenes: B hands the take to the autopilot and back
+  if (e.code === 'KeyB' && game.save.studio && game.mode === 'play') {
+    game.toggleAutopilot();
+    return;
+  }
   if (e.code === 'KeyP' || e.code === 'Escape' || e.code === 'Backspace') {
     e.preventDefault();
     game.back();
@@ -153,7 +158,7 @@ function flashButton(f) {
 }
 let labelled = '';
 function syncButtons() {
-  const key = game.mode + (game.mode === 'flipbook' ? String(game.flipPlay) : '');
+  const key = game.mode + (game.mode === 'flipbook' ? String(game.flipPlay) + game.canPlayOn() : '');
   if (key === labelled) return;
   labelled = key;
   const L = game.buttons();
@@ -210,6 +215,12 @@ canvas.addEventListener('pointerdown', (e) => {
 // a swipe counts the moment the finger has travelled far enough, not when it lifts
 canvas.addEventListener('pointermove', (e) => {
   const f = fingers.get(e.pointerId);
+  if (f && game.mode === 'flipbook') {
+    const p = toCanvas(e);
+    const at = view.scrubAt(p.x, p.y);
+    if (at !== null) game.seekFlip(at);
+    return;
+  }
   if (!f || f.done || (game.mode !== 'play' && game.mode !== 'clapping')) return;
   const form = swipeForm(e.clientX - f.x, e.clientY - f.y);
   if (!form) return;
@@ -251,6 +262,11 @@ canvas.addEventListener('pointerup', (e) => {
   }
   if (game.mode === 'flipbook') {
     const p = toCanvas(e);
+    const at = view.scrubAt(p.x, p.y);
+    if (at !== null) {
+      game.seekFlip(at);
+      return;
+    }
     const hit = view.hitAt(p.x, p.y);
     if (hit) game.choose(hit);
     else game.press('ball');
@@ -471,11 +487,14 @@ function frame() {
   if (game.gifWanted) makeGif();
   const ui = game.ui(touch);
   markButtons(ui);
+  const d0 = performance.now();
   view.draw(game.run, t, ui);
+  // behind the scenes shows how long a frame takes to draw, and the frame rate
+  if (ui.studio) view.timing(performance.now() - d0, dt, canvas.width / W);
   // one flipbook frame per shot, once the shot has settled
   if ((game.mode === 'play' || game.mode === 'over' || game.mode === 'draft') && view.sprocket !== shotSeen && view.shotProgress(t) >= 1) {
     shotSeen = view.sprocket;
-    if (game.run.step > game.run.start) flip.capture(canvas);
+    if (game.run.step > game.run.start) flip.capture(canvas, (game.cuts?.length || 0) - 1);
   }
   const s = game.run;
   // the music presses on harder through a finale's last stretch
