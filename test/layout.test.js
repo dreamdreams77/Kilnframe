@@ -185,3 +185,31 @@ test('the more-takes slate fits, and so does a title with the finish row', () =>
   r.game.choose('takes');
   tappable(r, 'more takes');
 });
+
+test('every studio tool has a picture of its own', async () => {
+  const { PERKS } = await import('../src/rules.js');
+  const r = rig({ letters: READ });
+  let calls = 0;
+  const counting = new Proxy(
+    {},
+    {
+      get(t, k) {
+        if (k in t) return t[k];
+        if (k === 'measureText') return (s) => ({ width: String(s).length * 8 });
+        return () => {
+          calls++;
+          return { addColorStop() {} };
+        };
+      },
+      set(t, k, v) {
+        t[k] = v;
+        return true;
+      },
+    },
+  );
+  for (const p of PERKS) {
+    calls = 0;
+    r.view.drawPerkIcon(counting, p.id, 50, 50, 20);
+    assert.ok(calls > 4, `${p.id} draws its icon`);
+  }
+});

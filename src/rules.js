@@ -1041,7 +1041,7 @@ export function shoot(s, choice, quick = 0) {
       pay('clear', 15);
     } else if (col.tile === T.POLE) {
       lose(1, 'bonk', { air: true });
-    } else if (col.tile === T.BEETLE && !col.dead) {
+    } else if (col.tile === T.BEETLE && !col.dead && !col.fled) {
       pay('hop', 15);
     } else if (col.tile === T.TRIM) {
       if (trimLow(ph)) {
@@ -1134,15 +1134,19 @@ export function shoot(s, choice, quick = 0) {
         }
         break;
       case T.BEETLE:
-        if (col.dead) break;
+        if (col.dead || col.fled) break;
         if (landing) {
           // came down right on top of it
           col.dead = true;
           s.squished++;
           pay('squish', P.mallet ? 240 : 80);
         } else if (f === 'flat' && P.mallet) {
+          // it skitters off rather than walk through a pancake
+          col.fled = true;
           ev.push({ k: 'skitter' });
         } else {
+          // it stings, then scuttles away: it doesn't walk on through Slip
+          col.fled = true;
           s.heat += 12;
           lose(1, 'burn');
         }
@@ -1461,6 +1465,7 @@ function rewind(s, ev) {
   for (let k = to; k <= i + 4 && k < s.cols.length; k++) {
     const c = s.cols[k];
     if (c.dead) c.dead = false;
+    if (c.fled) c.fled = false;
     if (c.was) c.item = c.was;
   }
 }

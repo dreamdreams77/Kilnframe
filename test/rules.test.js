@@ -1618,3 +1618,17 @@ test('the weekly bench pays kiln coins; your own benches still do not', () => {
   c.score = 9000;
   assert.equal(wagesFor(c), 0);
 });
+
+test('a beetle that stings Slip scuttles off instead of walking on through', () => {
+  const s = rigged([T.BEETLE, T.FLOOR]);
+  shoot(s, 'ball');
+  assert.ok(s.last.some((e) => e.k === 'burn'));
+  assert.ok(s.cols[1].fled);
+  // the film winds back in a reshoot or the rehearsal: the beetle is back
+  const snap = { ...s.cols[1] };
+  assert.equal(snap.fled, true);
+  const m = rigged([T.BEETLE]);
+  m.perks.mallet = 1;
+  shoot(m, 'flat');
+  assert.ok(m.last.some((e) => e.k === 'skitter') && m.cols[1].fled);
+});

@@ -746,6 +746,12 @@ export class View {
   }
 
   pop(wx, y, text, color, now) {
+    // several words from one shot stack up instead of printing over each other
+    for (let tries = 0; tries < 8; tries++) {
+      const clash = this.pops.some((p) => Math.abs(p.t0 - now) < 0.45 && Math.abs(p.wx - wx) < CW * 2 && Math.abs(p.y - y) < 24);
+      if (!clash) break;
+      y -= 26;
+    }
     this.pops.push({ wx, y, text, color, t0: now });
     if (this.pops.length > 12) this.pops.shift();
   }
@@ -1297,9 +1303,9 @@ export class View {
         if (col.tile === T.POLE) this.drawPole(g, cx, i);
         if (col.tile === T.VAT) this.drawVat(g, cx, i, stop);
         if (col.tile === T.SPOT) this.drawSpot(g, cx, i, stop, i === s.pos);
-        if (col.fall && s.gallery && i >= s.pos) this.drawFallShadow(g, cx, i - s.pos, stop);
+        if (col.fall && s.gallery && (i > s.pos || (i === s.pos && p < 1))) this.drawFallShadow(g, cx, i - s.pos, stop);
         if (col.tile === T.SLOT) this.drawSlotPiers(g, cx, i);
-        if (col.tile === T.BEETLE && !col.dead) this.drawMeetMark(g, s, i, cx);
+        if (col.tile === T.BEETLE && !col.dead && !col.fled) this.drawMeetMark(g, s, i, cx);
         if (col.cue) this.drawCue(g, s, col, cx, i, stop);
         if (col.item) this.drawItem(g, s, col, cx, i, stop);
         if (isNext && s.alive) this.drawNextMarker(g, cx, stop);
@@ -1310,7 +1316,8 @@ export class View {
         if (col.tile === T.TRIM) this.drawTrim(g, cx, i, ph, prevPh, nextPh, p);
         if (col.tile === T.SLOT) this.drawSlot(g, cx, i);
         if (col.mould && s.caster && i >= s.pos - 1 && i <= s.pos + 6) this.drawMould(g, s, col, cx, i, p, stop);
-        if (col.fall && s.gallery && i > s.pos && i <= s.pos + 2) this.drawFallingPot(g, cx, i - s.pos, i, p);
+        // the pot keeps falling until it meets Slip, rather than vanishing as the shot fires
+        if (col.fall && s.gallery && i <= s.pos + 2 && (i > s.pos || (i === s.pos && p < 1))) this.drawFallingPot(g, cx, i - s.pos, i, p);
       }
       g.restore();
     }
@@ -1740,7 +1747,7 @@ export class View {
 
   // and the pot itself, tumbling down on twos
   drawFallingPot(g, cx, ahead, i, p) {
-    const y = ahead === 2 ? STRIP + 40 : STRIP + 150 + (p < 1 ? p : 1) * 40;
+    const y = ahead === 2 ? STRIP + 40 : ahead === 1 ? STRIP + 150 + (p < 1 ? p : 1) * 40 : STRIP + 190 + Math.min(1, p * 1.4) * (FY - 90 - STRIP - 190);
     g.save();
     g.translate(cx, y);
     g.rotate((ahead === 2 ? 0.4 : 1.1) * (i % 2 ? 1 : -1));
@@ -2034,6 +2041,18 @@ export class View {
   // An ember beetle: walks up the bench two squares per shot (one of its own,
   // one of Slip's) so it reaches its column on the very frame Slip does.
   drawBeetle(g, s, col, i, cam, stop) {
+    // a beetle that stung Slip (or skittered from a pancake) scuttles off once the shot lands
+    if (col.fled && cam >= i - 0.5) {
+      const t = (cam - (i - 0.5)) * 2; // 0 to 1 over the second half of the shot
+      if (cam >= i - 0.01) return;
+      const cx = this.sx(i * CW, cam) + 40 + t * 140;
+      g.save();
+      g.globalAlpha = clamp(1 - t, 0, 1);
+      lumpPath(g, cx, FY - 14, 18, 11, i * 3, 0, 0.12);
+      clayFill(g, this.tex, cx, FY - 14, 18, 11, '#7a3426', { wet: 0.1, seed: i, light: this.L.key, texAlpha: 0.2 });
+      g.restore();
+      return;
+    }
     if (col.dead) {
       if (cam < i - 0.5) return; // still mid-shot: let the walk finish first
       const cx = this.sx(i * CW, cam);
@@ -2375,6 +2394,15 @@ export class View {
     if (s.soggy > 0 && form !== 'spring') {
       bx *= 1.07;
       by *= 0.9;
+    }
+    // a pancake or a coil stays inside its own frame of bench, so it never looks
+    // as if it's lying over the next drop, jar or hazard without touching it
+    // (over a gap the rope still stretches the whole way: there's nothing on a gap to hide)
+    const MAXW = CW / 2 - 6;
+    if (R * bx > MAXW && column(s, s.pos).tile !== T.GAP) {
+      const k = MAXW / (R * bx);
+      bx *= k;
+      by *= Math.min(1.35, 1 / Math.sqrt(k));
     }
 
     const hurt = now - this.hurtT < 0.25 && (stop % 2 === 0);
@@ -2992,9 +3020,14 @@ export class View {
     g.textAlign = 'center';
     for (const p of this.pops) {
       const t = Math.floor((now - p.t0) * 12) / 12;
-      const x = this.sx(p.wx, cam);
-      const y = p.y - t * 40;
+      let x = this.sx(p.wx, cam);
+      const y = Math.max(STRIP + 70, p.y - t * 40);
       const a = clamp(1.4 - t * 1.4, 0, 1);
+      // up where the score and the job card sit, the words move right to stay readable
+      g.font = `900 18px ${ROUND}`;
+      const half = g.measureText(p.text).width / 2 + 6;
+      if (y < 250 && x - half < 300) x = 300 + half;
+      x = clamp(x, half + 8, W - half - 8);
       clayText(g, p.text, x, y, 18, p.color, a);
     }
     g.textAlign = 'left';
@@ -3182,18 +3215,20 @@ export class View {
     if (s.mode === 'rehearsal') this.drawTip(g, s, now, stop);
     this.drawToolRow(g, s, now, stop);
     // the boss bars stack up from the bottom: two of them in an encore finale
-    let slot = 0;
-    const barY = () => H - 58 - 34 * slot++;
-    if (s.boss) this.drawPugBar(g, s, stop, barY());
-    if (s.director) this.drawApplause(g, s, stop, barY());
-    if (s.kiln) this.drawFiringBar(g, s, barY());
-    if (s.caster) this.drawBossBar(g, s, 'caster', barY());
-    if (s.gallery) this.drawBossBar(g, s, 'gallery', barY());
-    if (slot && lateIn(s.pos) && ui.mode !== 'leader') {
+    // the boss bars sit along the bottom: side by side when two bosses team up
+    const bars = [s.boss && 'pug', s.director && 'applause', s.kiln && 'firing', s.caster && 'caster', s.gallery && 'gallery'].filter(Boolean);
+    bars.forEach((b, k) => {
+      const x = bars.length > 1 ? W / 2 - 310 + k * 320 : W / 2 - 150;
+      if (b === 'pug') this.drawPugBar(g, s, stop, H - 58, x);
+      if (b === 'applause') this.drawApplause(g, s, stop, H - 58, x);
+      if (b === 'firing') this.drawFiringBar(g, s, H - 58, x);
+      if (b === 'caster' || b === 'gallery') this.drawBossBar(g, s, b, H - 58, x);
+    });
+    if (bars.length && lateIn(s.pos) && ui.mode !== 'leader') {
       g.textAlign = 'center';
       g.font = `bold 12px ${MONO}`;
       g.fillStyle = (stop >> 2) % 2 ? '#ff7a5a' : '#ffd0a0';
-      g.fillText('LAST STRETCH', W / 2, H - 66 - 34 * (slot - 1));
+      g.fillText('LAST STRETCH', W / 2, H - 66);
       g.textAlign = 'left';
     }
 
@@ -3627,9 +3662,8 @@ export class View {
     g.restore();
   }
 
-  drawApplause(g, s, stop, y = H - 58) {
+  drawApplause(g, s, stop, y = H - 58, x = W / 2 - 150) {
     const d = s.director;
-    const x = W / 2 - 150;
     g.fillStyle = 'rgba(20,12,16,0.6)';
     roundRect(g, x, y, 300, 30, 8);
     g.font = `bold 12px ${MONO}`;
@@ -3989,8 +4023,7 @@ export class View {
   }
 
   // the slip-caster's and the gallery's tallies, where the kiln's bar goes
-  drawBossBar(g, s, which = s.caster ? 'caster' : 'gallery', y = H - 58) {
-    const x = W / 2 - 150;
+  drawBossBar(g, s, which = s.caster ? 'caster' : 'gallery', y = H - 58, x = W / 2 - 150) {
     g.fillStyle = 'rgba(20,12,16,0.6)';
     roundRect(g, x, y, 300, 30, 8);
     g.font = `bold 12px ${MONO}`;
@@ -4007,9 +4040,8 @@ export class View {
     g.textAlign = 'left';
   }
 
-  drawFiringBar(g, s, y = H - 58) {
+  drawFiringBar(g, s, y = H - 58, x = W / 2 - 150) {
     const k = s.kiln;
-    const x = W / 2 - 150;
     g.fillStyle = 'rgba(20,12,16,0.6)';
     roundRect(g, x, y, 300, 30, 8);
     g.font = `bold 12px ${MONO}`;
@@ -4479,9 +4511,8 @@ export class View {
     });
   }
 
-  drawPugBar(g, s, stop, y = H - 58) {
+  drawPugBar(g, s, stop, y = H - 58, x = W / 2 - 150) {
     const left = SHOTS_PER_REEL - (s.step % SHOTS_PER_REEL);
-    const x = W / 2 - 150;
     g.fillStyle = 'rgba(20,12,16,0.6)';
     roundRect(g, x, y, 300, 30, 8);
     g.font = `bold 12px ${MONO}`;
@@ -4635,6 +4666,58 @@ export class View {
         g.moveTo(x + r * 0.4, y - r * 0.1);
         g.lineTo(x + r, y - r * 0.8);
         g.stroke();
+        break;
+      case 'megaphone':
+        // a cone of card with a handle
+        g.beginPath();
+        g.moveTo(x - r * 0.8, y - r * 0.2);
+        g.lineTo(x + r * 0.7, y - r * 0.75);
+        g.lineTo(x + r * 0.7, y + r * 0.75);
+        g.lineTo(x - r * 0.8, y + r * 0.2);
+        g.closePath();
+        clayFill(g, tex, x, y, r * 0.8, r * 0.75, '#e8dcc0', { wet: 0, light: L, texAlpha: 0.1 });
+        g.fillStyle = '#c0392b';
+        g.fillRect(x + r * 0.55, y - r * 0.75, r * 0.15, r * 1.5);
+        g.strokeStyle = '#4a3020';
+        g.lineWidth = r * 0.14;
+        g.beginPath();
+        g.moveTo(x - r * 0.2, y + r * 0.1);
+        g.lineTo(x - r * 0.35, y + r * 0.85);
+        g.stroke();
+        break;
+      case 'gloves':
+        // a quilted kiln mitt with its thumb out
+        g.beginPath();
+        roundRectPath(g, x - r * 0.45, y - r * 0.75, r * 0.9, r * 1.5, r * 0.42);
+        clayFill(g, tex, x, y, r * 0.45, r * 0.75, '#d9c49a', { wet: 0, light: L, texAlpha: 0.14 });
+        g.beginPath();
+        g.ellipse(x - r * 0.55, y + r * 0.05, r * 0.2, r * 0.38, -0.5, 0, TAU);
+        clayFill(g, tex, x - r * 0.55, y + r * 0.05, r * 0.2, r * 0.38, '#cdb487', { wet: 0, light: L, texAlpha: 0.14 });
+        g.strokeStyle = 'rgba(120,90,50,0.55)';
+        g.lineWidth = Math.max(1, r * 0.06);
+        for (let k = -1; k <= 1; k++) {
+          g.beginPath();
+          g.moveTo(x - r * 0.4, y + k * r * 0.35);
+          g.lineTo(x + r * 0.4, y + k * r * 0.35);
+          g.stroke();
+        }
+        g.fillStyle = '#8a3a2a';
+        g.fillRect(x - r * 0.45, y + r * 0.55, r * 0.9, r * 0.2);
+        break;
+      case 'cushion':
+        // a plump little cushion with a button in the middle
+        g.beginPath();
+        g.moveTo(x - r * 0.8, y - r * 0.55);
+        g.quadraticCurveTo(x, y - r * 0.35, x + r * 0.8, y - r * 0.55);
+        g.quadraticCurveTo(x + r * 0.6, y, x + r * 0.8, y + r * 0.55);
+        g.quadraticCurveTo(x, y + r * 0.35, x - r * 0.8, y + r * 0.55);
+        g.quadraticCurveTo(x - r * 0.6, y, x - r * 0.8, y - r * 0.55);
+        g.closePath();
+        clayFill(g, tex, x, y, r * 0.8, r * 0.55, '#d98a8a', { wet: 0.2, light: L, texAlpha: 0.12 });
+        g.fillStyle = '#8a3a4a';
+        g.beginPath();
+        g.arc(x, y, r * 0.12, 0, TAU);
+        g.fill();
         break;
     }
     g.restore();
@@ -5481,7 +5564,8 @@ export class View {
       const age = now - t.t0;
       const a = clamp(Math.min(age * 6, (3.2 - age) * 3), 0, 1);
       if (a <= 0) return;
-      const y = 140 + k * 56 + (age < 0.25 ? (0.25 - age) * -80 : 0);
+      // while a banner is up, the notes sit under it instead of on top of it
+      const y = (this.banner ? 262 : 140) + k * 56 + (age < 0.25 ? (0.25 - age) * -80 : 0);
       g.save();
       g.globalAlpha = a;
       g.font = `14px ${CHALK}`;

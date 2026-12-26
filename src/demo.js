@@ -63,7 +63,7 @@ export function demoPick(s) {
   const clearAir = (k) => !(s.caster && ahead(k).mould && ahead(k).mould !== 'spring') && !(s.gallery && ahead(k).fall);
   const leapOk = clearAir(1) && clearAir(2) && !(s.caster && c3.mould === 'spring');
   if (c1.tile === T.GAP && c2.tile === T.GAP) return leapOk ? 'spring' : 'coil';
-  if (c1.tile === T.BEETLE && !c1.dead && leapOk) return 'spring';
+  if (c1.tile === T.BEETLE && !c1.dead && !c1.fled && leapOk) return 'spring';
   if (c1.tile === T.TRIM) return trimLow(phase(1)) ? 'spring' : 'flat';
   if (c1.tile === T.WHEEL && wheelSpinning(phase(1))) return 'ball';
   if (c1.tile === T.GAP || c1.tile === T.WIRE || c1.tile === T.PRESS || c1.tile === T.BOARD) return 'flat';
