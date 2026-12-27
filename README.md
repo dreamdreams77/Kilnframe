@@ -384,7 +384,8 @@ frame earlier and you land on its second frame, where a coin often sits).
   drink of water on the way if it had none.
 
 The shape hint reads the shelf while you're on it. The autopilot takes the high road when it's cool
-and has clay to spare. A hint explains the fork the first time one comes into view.
+and has clay to spare. A hint explains the fork the first time one comes into view. Picture:
+`docs/look/18-high-road.jpg`.
 
 ### Kinder ways past the bosses
 
@@ -409,7 +410,7 @@ kiln fires perfect pots 4 degrees cooler, and the caster gives you one more
 pellet of clay. The potter's last letter mentions who you won over, and winning
 over all five changes what happens to the studio. The kinder ways are only on a
 campaign take, so the daily and weekly benches, the encore and Overtime are as
-they were.
+they were. Pictures: `docs/look/16-kinder-ways.jpg` and `docs/look/17-won-over.jpg`.
 
 ### The ending
 
