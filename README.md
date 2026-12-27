@@ -336,6 +336,22 @@ and then a pot topples off; its shadow and a CATCH warning show the frame before
 catch it on your clay (`70 × act`), or **coil** out of the way (no pellet, but the pot smashes). Anything
 else and the pot lands on you for a pellet. Save the whole show (catch every pot) for `1,200 × act`.
 
+### The high road
+
+Most ordinary reels from reel 2 have a fork. A narrow pine shelf runs above the bench for six frames,
+with a **HIGH ROAD** sign hanging where it starts. SPRING over its first frame to get up there (leap one
+frame earlier and you land on its second frame, where a coin often sits).
+
+- **Up on the shelf:** every frame pays double, and kiln coins lie on it (60 points each, and two kiln
+  coins at the wrap). But the shelf has breaks to leap or bridge, a low line to duck, no water, and it
+  runs 1.5 degrees hotter a frame under the lamps. Fall through a break and you're back on the bench a
+  pellet down.
+- **The low road:** the bench as it always was, picked for the calmest stretch of the reel, with a
+  drink of water on the way if it had none.
+
+The shape hint reads the shelf while you're on it. The autopilot takes the high road when it's cool
+and has clay to spare. A hint explains the fork the first time one comes into view.
+
 ### Kinder ways past the bosses
 
 On a campaign take every boss can also be won over, by anyone paying attention.

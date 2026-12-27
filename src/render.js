@@ -72,6 +72,7 @@ export const H = 540;
 const STRIP = 24; // film strip bands top and bottom
 const CW = 96; // one column = one frame of travel
 const PX = 240; // Slip's screen x
+const HIGH = 120; // how far the high road's shelf sits above the bench
 const FY = 396; // where things sit on the bench
 const BENCH_BACK = FY - 22;
 const BENCH_FRONT = FY + 8;
@@ -582,6 +583,7 @@ export class View {
   // ------------------------------------------------------------ events in
 
   onShot(s, ev, now) {
+    this.laneFrom = this.laneY;
     this.camFrom = this.cam(now);
     this.camTo = s.pos;
     this.shotT0 = now;
@@ -590,7 +592,7 @@ export class View {
     this.prevH = this.airH;
     // on a rope Slip hangs high, a little higher with every climb
     if (s.rope !== null && s.rope !== undefined && s.inAir) this.airH = Math.min(150, (this.prevH > 100 ? this.prevH : 112) + (ev.some((x) => x.k === 'climb') ? 14 : 0));
-    else this.airH = s.form === 'spring' ? (s.air === 1 ? 128 : 92) + (s.superLeap && s.inAir ? 30 : 0) : 0;
+    else this.airH = s.form === 'spring' ? ((s.air === 1 ? 128 : 92) + (s.superLeap && s.inAir ? 30 : 0)) * (s.lane === 'high' ? 0.35 : 1) : 0;
     const wx = s.pos * CW;
     const clay = rgb(this.clayColor(s));
     const tier = tierOf(s.heat);
@@ -740,6 +742,21 @@ export class View {
         case 'pose':
           this.pop(wx, FY - 200, e.fresh ? `NEW POSE +${e.pts}` : `POSE +${e.pts}`, '#ffe27a', now);
           if (e.fresh) this.burst(wx, FY - 120, 12, 'spark', '#ffe27a', now);
+          break;
+        // the high road
+        case 'roadUp':
+          this.pop(wx, FY - HIGH - 200, 'HIGH ROAD: DOUBLE POINTS', '#ffd36a', now);
+          break;
+        case 'roadDown':
+          this.pop(wx, FY - 200, 'BACK ON THE BENCH', '#efe6d6', now);
+          break;
+        case 'roadFall':
+          this.pop(wx, FY - 230, 'THROUGH THE SHELF', SIG.danger, now + 0.1);
+          this.burst(wx, FY - HIGH, 10, 'dust', '#e8c48e', now);
+          break;
+        case 'coin':
+          this.pop(wx, FY - HIGH - 90, `KILN COIN +${e.pts}`, '#ffd36a', now);
+          this.burst(wx, FY - HIGH - 40, 10, 'spark', '#ffd36a', now);
           break;
         // the kinder ways past the bosses
         case 'oil':
@@ -1392,9 +1409,23 @@ export class View {
     this.ghostNow = ui.mode === 'play' || ui.mode === 'paused' ? ui.ghost : null;
     if (!slate && !sideScene && s.caster) this.drawCasterRig(g, s, cam);
     if (!slate && !sideScene && s.gallery) this.drawGalleryShelf(g, s, cam, now, stop);
+    // up on the high road, Slip is drawn on the shelf; it eases up and down between them
+    const laneTo = s.lane === 'high' ? HIGH : 0;
+    if (this.laneY === undefined || slate) this.laneY = laneTo;
+    if (this.laneY !== laneTo) {
+      const sp = this.shotProgress(now);
+      const from = this.laneFrom ?? this.laneY;
+      this.laneY = from + (laneTo - from) * (this.smooth ? 1 - Math.pow(1 - sp, 2) : sp < 0.5 ? 0.5 : 1);
+      if (sp >= 1) this.laneY = laneTo;
+    }
+    if (this.laneY) {
+      g.save();
+      g.translate(0, -this.laneY);
+    }
     if (!slate) this.drawPlayer(g, s, cam, now, stop, L);
     // M.'s pot, held up on top of Slip on the way to a ware board
     if (!slate && s.kiln?.carry && s.alive) this.drawMaudPot(g, PX - 2, (this.slipTop ?? FY - 60) + 6);
+    if (this.laneY) g.restore();
     if (!slate) this.drawGhost(g, s, now, stop);
     if (!slate) this.drawWhip(g, cam, now);
     if (!sideScene) this.drawTrack(g, s, cam, now, stop, 'front');
@@ -1810,6 +1841,7 @@ export class View {
         if (col.item) this.drawItem(g, s, col, cx, i, stop);
         if (col.keep && s.story) this.drawKeepOnBench(g, cx, i, stop);
         if (col.kind && s.kindWays) this.drawKind(g, s, col, cx, i, stop);
+        if (col.hTile || column(s, i + 1).hStart) this.drawRoad(g, s, col, cx, i, stop);
         if (isNext && s.alive) this.drawNextMarker(g, cx, stop);
       } else {
         if (col.tile === T.PRESS) this.drawPress(g, cx, i, ph, prevPh, nextPh, p, stop);
@@ -1817,6 +1849,12 @@ export class View {
         if (col.tile === T.VENT) this.drawFlame(g, cx, i, ph, nextPh, stop);
         if (col.tile === T.TRIM) this.drawTrim(g, cx, i, ph, prevPh, nextPh, p);
         if (col.tile === T.SLOT) this.drawSlot(g, cx, i);
+        if (col.hTile === T.WIRE) {
+          g.save();
+          g.translate(0, -HIGH);
+          this.drawWire(g, cx, i, stop);
+          g.restore();
+        }
         if ((col.mould || (col.kind === 'blank' && s.kindWays)) && s.caster && i >= s.pos - 1 && i <= s.pos + 6) this.drawMould(g, s, col, cx, i, p, stop);
         // the pot keeps falling until it meets Slip, rather than vanishing as the shot fires
         if (col.fall && s.gallery && !s.gallery.steady && i <= s.pos + 2 && (i > s.pos || (i === s.pos && p < 1))) this.drawFallingPot(g, cx, i - s.pos, i, p);
@@ -2869,6 +2907,134 @@ export class View {
         g.ellipse(cx, STRIP + 74, 18, 4, 0, 0, TAU);
         g.fill();
       }
+    }
+  }
+
+  // The high road: a narrow pine shelf on posts, above the bench, with breaks in it,
+  // a low line to duck here and there, and kiln coins. A sign hangs where it starts.
+  drawRoad(g, s, col, cx, i, stop) {
+    const y = FY - HIGH;
+    if (!col.hTile) {
+      // the frame before the fork: the sign, chalked big enough to read from far off
+      const fade = i <= s.pos ? 0.35 : 1;
+      g.save();
+      g.globalAlpha = fade;
+      this.tile(g, 'road|sign', cx - 46, y - 74, 92, 58, (cg) => {
+        cg.fillStyle = '#5a3a24';
+        cg.fillRect(44, 40, 4, 18);
+        cg.beginPath();
+        roundRectPath(cg, 2, 2, 88, 40, 6);
+        cg.fillStyle = '#2c3230';
+        cg.fill();
+        cg.strokeStyle = '#c89a5a';
+        cg.lineWidth = 3;
+        cg.stroke();
+        cg.textAlign = 'center';
+        cg.fillStyle = '#ffd36a';
+        cg.font = `bold 12px ${MONO}`;
+        cg.fillText('HIGH ROAD', 46, 19);
+        cg.fillStyle = '#efe6d6';
+        cg.font = `bold 10px ${MONO}`;
+        cg.fillText('SPRING UP  x2', 46, 34);
+      });
+      g.restore();
+      // a chalk arrow up from the bench to the shelf
+      g.strokeStyle = 'rgba(243,234,216,0.7)';
+      g.lineWidth = 2.5;
+      g.setLineDash([5, 6]);
+      g.beginPath();
+      g.moveTo(cx + 10, FY - 10);
+      g.quadraticCurveTo(cx + 30, y - 10, cx + 56, y - 6);
+      g.stroke();
+      g.setLineDash([]);
+      return;
+    }
+    const up = s.lane === 'high' && Math.abs(i - s.pos) < 8;
+    if (col.hTile !== T.GAP) {
+      this.tile(g, `road|plank|${i & 1}`, cx - CW / 2 - 1, y - 4, CW + 2, 46, (cg) => {
+        // its shadow on the wall behind
+        const sh = cg.createLinearGradient(0, 20, 0, 46);
+        sh.addColorStop(0, 'rgba(30,14,6,0.35)');
+        sh.addColorStop(1, 'rgba(30,14,6,0)');
+        cg.fillStyle = sh;
+        cg.fillRect(0, 20, CW + 2, 26);
+        // the top, lit, and a thick front edge
+        cg.fillStyle = '#f2d6a2';
+        cg.fillRect(0, 2, CW + 2, 5);
+        const gr = cg.createLinearGradient(0, 7, 0, 20);
+        gr.addColorStop(0, '#c8955a');
+        gr.addColorStop(1, '#8a5e32');
+        cg.fillStyle = gr;
+        cg.fillRect(0, 7, CW + 2, 13);
+        cg.fillStyle = 'rgba(255,248,224,0.8)';
+        cg.fillRect(0, 2, CW + 2, 1.5);
+        cg.fillStyle = 'rgba(50,26,10,0.6)';
+        cg.fillRect(0, 20, CW + 2, 2);
+        // a chalk line along the front: this way
+        cg.fillStyle = 'rgba(255,244,214,0.75)';
+        for (let k = 4; k < CW; k += 16) cg.fillRect(k, 13, 9, 2);
+        // grain and a nail at each end
+        cg.fillStyle = '#4a3a30';
+        cg.fillRect(4, 9, 2, 2);
+        cg.fillRect(CW - 4, 9, 2, 2);
+      });
+      // a post down to the bench every other frame, and at either end
+      const prevGap = !column(s, i - 1).hTile || column(s, i - 1).hTile === T.GAP;
+      const nextGap = !column(s, i + 1).hTile || column(s, i + 1).hTile === T.GAP;
+      if (col.hStart || prevGap || nextGap || i % 2 === 0) {
+        const px = prevGap ? cx - CW / 2 + 8 : nextGap ? cx + CW / 2 - 10 : cx;
+        g.fillStyle = '#6a4626';
+        g.fillRect(px - 3, y + 18, 6, HIGH - 26);
+        g.fillStyle = 'rgba(255,230,190,0.3)';
+        g.fillRect(px - 3, y + 18, 1.5, HIGH - 26);
+      }
+    } else {
+      // a break in the shelf: two splintered ends and a drop
+      g.fillStyle = '#a87e4a';
+      for (const sx of [-1, 1]) {
+        g.beginPath();
+        g.moveTo(cx + sx * CW / 2, y);
+        g.lineTo(cx + sx * (CW / 2 - 10), y + 4);
+        g.lineTo(cx + sx * (CW / 2 - 4), y + 9);
+        g.lineTo(cx + sx * CW / 2, y + 12);
+        g.fill();
+      }
+      g.fillStyle = (stop >> 2) % 2 ? SIG.warn : 'rgba(255,255,255,0.5)';
+      g.font = `bold 10px ${MONO}`;
+      g.textAlign = 'center';
+      if (up && i > s.pos) g.fillText('BREAK', cx, y + 24);
+      g.textAlign = 'left';
+    }
+    if (col.hItem === 'coin') this.drawCoin(g, cx, y - 18 - ((this.smooth ? Math.sin(this.lastNow * 3 + i) : (stop >> 2) % 2) * 3), i);
+  }
+
+  // a kiln coin: stamped clay, gilded, with a hole through the middle
+  drawCoin(g, x, y, i) {
+    this.tile(g, 'road|coin', x - 13, y - 13, 26, 26, (cg) => {
+      const gr = cg.createRadialGradient(9, 9, 2, 13, 13, 13);
+      gr.addColorStop(0, '#fff2b0');
+      gr.addColorStop(0.5, '#f0c04a');
+      gr.addColorStop(1, '#a8741c');
+      cg.fillStyle = gr;
+      cg.beginPath();
+      cg.arc(13, 13, 11, 0, TAU);
+      cg.fill();
+      cg.strokeStyle = 'rgba(110,70,10,0.8)';
+      cg.lineWidth = 1.2;
+      cg.stroke();
+      cg.fillStyle = 'rgba(80,50,10,0.75)';
+      cg.beginPath();
+      cg.arc(13, 13, 3, 0, TAU);
+      cg.fill();
+      cg.strokeStyle = 'rgba(255,250,220,0.7)';
+      cg.beginPath();
+      cg.arc(13, 13, 7, Math.PI * 1.1, Math.PI * 1.6);
+      cg.stroke();
+    });
+    if (i % 3 === 0) {
+      g.fillStyle = 'rgba(255,255,240,0.9)';
+      g.fillRect(x + 5, y - 9, 6, 1.5);
+      g.fillRect(x + 7.25, y - 11.25, 1.5, 6);
     }
   }
 

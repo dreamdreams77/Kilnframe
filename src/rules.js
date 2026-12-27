@@ -203,6 +203,78 @@ export const catchPay = (reel) => 70 * actOf(reel);
 export const showBonus = (reel, smashed) => (smashed === 0 ? 1200 * actOf(reel) : 0);
 export const hasPugmill = (reel, mode) => bossesOf(reel, mode).includes('pugmill');
 
+// ------------------------------------------------------------------ the high road
+
+// Most ordinary reels from reel 2 have a fork: a narrow shelf runs above the bench
+// for six frames. SPRING over the first frame of it to take the high road: frames
+// up there pay double and the shelf has kiln coins on it, but it has breaks to
+// leap or bridge, a low line to duck, no water, and it runs hot under the lamps.
+// Fall through a break and you're back on the bench below, a pellet down. The low
+// road is the bench as it always was, picked for its calm stretch.
+export const ROAD_LEN = 6;
+export const ROAD_HEAT = 1.5;
+export const ROAD_MULT = 2;
+export const ROAD_COIN = 2; // kiln coins at the wrap for each coin picked up on the high road
+const ROAD_PATS = [
+  ['floor', 'coin', 'floor', 'gap', 'coin', 'floor'],
+  ['floor', 'floor', 'coin', 'wire', 'coin', 'coin'],
+  ['floor', 'coin', 'floor', 'floor', 'gap', 'coin'],
+  ['floor', 'coin', 'floor', 'wire', 'gap', 'coin'],
+];
+const CALM = new Set([T.FLOOR, T.PUDDLE, T.PLATE]);
+// the high road's own view of a column: its shelf tile and what lies on it
+export const highOf = (c) => ({ tile: c.hTile, item: c.hItem || null, phase0: 0, high: true, base: c });
+export const laneCol = (s, i) => {
+  const c = column(s, i);
+  return s.lane === 'high' && c.hTile ? highOf(c) : c;
+};
+export const hasRoads = (state) => !state.script && state.mode !== 'puzzle';
+function placeForks(state) {
+  if (!hasRoads(state)) return;
+  const cols = state.cols;
+  for (let r = Math.max(2, reelOf(state.start || 0)); ; r++) {
+    const base = (r - 1) * SHOTS_PER_REEL;
+    if (base + 34 + ROAD_LEN + 2 >= cols.length) break;
+    if (bossesOf(r, state.mode).length || (state.mode !== 'marathon' && isFinale(r))) continue;
+    if (hash(state.seed, r, 77) > 0.8) continue; // a reel now and then has no fork
+    if (cols.slice(base, base + SHOTS_PER_REEL).some((c) => c?.hTile)) continue;
+    // the calmest six frames of bench from frame 12 to 34, with plain bench to take
+    // off from and to drop back onto
+    let best = -1;
+    let bestN = 99;
+    for (let f = base + 12; f <= base + 34; f++) {
+      if (f - 1 < (state.start || 0) + RUNWAY) continue;
+      const pre = cols[f - 1];
+      const post = cols[f + ROAD_LEN];
+      if (!pre || !post || pre.tile !== T.FLOOR || post.tile !== T.FLOOR || pre.item || cols[f - 2]?.tile === T.ROPE) continue;
+      let n = 0;
+      for (let k = f - 1; k <= f + ROAD_LEN; k++) {
+        const c = cols[k];
+        if (c.tile === T.ROPE || c.tile === T.BOARD || c.keep || c.kind) n += 99;
+        else if (!CALM.has(c.tile)) n++;
+      }
+      if (n < bestN) {
+        bestN = n;
+        best = f;
+      }
+    }
+    if (best < 0 || bestN > 2) continue;
+    const pat = ROAD_PATS[Math.floor(hash(state.seed, r, 78) * ROAD_PATS.length)];
+    pat.forEach((t, k) => {
+      const c = cols[best + k];
+      c.hTile = t === 'coin' ? T.FLOOR : t;
+      c.hItem = t === 'coin' ? 'coin' : null;
+      if (k === 0) c.hStart = true;
+    });
+    // the low road gets a drink on its way, if it has none
+    const low = cols.slice(best, best + ROAD_LEN);
+    if (!low.some((c) => c.item === 'drop')) {
+      const k = low.findIndex((c) => c.tile === T.FLOOR && !c.item && !c.keep && !c.kind);
+      if (k >= 0) low[k].item = 'drop';
+    }
+  }
+}
+
 // ------------------------------------------------------------------ winning bosses over
 
 // On a campaign take each boss has a kinder way past, for anyone paying attention:
@@ -565,6 +637,10 @@ export function generate(state, upTo) {
   const r = state.rng;
   const cols = state.cols;
   const from = cols.length;
+  // build a whole reel at a time (and a little of the next), so the forks and the
+  // kinder ways past the bosses are laid out before Slip gets near them. The bench
+  // comes out the same however far ahead it's built.
+  if (!state.script && from <= upTo) upTo = Math.max(upTo, reelOf(upTo) * SHOTS_PER_REEL + 2);
   generateCols(state, r, cols, upTo);
   placeCues(state, from);
   placeMoulds(state, from);
@@ -572,6 +648,7 @@ export function generate(state, upTo) {
   placeHearts(state, from);
   placeKeeps(state);
   placeKind(state);
+  placeForks(state);
 }
 
 // Keepsakes: one small thing of the potter's left on the bench in each reel of
@@ -963,6 +1040,7 @@ export function wagesFor(s, upg = {}) {
     8 * (s.perfectCasts || 0) +
     8 * (s.showsSaved || 0) +
     3 * (s.daresWon || 0) +
+    ROAD_COIN * (s.coinsFound || 0) +
     s.grades.length +
     grades +
     (s.won ? 25 : 0);
@@ -1145,8 +1223,8 @@ export const SHOWY = new Set(['bridge', 'under', 'stamp', 'close', 'clear', 'cen
 function gapRun(s, i) {
   let a = i;
   let b = i;
-  while (a > 0 && column(s, a - 1).tile === T.GAP) a--;
-  while (column(s, b + 1).tile === T.GAP) b++;
+  while (a > 0 && laneCol(s, a - 1).tile === T.GAP) a--;
+  while (laneCol(s, b + 1).tile === T.GAP) b++;
   return b - a + 1;
 }
 
@@ -1233,6 +1311,11 @@ export function shoot(s, choice, quick = 0) {
         pay('quench', 40);
         if (f === 'ball') crack({ shock: true });
       }
+    } else if (c.item === 'coin') {
+      // a kiln coin up on the high road
+      c.item = null;
+      s.coinsFound = (s.coinsFound || 0) + 1;
+      pay('coin', 60);
     } else if (c.item === 'sponge') {
       // a studio sponge: a big, gentle cool-down that never shocks
       c.item = null;
@@ -1289,7 +1372,7 @@ export function shoot(s, choice, quick = 0) {
       ev.push({ k: 'jump' });
       if (tier === 2 && !P.knees) crack();
       // leaping from the rope's own frame: grab it and climb across the gap
-      if (column(s, s.pos).tile === T.ROPE && column(s, s.pos + 1).tile === T.GAP) {
+      if (laneCol(s, s.pos).tile === T.ROPE && laneCol(s, s.pos + 1).tile === T.GAP) {
         s.air = gapRun(s, s.pos + 1);
         s.rope = s.pos;
         pay('grab', 30);
@@ -1297,7 +1380,7 @@ export function shoot(s, choice, quick = 0) {
         // combo, flat into spring: squashed clay springs harder. The super leap
         // stretches over a third square when the plain leap would land in a gap.
         s.superLeap = true;
-        if (column(s, s.pos + 3).tile === T.GAP) {
+        if (laneCol(s, s.pos + 3).tile === T.GAP) {
           s.air = 3;
           pay('superleap', 40);
         } else pay('springboard', 10);
@@ -1310,7 +1393,18 @@ export function shoot(s, choice, quick = 0) {
 
   s.step++;
   s.pos++;
-  const col = column(s, s.pos);
+  // the high road: up onto the shelf by passing over its first frame in the air,
+  // and back down to the bench where it ends
+  const here = column(s, s.pos);
+  if (s.lane === 'high' && !here.hTile) {
+    s.lane = null;
+    ev.push({ k: 'roadDown' });
+  } else if (s.lane !== 'high' && here.hStart && s.air > 0) {
+    s.lane = 'high';
+    s.roads = (s.roads || 0) + 1;
+    ev.push({ k: 'roadUp' });
+  }
+  const col = s.lane === 'high' && here.hTile ? highOf(here) : here;
   const ph = phaseAt(col, s.step);
 
   if (s.air > 0) {
@@ -1319,7 +1413,7 @@ export function shoot(s, choice, quick = 0) {
     s.inAir = true;
     s.form = 'spring';
     // leaping onto the rope's frame: grab it on the way past
-    if (col.tile === T.ROPE && (s.rope === null || s.rope === undefined) && column(s, s.pos + 1).tile === T.GAP) {
+    if (col.tile === T.ROPE && (s.rope === null || s.rope === undefined) && laneCol(s, s.pos + 1).tile === T.GAP) {
       s.air = gapRun(s, s.pos + 1);
       s.rope = s.pos;
       pay('grab', 30);
@@ -1357,8 +1451,8 @@ export function shoot(s, choice, quick = 0) {
 
     switch (col.tile) {
       case T.GAP: {
-        const prev = column(s, s.pos - 1);
-        const next = column(s, s.pos + 1);
+        const prev = laneCol(s, s.pos - 1);
+        const next = laneCol(s, s.pos + 1);
         if (f === 'coil' && gapRun(s, s.pos) <= 2) {
           // a rope of clay reaches across, a frame at a time
           pay('stretch', 30);
@@ -1366,6 +1460,11 @@ export function shoot(s, choice, quick = 0) {
           pay('bridge', P.pin ? 100 : 50);
         } else {
           lose(P.apron ? 1 : 2, 'fall');
+          // through a break in the shelf: back down on the bench
+          if (col.high) {
+            s.lane = null;
+            ev.push({ k: 'roadFall' });
+          }
         }
         break;
       }
@@ -1514,6 +1613,7 @@ export function shoot(s, choice, quick = 0) {
     }
 
     collect(col, f);
+    if (col.high) col.base.hItem = col.item;
     // a keepsake of the potter's: picked up in any shape, and nothing else happens
     if (col.keep && s.story) {
       ev.push({ k: 'keepsake', reel: col.keep });
@@ -1570,11 +1670,11 @@ export function shoot(s, choice, quick = 0) {
     if (!landing && wasGround && f !== prevForm && s.alive) {
       if (prevForm === 'ball' && f === 'coil') {
         // ball into coil: the rope whip lashes the frame ahead
-        const ahead = column(s, s.pos + 1);
+        const ahead = laneCol(s, s.pos + 1);
         if (ahead.tile === T.BEETLE && !ahead.dead && !ahead.fled) {
           ahead.fled = true;
           pay('whip', 50, { hit: 'beetle' });
-        } else if (ahead.tile === T.ROPE && column(s, s.pos + 2).tile === T.GAP) {
+        } else if (ahead.tile === T.ROPE && laneCol(s, s.pos + 2).tile === T.GAP) {
           // lassoes the rope and swings across from here
           s.rope = s.pos + 1;
           s.air = 1 + gapRun(s, s.pos + 2);
@@ -1582,6 +1682,7 @@ export function shoot(s, choice, quick = 0) {
         } else if (ahead.item) {
           const it = ahead.item;
           collect(ahead, f);
+          if (ahead.high) ahead.base.hItem = ahead.item;
           pay('whip', 20, { hit: it });
         } else ev.push({ k: 'whipMiss' });
       } else if (prevForm === 'coil' && f === 'ball' && (s.coilRun || 0) >= 2) {
@@ -1721,7 +1822,7 @@ export function shoot(s, choice, quick = 0) {
   }
 
   if (!soggySet && s.soggy > 0) s.soggy--;
-  const ambient = (s.mode === 'rehearsal' ? 0.6 : s.mode === 'puzzle' ? 1 : ambientFor(s, reel)) + (s.form === 'coil' && !s.inAir ? COIL_HEAT : 0);
+  const ambient = (s.mode === 'rehearsal' ? 0.6 : s.mode === 'puzzle' ? 1 : ambientFor(s, reel)) + (s.form === 'coil' && !s.inAir ? COIL_HEAT : 0) + (s.lane === 'high' ? ROAD_HEAT : 0);
   s.heat = clamp(s.heat + ambient, 0, 100);
 
   // M.'s pot doesn't survive a knock
@@ -1770,7 +1871,8 @@ export function shoot(s, choice, quick = 0) {
   const condAll = s.cond === 'rush' ? 1.5 : s.cond === 'powercut' ? 1.25 : 1;
   const bodyAll = s.body === 'porcelain' ? 1.15 : 1;
   const branchAll = s.branchReel === reel ? s.branchMult || 1 : 1;
-  const gained = Math.round((10 * mult + bonus * condBonus + quickPts * mult) * cm * condAll * bodyAll * branchAll);
+  const roadAll = s.lane === 'high' ? ROAD_MULT : 1;
+  const gained = Math.round((10 * mult + bonus * condBonus + quickPts * mult) * cm * condAll * bodyAll * branchAll * roadAll);
   s.score += gained;
   ev.push({ k: 'shot', pts: gained, auto: !choice });
 

@@ -216,6 +216,7 @@ export const KIND_TIPS = {
   maud: ["M.'s pot", 'lift it FLAT, then fire it on a ware board without taking a knock'],
   blank: ['A blank mould', 'be a different shape under each of the three: show it originals'],
   shim: ['A wobbly shelf', 'go COIL on the chalk marks: three shims and the shelves hold'],
+  road: ['A fork: the high road', 'SPRING up onto the shelf: double points and kiln coins, but breaks, no water and more heat'],
 };
 
 // one seed a day, the same for everyone who plays that day
@@ -1473,6 +1474,11 @@ export class Game {
       }
     }
     // the first time a kinder way past a boss comes into view: one short hint
+    if (s.alive && !this.save.kindSeen.road && [...Array(7).keys()].some((k) => s.cols[s.pos + k + 1]?.hStart)) {
+      this.save.kindSeen.road = true;
+      this.toast(...KIND_TIPS.road);
+      this.persist();
+    }
     if (s.kindWays && s.alive) {
       for (let k = 1; k <= 5; k++) {
         const c = s.cols[s.pos + k];
@@ -1550,6 +1556,8 @@ export class Game {
       const want = next.kind === 'blank' ? ['flat', 'coil', 'ball', 'spring'].find((f) => !used.includes(f) && (!a?.need || a.safe.includes(f))) : { oil: 'ball', maud: 'flat', bow: 'flat', shim: 'coil' }[next.kind];
       if (want && (!a?.need || a.safe.includes(want))) return want;
     }
+    // a fork: the bot takes the high road when it's cool and has clay to spare
+    if (!s.lane && next.hStart && !s.inAir && s.heat < 55 && s.mass >= 3 && (!a?.need || a.safe.includes('spring'))) return 'spring';
     if (a && a.need) {
       // keep the shape you're in if it works (no needless reshaping), else the hint's
       if (a.safe.includes(s.form) && s.form !== 'spring') return s.form;

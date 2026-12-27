@@ -186,6 +186,19 @@ export const HELP = [
     ],
   },
   {
+    title: 'The high road',
+    lines: [
+      'Most reels have a fork: a narrow shelf runs above the bench for six frames,',
+      'with a HIGH ROAD sign where it starts. SPRING over its first frame to get up.',
+      '',
+      'Up there every frame pays double and there are kiln coins to pick up (each',
+      'one is two more kiln coins at the wrap). But the shelf has breaks to leap or',
+      'bridge, a low line to duck, no water, and it runs hot under the lamps. Fall',
+      'through a break and you land back on the bench a pellet down.',
+      'The low road is the bench as it always was, with a drink on the way.',
+    ],
+  },
+  {
     title: 'Kinder ways past the bosses',
     lines: [
       'On a campaign take every boss can be won over, if you pay attention.',
