@@ -75,6 +75,8 @@ const BENCH_FRONT = FY + 8;
 const BENCH_BOTTOM = 482;
 const SHOT_DUR = 0.18;
 const SMOOTH_DUR = 0.22; // a touch longer, so the glide reads as a glide
+const CAM_SMOOTH = 0.12; // how softly smooth film's camera follows Slip
+const CREEP = 0.3; // how far it creeps on towards the next column as the shutter runs
 
 const ROUND = "'Arial Rounded MT Bold','Nunito','Varela Round','Trebuchet MS',system-ui,sans-serif";
 const CHALK = "'Chalkboard SE','Marker Felt','Comic Neue','Segoe Print','Bradley Hand',cursive";
@@ -251,6 +253,88 @@ const LABELS = {
   sponge: 'sponge: a big cool-down',
 };
 
+// One frame of bench, drawn into its own tile with its top-left corner at
+// (1, 0) and the top face starting at y = 0. Everything in it is fixed by `i`.
+function benchColumn(g, i) {
+  const x = 1;
+  const top = BENCH_FRONT - BENCH_BACK;
+  const bot = BENCH_BOTTOM - BENCH_BACK;
+  let gr = g.createLinearGradient(0, 0, 0, top);
+  gr.addColorStop(0, '#b9a58a');
+  gr.addColorStop(1, '#ddc9a8');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, CW + 2, top);
+  // canvas weave
+  g.fillStyle = 'rgba(120,95,70,0.12)';
+  for (let k = 0; k < 6; k++) g.fillRect(x, 3 + k * 5, CW, 1);
+  // clay smears
+  const h1 = hash(i, 1);
+  if (h1 > 0.55) {
+    g.fillStyle = `rgba(160,90,60,${(0.12 + h1 * 0.15).toFixed(2)})`;
+    g.beginPath();
+    g.ellipse(x + h1 * CW, 14, 14 + h1 * 10, 4, 0, 0, TAU);
+    g.fill();
+  }
+  // front face
+  gr = g.createLinearGradient(0, top, 0, bot);
+  gr.addColorStop(0, '#8d5d3d');
+  gr.addColorStop(1, '#5d3a28');
+  g.fillStyle = gr;
+  g.fillRect(0, top, CW + 2, bot - top);
+  g.strokeStyle = 'rgba(40,20,10,0.22)';
+  g.lineWidth = 1;
+  for (let k = 0; k < 4; k++) {
+    const yy = top + 14 + k * 17 + hash(i, k) * 4;
+    g.beginPath();
+    g.moveTo(x, yy);
+    g.bezierCurveTo(x + 30, yy + 3, x + 60, yy - 3, x + CW, yy + hash(i + 1, k) * 3);
+    g.stroke();
+  }
+  g.fillStyle = 'rgba(255,225,190,0.35)';
+  g.fillRect(x, top, CW, 2);
+  // the animator's chalk ticks on the bench edge: one per frame of travel
+  if (i < 0) return;
+  g.strokeStyle = 'rgba(255,250,235,0.55)';
+  g.lineWidth = 2;
+  g.beginPath();
+  g.moveTo(x + 2, top + 4);
+  g.lineTo(x + 2 + hash(i, 2) * 2, top + (i % 4 === 0 ? 22 : 12));
+  g.stroke();
+  if (i % 4 === 0) {
+    g.font = `bold 12px ${CHALK}`;
+    g.textAlign = 'center';
+    g.fillStyle = 'rgba(255,250,235,0.6)';
+    g.fillText(String(i).padStart(3, '0'), x + CW / 2, top + 24);
+  }
+}
+
+// A slot cut right through the bench, drawn into its own tile (top at y = 0).
+function benchGap(g, i, prevGap, nextGap) {
+  const top = BENCH_FRONT - BENCH_BACK;
+  const bot = BENCH_BOTTOM - BENCH_BACK;
+  const gr = g.createLinearGradient(0, 0, 0, H - BENCH_BACK);
+  gr.addColorStop(0, '#2a1a1e');
+  gr.addColorStop(1, '#0d080b');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, CW, H - BENCH_BACK);
+  // cut walls catch a little light
+  g.fillStyle = 'rgba(141,93,61,0.9)';
+  if (!prevGap) {
+    g.fillRect(0, top, 7, bot - top);
+    g.fillStyle = 'rgba(221,201,168,0.8)';
+    g.fillRect(0, 0, 7, top);
+  }
+  if (!nextGap) {
+    g.fillStyle = 'rgba(60,35,25,0.95)';
+    g.fillRect(CW - 7, 0, 7, bot);
+  }
+  // crumbs at the lip
+  for (let k = 0; k < 5; k++) {
+    g.fillStyle = 'rgba(190,150,110,0.8)';
+    g.fillRect(hash(i, k + 7) * CW, hash(i, k) * 12, 2, 2);
+  }
+}
+
 export class View {
   static seen = {};
 
@@ -295,11 +379,25 @@ export class View {
     g.drawImage(c, cx + x0, y0, w, h);
   }
 
+  // Draws something that never changes from a cached picture at the screen's
+  // own sharpness, drawing it the first time it's needed. `fn` draws it with
+  // (0, 0) at the top left of a `w` by `h` box. Drawing a few hundred shapes a
+  // frame is what makes a phone stutter; drawing a few dozen pictures isn't.
+  tile(g, key, x, y, w, h, fn) {
+    stamp(g, key, x, y, w, h, fn);
+  }
+
   reset(now, s = null, quiet = false) {
     this.whip = null;
     const pos = s ? s.pos : 0;
     this.camFrom = pos;
     this.camTo = pos;
+    // smooth film's camera: where it is, how fast it's going, and how far it has
+    // crept on toward the next column while the shutter runs
+    this.camX = pos;
+    this.camV = 0;
+    this.camAt = now;
+    this.creep = 0;
     this.hits = [];
     this.wipeT = quiet ? -10 : now;
     this.rewindT = -10;
@@ -895,9 +993,46 @@ export class View {
   }
 
   cam(now) {
+    if (this.smooth) return this.follow(now);
     const p = this.shotProgress(now);
-    const e = this.smooth ? 1 - Math.pow(1 - p, 3) : 1 - (1 - p) * (1 - p);
+    const e = 1 - (1 - p) * (1 - p);
     return lerp(this.camFrom, this.camTo, e);
+  }
+
+  // Smooth film's camera rides a soft spring towards Slip's column, plus a
+  // little creep on towards the next one while the shutter runs, so walking is
+  // one even glide rather than a dart and a dead stop every step. The spring
+  // keeps its speed from one step into the next, and it's worked out from the
+  // time that passed, so a slow frame on a slow phone doesn't make it jump.
+  follow(now) {
+    const target = this.camTo + (this.creep || 0);
+    if (this.camX === undefined) {
+      this.camX = target;
+      this.camV = 0;
+      this.camAt = now;
+    }
+    const dt = clamp(now - this.camAt, 0, 0.1);
+    this.camAt = now;
+    if (dt > 0) {
+      const w = 2 / CAM_SMOOTH;
+      const x = w * dt;
+      const ex = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+      const change = this.camX - target;
+      const temp = (this.camV + w * change) * dt;
+      this.camV = (this.camV - w * temp) * ex;
+      this.camX = target + (change + temp) * ex;
+      if (Math.abs(this.camX - target) < 0.0005 && Math.abs(this.camV) < 0.01) {
+        this.camX = target;
+        this.camV = 0;
+      }
+    }
+    return this.camX;
+  }
+
+  // whether the camera has (nearly) stopped gliding: the quiet moment to copy
+  // the picture into the flipbook, where a hitch can't be seen
+  camQuiet() {
+    return !this.smooth || Math.abs(this.camV || 0) < 1;
   }
 
   shotProgress(now) {
@@ -1030,6 +1165,10 @@ export class View {
       this.banner = { ...this.pendingBanner, t0: now + 0.1 };
       this.pendingBanner = null;
     }
+    // creep on towards the next column while the shutter runs (smooth film only:
+    // every shot moves Slip one column on, so the creep never points the wrong way)
+    if (ui.mode === 'play') this.creep = this.smooth && !this.calm && s.alive ? CREEP * clamp(ui.shutter || 0, 0, 1) : 0;
+    else if (ui.mode !== 'paused') this.creep = 0;
     const cam = this.cam(now);
     const L0 = this.light(now);
     // the studio lamps never sit quite still between frames
@@ -1183,7 +1322,8 @@ export class View {
     }
     // a drifting cloud, moved by hand a notch every few frames
     if (L.night < 0.6) {
-      const cx = ((stop >> 3) * 3) % (W + 300) - 150;
+      // (smooth film lets it drift at an even pace)
+      const cx = ((this.smooth ? (now * 12) / 8 : stop >> 3) * 3) % (W + 300) - 150;
       g.fillStyle = 'rgba(255,255,255,0.75)';
       for (let i = 0; i < 4; i++) {
         lumpPath(g, cx + i * 34, 120 + (i % 2) * 10, 34, 20, 40 + i, stop >> 3, 0.1);
@@ -1273,7 +1413,7 @@ export class View {
           g.fill();
           for (let i = 0; i < 18; i++) {
             const t = hash(i, 21);
-            const yy = y0 - win.h + ((t * 260 + (stop >> 1) * (1 + (i % 3))) % 260);
+            const yy = y0 - win.h + ((t * 260 + (this.smooth ? now * 6 : stop >> 1) * (1 + (i % 3))) % 260);
             const xx = x0 + hash(i, 22) * win.w + (dx * (yy - y0 + win.h)) / 260;
             g.fillStyle = rgb(hex(L.shaftCol), L.shaft * 2.2);
             g.fillRect(xx, yy, 1.8, 1.8);
@@ -1355,95 +1495,22 @@ export class View {
   drawBench(g, s, cam) {
     const first = Math.floor(cam) - 3;
     const last = Math.ceil(cam) + 9;
-    // canvas-covered wedging bench: top face, then the wooden front
+    // canvas-covered wedging bench, one frame of travel at a time, each drawn
+    // once and kept: top face, the wooden front, and the chalk tick
     for (let i = first; i <= last; i++) {
       const col = column(s, Math.max(0, i));
       const x = this.sx(i * CW - CW / 2, cam);
-      if (col.tile === T.GAP) continue;
-      let gr = g.createLinearGradient(0, BENCH_BACK, 0, BENCH_FRONT);
-      gr.addColorStop(0, '#b9a58a');
-      gr.addColorStop(1, '#ddc9a8');
-      g.fillStyle = gr;
-      g.fillRect(x - 0.5, BENCH_BACK, CW + 1, BENCH_FRONT - BENCH_BACK);
-      // canvas weave
-      g.fillStyle = 'rgba(120,95,70,0.12)';
-      for (let k = 0; k < 6; k++) g.fillRect(x, BENCH_BACK + 3 + k * 5, CW, 1);
-      // clay smears
-      const h1 = hash(i, 1);
-      if (h1 > 0.55) {
-        g.fillStyle = `rgba(160,90,60,${(0.12 + h1 * 0.15).toFixed(2)})`;
-        g.beginPath();
-        g.ellipse(x + h1 * CW, BENCH_BACK + 14, 14 + h1 * 10, 4, 0, 0, TAU);
-        g.fill();
+      if (col.tile === T.GAP) {
+        const prevGap = column(s, Math.max(0, i - 1)).tile === T.GAP;
+        const nextGap = column(s, i + 1).tile === T.GAP;
+        this.tile(g, `gap:${i}:${prevGap}:${nextGap}`, x, BENCH_BACK, CW, H - BENCH_BACK, (cg) => benchGap(cg, i, prevGap, nextGap));
+        continue;
       }
+      this.tile(g, `bench:${i}`, x - 1, BENCH_BACK, CW + 2, BENCH_BOTTOM - BENCH_BACK, (cg) => benchColumn(cg, i));
       // what Slip left behind on this frame of bench
       const mark = this.smears.get(i);
       if (mark) this.drawSmear(g, mark, x + CW / 2, i);
-      // front face
-      gr = g.createLinearGradient(0, BENCH_FRONT, 0, BENCH_BOTTOM);
-      gr.addColorStop(0, '#8d5d3d');
-      gr.addColorStop(1, '#5d3a28');
-      g.fillStyle = gr;
-      g.fillRect(x - 0.5, BENCH_FRONT, CW + 1, BENCH_BOTTOM - BENCH_FRONT);
-      g.strokeStyle = 'rgba(40,20,10,0.22)';
-      g.lineWidth = 1;
-      for (let k = 0; k < 4; k++) {
-        const yy = BENCH_FRONT + 14 + k * 17 + hash(i, k) * 4;
-        g.beginPath();
-        g.moveTo(x, yy);
-        g.bezierCurveTo(x + 30, yy + 3, x + 60, yy - 3, x + CW, yy + hash(i + 1, k) * 3);
-        g.stroke();
-      }
-      g.fillStyle = 'rgba(255,225,190,0.35)';
-      g.fillRect(x, BENCH_FRONT, CW, 2);
     }
-    // gaps: slots cut right through the bench
-    for (let i = first; i <= last; i++) {
-      const col = column(s, Math.max(0, i));
-      if (col.tile !== T.GAP) continue;
-      const x = this.sx(i * CW - CW / 2, cam);
-      const gr = g.createLinearGradient(0, BENCH_BACK, 0, H);
-      gr.addColorStop(0, '#2a1a1e');
-      gr.addColorStop(1, '#0d080b');
-      g.fillStyle = gr;
-      g.fillRect(x, BENCH_BACK, CW, H - BENCH_BACK);
-      // cut walls catch a little light
-      g.fillStyle = 'rgba(141,93,61,0.9)';
-      const prevGap = column(s, Math.max(0, i - 1)).tile === T.GAP;
-      const nextGap = column(s, i + 1).tile === T.GAP;
-      if (!prevGap) {
-        g.fillRect(x, BENCH_FRONT, 7, BENCH_BOTTOM - BENCH_FRONT);
-        g.fillStyle = 'rgba(221,201,168,0.8)';
-        g.fillRect(x, BENCH_BACK, 7, BENCH_FRONT - BENCH_BACK);
-      }
-      if (!nextGap) {
-        g.fillStyle = 'rgba(60,35,25,0.95)';
-        g.fillRect(x + CW - 7, BENCH_BACK, 7, BENCH_BOTTOM - BENCH_BACK);
-      }
-      // crumbs at the lip
-      for (let k = 0; k < 5; k++) {
-        g.fillStyle = 'rgba(190,150,110,0.8)';
-        g.fillRect(x + hash(i, k + 7) * CW, BENCH_BACK + hash(i, k) * 12, 2, 2);
-      }
-    }
-    // the animator's chalk ticks on the bench edge: one per frame of travel
-    g.font = `bold 12px ${CHALK}`;
-    g.textAlign = 'center';
-    for (let i = first; i <= last; i++) {
-      if (i < 0 || column(s, i).tile === T.GAP) continue;
-      const x = this.sx(i * CW - CW / 2, cam);
-      g.strokeStyle = 'rgba(255,250,235,0.55)';
-      g.lineWidth = 2;
-      g.beginPath();
-      g.moveTo(x + 2, BENCH_FRONT + 4);
-      g.lineTo(x + 2 + hash(i, 2) * 2, BENCH_FRONT + (i % 4 === 0 ? 22 : 12));
-      g.stroke();
-      if (i % 4 === 0) {
-        g.fillStyle = 'rgba(255,250,235,0.6)';
-        g.fillText(String(i).padStart(3, '0'), x + CW / 2, BENCH_FRONT + 24);
-      }
-    }
-    g.textAlign = 'left';
     // under-bench shadow
     const gr = g.createLinearGradient(0, BENCH_BOTTOM, 0, H);
     gr.addColorStop(0, 'rgba(20,10,15,0.9)');
@@ -3575,13 +3642,19 @@ export class View {
       const x = 42 + k * 22;
       const filled = k < s.mass;
       const r = 8 * (beat && filled && k >= s.mass - (this.heartN || 0) ? 1 + 0.25 * Math.sin((now - this.heartT) * 18) : 1);
-      heartPath(g, x, 87, r);
-      if (filled) clayFill(g, this.tex, x, 87, r, r, k < 2 && s.mass <= 2 ? '#d8483a' : '#c8563f', { wet: 0.5, seed: 200 + k, light: [0.5, -0.8], texAlpha: 0.12 });
-      else {
-        g.strokeStyle = 'rgba(255,240,220,0.42)';
-        g.lineWidth = 1.5;
-        g.stroke();
-      }
+      const col = k < 2 && s.mass <= 2 ? '#d8483a' : '#c8563f';
+      const heart = (cg, hx, hy) => {
+        heartPath(cg, hx, hy, r);
+        if (filled) clayFill(cg, this.tex, hx, hy, r, r, col, { wet: 0.5, seed: 200 + k, light: [0.5, -0.8], texAlpha: 0.12 });
+        else {
+          cg.strokeStyle = 'rgba(255,240,220,0.42)';
+          cg.lineWidth = 1.5;
+          cg.stroke();
+        }
+      };
+      // a heart at rest is the same picture every frame
+      if (r === 8) this.tile(g, filled ? `heart|${col}|${k}` : 'heart|empty', x - 14, 73, 28, 28, (cg) => heart(cg, 14, 14));
+      else heart(g, x, 87);
     }
     // glaze coat: a little glossy shield after the pellets
     if (s.glaze) {
@@ -3834,24 +3907,27 @@ export class View {
     const y0 = 100;
     g.fillStyle = 'rgba(20,12,16,0.45)';
     roundRect(g, x0 - 16, 32, 146, 96, 10);
-    g.beginPath();
-    g.ellipse(x0 + 50, y0 + 4, 58, 9, 0, 0, TAU);
-    clayFill(g, this.tex, x0 + 50, y0 + 4, 58, 9, '#b49274', { wet: 0, texAlpha: 0.2, seed: 3 });
+    this.tile(g, 'cones|plate', x0 - 12, y0 - 8, 124, 24, (cg) => {
+      cg.beginPath();
+      cg.ellipse(62, 12, 58, 9, 0, 0, TAU);
+      clayFill(cg, this.tex, 62, 12, 58, 9, '#b49274', { wet: 0, texAlpha: 0.2, seed: 3 });
+    });
     const marks = [40, 75, 100];
     marks.forEach((m, k) => {
-      const bend = clamp((s.heat - (m - 22)) / 22, 0, 1);
+      // each cone slumps in 24 held steps, each one drawn once and kept
+      const bend = Math.round(clamp((s.heat - (m - 22)) / 22, 0, 1) * 24) / 24;
       const cx = x0 + 14 + k * 36;
-      g.save();
-      g.translate(cx, y0);
-      g.rotate(bend * 1.25);
-      g.beginPath();
-      g.moveTo(-8, 0);
-      g.quadraticCurveTo(-4 + bend * 6, -24, 2 + bend * 8, -42 + bend * 6);
-      g.lineTo(8, 0);
-      g.closePath();
       const col = ['#e9d38c', '#f0a860', '#e2604a'][k];
-      clayFill(g, this.tex, 0, -20, 8, 20, col, { wet: 0.1, seed: k + 1, light: [0.5, -0.8], texAlpha: 0.15 });
-      g.restore();
+      this.tile(g, `cone|${k}|${bend}`, cx - 30, y0 - 50, 80, 60, (cg) => {
+        cg.translate(30, 50);
+        cg.rotate(bend * 1.25);
+        cg.beginPath();
+        cg.moveTo(-8, 0);
+        cg.quadraticCurveTo(-4 + bend * 6, -24, 2 + bend * 8, -42 + bend * 6);
+        cg.lineTo(8, 0);
+        cg.closePath();
+        clayFill(cg, this.tex, 0, -20, 8, 20, col, { wet: 0.1, seed: k + 1, light: [0.5, -0.8], texAlpha: 0.15 });
+      });
     });
     // the bar and tier read-out
     const tier = tierOf(s.heat);
@@ -4172,21 +4248,26 @@ export class View {
     const flick = (stop >> 1) % 4 === 0 ? -10 : (stop >> 1) % 4 === 2 ? 6 : 0;
     g.quadraticCurveTo(x + 34, y - 4, x + 36 + flick * 0.3, y - 16 + flick);
     g.stroke();
-    // body
-    lump(g, this.tex, x, y - 10, 22, 11, fur, 91, stop >> 3, { wet: 0.1, light: this.L.key, amt: 0.06 });
-    // head
     const hy = awake ? y - 24 : y - 14;
     const hx = x - 18;
-    lump(g, this.tex, hx, hy, 11, 9, fur, 92, stop >> 3, { wet: 0.1, light: this.L.key });
-    g.fillStyle = fur;
-    g.beginPath();
-    g.moveTo(hx - 9, hy - 4);
-    g.lineTo(hx - 6, hy - 15);
-    g.lineTo(hx - 1, hy - 7);
-    g.moveTo(hx + 2, hy - 7);
-    g.lineTo(hx + 7, hy - 15);
-    g.lineTo(hx + 9, hy - 3);
-    g.fill();
+    // body, head and ears: a handful of held poses, each sculpted once per light
+    const boil = (stop >> 3) % 3;
+    this.tile(g, `cat|${awake}|${boil}|${this.lightGen}`, x - 34, y - 46, 64, 52, (cg) => {
+      const ox = 34 - x;
+      const oy = 46 - y;
+      cg.translate(ox, oy);
+      lump(cg, this.tex, x, y - 10, 22, 11, fur, 91, boil, { wet: 0.1, light: this.lightTo.key, amt: 0.06 });
+      lump(cg, this.tex, hx, hy, 11, 9, fur, 92, boil, { wet: 0.1, light: this.lightTo.key });
+      cg.fillStyle = fur;
+      cg.beginPath();
+      cg.moveTo(hx - 9, hy - 4);
+      cg.lineTo(hx - 6, hy - 15);
+      cg.lineTo(hx - 1, hy - 7);
+      cg.moveTo(hx + 2, hy - 7);
+      cg.lineTo(hx + 7, hy - 15);
+      cg.lineTo(hx + 9, hy - 3);
+      cg.fill();
+    });
     if (awake) {
       g.fillStyle = alarm ? '#ffffff' : '#d8e86a';
       g.beginPath();
@@ -5222,7 +5303,7 @@ export class View {
         g.stroke();
         g.globalAlpha = 1;
       }
-      this.drawPerkIcon(g, id, x, yy, 10);
+      this.tile(g, `perk|${id}`, x - 20, yy - 20, 40, 40, (cg) => this.drawPerkIcon(cg, id, 20, 20, 10));
     });
   }
 
@@ -7574,7 +7655,64 @@ function roundRect(g, x, y, w, h, r) {
 
 // Lettering that looks rolled out of clay: a dark under-layer, the fill, and
 // a light ridge on top.
+// Pictures of things that never change, kept at the sharpness they're drawn at.
+// Drawing one is a single copy, where drawing the thing itself can take dozens
+// of shapes, gradients and letters; on a phone that difference is the frame rate.
+const STAMPS = new Map();
+export function stamp(g, key, x, y, w, h, fn) {
+  const t = g.getTransform();
+  if (t.b || t.c) {
+    // turned at an angle: draw it as it is
+    g.save();
+    g.translate(x, y);
+    fn(g);
+    g.restore();
+    return;
+  }
+  const sc = Math.ceil(Math.max(Math.abs(t.a), Math.abs(t.d)) * 4) / 4 || 1;
+  const k = `${key}@${sc}`;
+  let c = STAMPS.get(k);
+  if (c) {
+    // keep the ones in use at the back of the queue
+    STAMPS.delete(k);
+  } else {
+    if (STAMPS.size > 320) STAMPS.delete(STAMPS.keys().next().value);
+    c = makeCanvas(Math.max(1, Math.ceil(w * sc)), Math.max(1, Math.ceil(h * sc)));
+    const cg = c.getContext('2d');
+    cg.scale(sc, sc);
+    fn(cg);
+  }
+  STAMPS.set(k, c);
+  g.drawImage(c, x, y, w, h);
+}
+
+const textWidths = new Map();
 function clayText(g, text, x, y, size, color, alpha = 1, align) {
+  if (size !== Math.round(size) || alpha <= 0) return clayTextLive(g, text, x, y, size, color, alpha, align);
+  const font = `900 ${size}px ${ROUND}`;
+  const wk = `${font}|${text}`;
+  let tw = textWidths.get(wk);
+  if (tw === undefined) {
+    g.save();
+    g.font = font;
+    tw = g.measureText(text).width;
+    g.restore();
+    if (textWidths.size > 600) textWidths.clear();
+    textWidths.set(wk, tw);
+  }
+  const a = align || g.textAlign;
+  const pad = Math.ceil(size * 0.35) + 2;
+  const left = (a === 'center' ? x - tw / 2 : a === 'right' || a === 'end' ? x - tw : x) - pad;
+  const top = y - Math.ceil(size * 1.05);
+  const bw = Math.ceil(tw) + pad * 2;
+  const bh = Math.ceil(size * 1.45) + 4;
+  const ga = g.globalAlpha;
+  g.globalAlpha = alpha;
+  stamp(g, `ct|${text}|${size}|${color}`, left, top, bw, bh, (cg) => clayTextLive(cg, text, pad, y - top, size, color, 1, 'left'));
+  g.globalAlpha = ga;
+}
+
+function clayTextLive(g, text, x, y, size, color, alpha = 1, align) {
   g.save();
   if (align) g.textAlign = align;
   g.globalAlpha = alpha;

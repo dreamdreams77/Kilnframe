@@ -497,8 +497,9 @@ let lagged = 0;
 function pace(gap) {
   if (game.mode !== 'play' || gap > 0.25 || sharpCap <= 1) return;
   paced++;
-  if (gap > 1 / 40) lagged++;
-  if (paced < 150) return;
+  // a frame that took longer than a fifth past its slot (on a 60 Hz screen)
+  if (gap > 1 / 50) lagged++;
+  if (paced < 90) return;
   if (lagged > paced * 0.25) {
     sharpCap = Math.max(1, sharpCap - 0.25);
     fitCanvas();
@@ -523,7 +524,9 @@ function frame() {
   // behind the scenes shows how long a frame takes to draw, and the frame rate
   if (ui.studio) view.timing(performance.now() - d0, dt, canvas.width / W);
   // one flipbook frame per shot, once the shot has settled
-  if ((game.mode === 'play' || game.mode === 'over' || game.mode === 'draft') && view.sprocket !== shotSeen && view.shotProgress(t) >= 1) {
+  // (copying the picture can make a phone stall for a moment, so it waits for
+  // the camera to slow, or half a second at most)
+  if ((game.mode === 'play' || game.mode === 'over' || game.mode === 'draft') && view.sprocket !== shotSeen && view.shotProgress(t) >= 1 && (view.camQuiet() || t - view.shotT0 > 0.5)) {
     shotSeen = view.sprocket;
     if (game.run.step > game.run.start) flip.capture(canvas, (game.cuts?.length || 0) - 1);
   }
