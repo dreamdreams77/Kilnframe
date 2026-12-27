@@ -537,6 +537,37 @@ export function generate(state, upTo) {
   placeMoulds(state, from);
   placeFalls(state, from);
   placeHearts(state, from);
+  placeKeeps(state);
+}
+
+// Keepsakes: one small thing of the potter's left on the bench in each reel of
+// a campaign (not the daily), picked up by landing on it in any shape. They are
+// story only: no points, no effect on play. Placed by the bench's own hash after
+// the bench is built, so they never shift the layout.
+export const KEEP_WINDOW = 12;
+export const keepAt = (reel) => (reel - 1) * SHOTS_PER_REEL + 10 + Math.floor(hash(reel, 4242) * 26);
+function placeKeeps(state) {
+  if (!state.story) return;
+  const cols = state.cols;
+  for (let r = reelOf(state.start); r <= CAMPAIGN_REELS; r++) {
+    const c0 = keepAt(r);
+    if (c0 >= cols.length) break;
+    if ((state.keepsTaken || []).includes(r)) continue;
+    const end = Math.min(c0 + KEEP_WINDOW, cols.length - 1);
+    let has = false;
+    for (let k = c0; k <= end; k++) if (cols[k]?.keep) has = true;
+    if (has) continue;
+    // the first plain frame of bench from its spot (tiles and items are settled the
+    // moment a column is built, so this lands in the same place however the bench
+    // was built, hints or no hints)
+    for (let k = c0; k <= end; k++) {
+      const c = cols[k];
+      if (c && c.tile === T.FLOOR && !c.item) {
+        c.keep = r;
+        break;
+      }
+    }
+  }
 }
 
 // Clay hearts: now and then a heart of fresh clay sits on the bench, from reel 2
@@ -950,6 +981,9 @@ export function newRun(seed = (Math.random() * 2 ** 32) >>> 0, opts = {}) {
     last: null, // events from the latest shot, for the renderer and audio
     // your masterpiece: a pot that takes a band of clay for every reel of a campaign
     piece: opts.mode === 'campaign' || !opts.mode ? (opts.daily ? null : newPiece(startReel)) : null,
+    // the potter's keepsakes lie about the bench on a campaign take
+    story: (opts.mode === 'campaign' || !opts.mode) && !opts.daily,
+    keepsTaken: [],
   };
   s.maxMass = Math.max(s.maxMass, s.mass);
   s.commission = pickCommission(seed, startReel);
@@ -1366,6 +1400,12 @@ export function shoot(s, choice, quick = 0) {
     }
 
     collect(col, f);
+    // a keepsake of the potter's: picked up in any shape, and nothing else happens
+    if (col.keep && s.story) {
+      ev.push({ k: 'keepsake', reel: col.keep });
+      s.keepsTaken.push(col.keep);
+      col.keep = null;
+    }
 
     // combos on the ground: two shapes on two frames in a row make a move of their own
     if (!landing && wasGround && f !== prevForm && s.alive) {
@@ -2056,7 +2096,10 @@ export const COMBO_NAMES = { superleap: 'Super leap', springboard: 'Super leap',
 function trial(s) {
   const c = JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(s).filter(([k]) => k !== 'cols' && k !== 'rng'))));
   c.cols = s.cols.slice();
-  for (let k = s.pos; k < s.pos + 8 && k < c.cols.length; k++) c.cols[k] = { ...s.cols[k] };
+  // every column from Slip on is its own copy: building more bench on the copy
+  // places moulds, cues and falls on the last few columns, and those must not
+  // land on the real take's columns
+  for (let k = s.pos; k < c.cols.length; k++) c.cols[k] = { ...s.cols[k] };
   c.rng = makeRng(1);
   return c;
 }

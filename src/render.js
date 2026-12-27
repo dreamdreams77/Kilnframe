@@ -230,6 +230,7 @@ const MORPHS = {
 };
 
 const LABELS = {
+  keep: "a keepsake: land on it to pick it up",
   [T.GAP]: 'gap: go flat to bridge',
   gap2: 'wide gap: spring',
   [T.PLATE]: 'hot plate: adds heat',
@@ -560,6 +561,10 @@ export class View {
           break;
         case 'showEnd':
           this.banner = { t0: now, text: e.smashed ? 'THE SHOW GOES ON' : 'THE SHOW IS SAVED', sub: `${e.saved} caught  ·  ${e.smashed} broken${e.pts ? `  ·  +${e.pts}` : ''}` };
+          break;
+        case 'keepsake':
+          this.pop(wx, FY - 200, 'A KEEPSAKE!', '#ffe9b0', now);
+          this.burst(wx, FY - 30, 10, 'spark', '#ffe27a', now);
           break;
         case 'superleap':
           this.pop(wx, FY - 250, `SUPER LEAP +${e.pts}`, '#ffd36a', now);
@@ -1522,6 +1527,7 @@ export class View {
         if (col.tile === T.BEETLE && !col.dead && !col.fled) this.drawMeetMark(g, s, i, cx);
         if (col.cue) this.drawCue(g, s, col, cx, i, stop);
         if (col.item) this.drawItem(g, s, col, cx, i, stop);
+        if (col.keep && s.story) this.drawKeepOnBench(g, cx, i, stop);
         if (isNext && s.alive) this.drawNextMarker(g, cx, stop);
       } else {
         if (col.tile === T.PRESS) this.drawPress(g, cx, i, ph, prevPh, nextPh, p, stop);
@@ -1548,7 +1554,7 @@ export class View {
   // couple of takes, so new hazards explain themselves.
   drawLabel(g, s, col, cx, i) {
     let kind = col.tile;
-    if (kind === T.FLOOR) kind = col.item === 'glaze' || col.item === 'sponge' || col.item === 'heart' ? col.item : null;
+    if (kind === T.FLOOR) kind = col.item === 'glaze' || col.item === 'sponge' || col.item === 'heart' ? col.item : col.keep && s.story ? 'keep' : null;
     if (kind === T.GAP && column(s, i + 1).tile === T.GAP) kind = 'gap2';
     if (kind === T.GAP && column(s, i - 1).tile === T.GAP) return;
     if (kind === T.GAP && column(s, i - 1).tile === T.ROPE) return; // the rope's own note says it
@@ -2260,6 +2266,18 @@ export class View {
       g.fillRect(cx - 60, FY - 220, 120, 220);
       g.restore();
     });
+  }
+
+  // a keepsake of the potter's, wrapped in paper and string, with a glint
+  drawKeepOnBench(g, cx, i, stop) {
+    const bob = this.smooth ? Math.sin(this.lastNow * 2.5 + i) * 2 : ((stop >> 2) % 2) * 2;
+    castShadow(g, cx + 20, FY, 14, 14, this.L.key, 0.2);
+    drawKeepsake(g, cx + 20, FY - 16 - bob, 14, true);
+    if ((stop >> 2) % 3 === 0) {
+      g.fillStyle = 'rgba(255,250,220,0.95)';
+      g.fillRect(cx + 26, FY - 34 - bob, 8, 1.5);
+      g.fillRect(cx + 29.25, FY - 37.5 - bob, 1.5, 8);
+    }
   }
 
   drawItem(g, s, col, cx, i, stop) {
@@ -4241,6 +4259,65 @@ export class View {
       g.textAlign = 'left';
       return;
     }
+    if (ui.page === 3) {
+      // the potter's keepsakes: one found in each reel of the campaign
+      const keeps = ui.keeps || [];
+      const got = keeps.filter((k) => k.found).length;
+      clayText(g, got === keeps.length ? 'THE ASHBY STUDIO' : 'KEEPSAKES', 36, 50, 32, '#f0a860', 1, 'left');
+      this.footer(g, `${got} OF ${keeps.length} FOUND`, w - 36, 46, 'right');
+      g.font = `14px ${CHALK}`;
+      g.fillStyle = 'rgba(239,230,214,0.75)';
+      g.fillText('One lies on the bench somewhere in each reel of a campaign. Land on it to pick it up.', 36, 76);
+      const cols = 3;
+      const cw = (w - 72) / cols;
+      const ch = 46;
+      const sel = keeps.find((k) => k.reel === ui.keepSel && k.found) || [...keeps].reverse().find((k) => k.found) || null;
+      keeps.forEach((k, i) => {
+        const cx = 36 + (i % cols) * cw;
+        const cy = 88 + Math.floor(i / cols) * (ch + 4);
+        const on = sel && sel.reel === k.reel;
+        g.fillStyle = on ? 'rgba(240,168,96,0.28)' : k.found ? 'rgba(246,236,216,0.12)' : 'rgba(0,0,0,0.18)';
+        roundRect(g, cx + 3, cy, cw - 6, ch, 8);
+        if (on) {
+          g.strokeStyle = 'rgba(240,180,74,0.8)';
+          g.lineWidth = 2;
+          g.beginPath();
+          roundRectPath(g, cx + 3, cy, cw - 6, ch, 8);
+          g.stroke();
+        }
+        drawKeepsake(g, cx + 26, cy + ch / 2 + 2, 12, k.found);
+        g.font = `bold 14px ${ROUND}`;
+        g.fillStyle = k.found ? '#fff1d6' : 'rgba(239,230,214,0.45)';
+        g.fillText(k.found ? k.name : '?', cx + 48, cy + 21, cw - 60);
+        g.font = `11px ${MONO}`;
+        g.fillStyle = 'rgba(240,180,74,0.7)';
+        g.fillText(`REEL ${k.reel}`, cx + 48, cy + 37);
+        if (k.found) this.hits.push({ id: 'keep_' + k.reel, x: x + cx + 3, y: y + cy, w: cw - 6, h: ch });
+      });
+      // the one picked, read out on a scrap of paper
+      const py = 88 + 5 * (ch + 4) + 4;
+      g.fillStyle = 'rgba(246,236,216,0.92)';
+      g.fillRect(36, py, w - 72, 64);
+      g.fillStyle = '#3a2a22';
+      g.font = `16px ${CHALK}`;
+      const text = sel ? sel.line : 'Nothing found yet. The first is somewhere in reel 1.';
+      // up to two lines, broken at a space
+      const words = text.split(' ');
+      const lines = [''];
+      for (const wd of words) {
+        const tryLine = lines[lines.length - 1] ? lines[lines.length - 1] + ' ' + wd : wd;
+        if (g.measureText(tryLine).width > w - 104 && lines[lines.length - 1]) lines.push(wd);
+        else lines[lines.length - 1] = tryLine;
+      }
+      lines.slice(0, 2).forEach((l, k) => g.fillText(l, 52, py + 26 + k * 24, w - 104));
+      g.textAlign = 'center';
+      g.font = `bold 14px ${ROUND}`;
+      g.fillStyle = (stop >> 3) % 2 ? '#ffffff' : 'rgba(255,255,255,0.6)';
+      g.fillText(ui.touch ? 'tap one to read it, swipe to turn the page' : 'click one to read it   ▲ ▼ turn the page', w / 2, h - 16);
+      g.restore();
+      g.textAlign = 'left';
+      return;
+    }
     if (ui.page === 2) {
       clayText(g, 'BONUS SCENE', 36, 50, 32, '#f0a860', 1, 'left');
       // a little picture of it: a window at night, a sill, two lumps
@@ -4646,6 +4723,7 @@ export class View {
     if (t > 5) {
       const lines = [
         ['KILNFRAME', 44, '#f0a860'],
+        ['a film by Ivo, for Maud Ashby', 16, '#ffe9b0'],
         ['', 16],
         ['starring', 16, '#efe6d6'],
         ['SLIP', 30, '#fff1d6'],
@@ -6546,7 +6624,7 @@ export class View {
       g.textAlign = 'center';
       g.font = `20px ${CHALK}`;
       g.fillStyle = '#efe6d6';
-      g.fillText('...and the studio had a new lump.', W / 2, 230);
+      g.fillText(ui.keepsAll ? '...and the studio had a new lump. Somebody kept the light on.' : '...and the studio had a new lump.', W / 2, 230);
       clayText(g, 'THE END?', W / 2, 300, 46, '#f0a860', 1, 'center');
       g.textAlign = 'left';
     }
@@ -6627,13 +6705,38 @@ export class View {
     const lt = ui.letter;
     if (!lt) return;
     this.dim(g, 0.5);
-    this.drawPaper(g, lt, 150, 70, 660, 400, now, stop);
+    if (lt.from === 'ivo') this.drawIvoNote(g, lt, now, stop);
+    else this.drawPaper(g, lt, 150, 70, 660, 400, now, stop);
     const t = now - lt.at;
     g.textAlign = 'center';
     g.font = `bold 14px ${ROUND}`;
     g.fillStyle = t > 0.6 && (stop >> 3) % 2 ? '#ffffff' : 'rgba(255,255,255,0.55)';
     g.fillText(ui.touch ? 'tap to carry on' : 'any key to carry on', W / 2, 500);
     g.textAlign = 'left';
+  }
+
+  // Ivo's note before a finale: chalked on a clapper slate, the way he marks a scene
+  drawIvoNote(g, lt, now, stop) {
+    const x = 130;
+    const y = 90;
+    const w = 700;
+    const h = 330;
+    this.slate(g, now, stop, x, y, w, h, lt.at);
+    g.save();
+    g.translate(x, y);
+    g.font = `bold 12px ${MONO}`;
+    g.fillStyle = 'rgba(240,180,74,0.85)';
+    g.fillText('KILNFRAME  ·  A FILM BY IVO', 36, 44);
+    clayText(g, lt.title || 'SCENE', 36, 86, 30, '#f0a860', 1, 'left');
+    g.font = `18px ${CHALK}`;
+    g.fillStyle = '#efe6d6';
+    lt.lines.forEach((l, k) => g.fillText(l, 38, 128 + k * 32, w - 76));
+    g.font = `italic 18px ${CHALK}`;
+    g.textAlign = 'right';
+    g.fillStyle = '#ffe9b0';
+    g.fillText('Ivo, behind the camera', w - 40, h - 26);
+    g.textAlign = 'left';
+    g.restore();
   }
 
   drawPaper(g, lt, x, y, w, h, now, stop) {
@@ -7031,6 +7134,37 @@ function colorArr(c) {
 }
 
 // a five-pointed star
+// a keepsake: a little parcel in brown paper and string (a ? until it's found)
+function drawKeepsake(g, x, y, r, found) {
+  g.save();
+  g.translate(x, y);
+  g.rotate(-0.12);
+  g.fillStyle = found ? '#c9a87a' : 'rgba(239,230,214,0.18)';
+  g.fillRect(-r, -r * 0.75, r * 2, r * 1.5);
+  if (found) {
+    g.fillStyle = 'rgba(90,60,30,0.25)';
+    g.fillRect(-r, r * 0.45, r * 2, r * 0.3);
+    g.strokeStyle = '#8a3a2a';
+    g.lineWidth = Math.max(1.5, r * 0.14);
+    g.beginPath();
+    g.moveTo(0, -r * 0.75);
+    g.lineTo(0, r * 0.75);
+    g.moveTo(-r, 0);
+    g.lineTo(r, 0);
+    g.stroke();
+    g.beginPath();
+    g.ellipse(-r * 0.22, -r * 0.82, r * 0.24, r * 0.14, -0.5, 0, TAU);
+    g.ellipse(r * 0.22, -r * 0.82, r * 0.24, r * 0.14, 0.5, 0, TAU);
+    g.stroke();
+  } else {
+    g.fillStyle = 'rgba(239,230,214,0.5)';
+    g.font = `bold ${Math.round(r * 1.2)}px ${ROUND}`;
+    g.textAlign = 'center';
+    g.fillText('?', 0, r * 0.42);
+  }
+  g.restore();
+}
+
 // ------------------------------------------------------------------ hidden things
 
 // Small things to find, drawn round (0, 0) about `r` across, in muted studio colours.

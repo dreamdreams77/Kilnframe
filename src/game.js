@@ -42,9 +42,10 @@ import {
   pieceRecord,
   pieceLook,
   PIECE_NAMES,
+  finaleKind,
 } from './rules.js';
 import { newGhost, recordShot, unrecordShot, ghostCode, parseGhost, ghostScore, ghostForm, ghostStart } from './ghost.js';
-import { HELP, LETTERS, endLetter } from './words.js';
+import { HELP, LETTERS, endLetter, KEEPSAKES, keepsakeFor } from './words.js';
 import { SIDES, sideInfo, newSide, sideInput, sideTick } from './side.js';
 import { SCENES, COUNT_SECS, SHOT_GAP, sceneSecs, sceneRun, demoPick } from './demo.js';
 
@@ -53,6 +54,8 @@ export const ATTRACT_SECS = 40;
 // how long the game waits on a reshoot before letting the frame stand
 export const BRINK_SECS = 10;
 export const BONUS_SECS = 13;
+// the notebook's pages: goals, letters, the bonus scene, the potter's keepsakes
+export const NOTEBOOK_PAGES = 4;
 
 export { HELP, LETTERS };
 
@@ -252,6 +255,7 @@ const DEFAULT_SAVE = {
   shelf: [], // masterpieces fired by wrapping a campaign, newest first
   lastPiece: null, // the masterpiece from the latest campaign take that didn't wrap
   sides: {}, // side quests' own best scores; nothing else in the game reads them
+  keeps: {}, // the potter's keepsakes found, by reel
 };
 
 export class Game {
@@ -407,6 +411,7 @@ export class Game {
     if (typeof s.letters !== 'object' || !s.letters) s.letters = {};
     if (typeof s.bench !== 'string') s.bench = STARTER_BENCH;
     if (typeof s.puzzles !== 'object' || !s.puzzles) s.puzzles = {};
+    s.keeps = Object.fromEntries(Object.entries(s.keeps && typeof s.keeps === 'object' ? s.keeps : {}).filter(([k, v]) => v === true && KEEPSAKES.some((x) => String(x.reel) === k)));
     s.sides = Object.fromEntries(Object.entries(s.sides && typeof s.sides === 'object' ? s.sides : {}).filter(([k, v]) => SIDES.some((x) => x.id === k) && Number.isFinite(v)));
     const okPiece = (p) => p && typeof p === 'object' && Array.isArray(p.bands) && p.bands.every((b) => ['ball', 'flat', 'spring', 'coil'].includes(b?.form));
     s.shelf = Array.isArray(s.shelf) ? s.shelf.filter(okPiece).slice(0, 4) : [];
@@ -775,7 +780,7 @@ export class Game {
         return;
       case 'notebook':
         if (form === 'ball') return this.choose(this.page === 2 && this.save.bonus ? 'bonus' : 'back');
-        this.page = (this.page + (form === 'spring' ? 2 : 1)) % 3;
+        this.page = (this.page + (form === 'spring' ? NOTEBOOK_PAGES - 1 : 1)) % NOTEBOOK_PAGES;
         this.sound.play('page');
         return;
       case 'bonus':
@@ -897,6 +902,11 @@ export class Game {
     if (this.mode === 'letter') return this.closeLetter();
     if (this.mode === 'draft' && t < this.draftAt) return;
     if (this.mode === 'editor' && this.editorChoose(id)) return;
+    if (this.mode === 'notebook' && /^keep_\d+$/.test(id)) {
+      this.keepSel = Number(id.slice(5));
+      this.sound.play('page');
+      return;
+    }
     if (this.mode === 'side' && /^(lane\d|dip_|side_in$|side_out$)/.test(id)) return this.sideTap(id);
     if (this.mode === 'over' && t - this.overAt < 1.3) return;
     const m = this.menu();
@@ -1425,6 +1435,18 @@ export class Game {
         unlocks = true;
       }
       if (e.k === 'reel' && s.mode === 'campaign' && !s.daily && !this.lastStart.plain && letterFor(e.reel)) this.pendingLetter = letterFor(e.reel);
+      // Ivo slates the scene before each finale, the first time you reach it
+      if (e.k === 'reel' && s.mode === 'campaign' && !s.daily && !this.lastStart.plain && finaleKind(e.reel) && !this.pendingLetter && !this.save.letters['boss_' + finaleKind(e.reel)]) this.pendingLetter = 'boss_' + finaleKind(e.reel);
+      if (e.k === 'keepsake' && !s.daily && !this.lastStart.plain && !s.cut) {
+        const kp = keepsakeFor(e.reel);
+        if (kp && !this.save.keeps[e.reel]) {
+          this.save.keeps[e.reel] = true;
+          this.keepSel = e.reel;
+          const n = Object.keys(this.save.keeps).length;
+          this.toast(`Keepsake: ${kp.name.toLowerCase()}`, n === KEEPSAKES.length ? 'all fifteen: the whole story is in the notebook' : `${n} of ${KEEPSAKES.length}  ·  read it in the notebook`);
+          this.persist();
+        }
+      }
       if (e.k === 'reel' && s.mode === 'campaign') {
         const act = actOf(e.reel);
         if (act > this.save.act) {
@@ -2064,7 +2086,11 @@ export class Game {
       side: this.mode === 'side' ? this.side : null,
       sideBest: this.mode === 'side' ? { best: this.save.sides[this.side?.kind] || 0, fresh: !!this.sideBest } : null,
       lastPiece: this.save.lastPiece,
-      letters: LETTERS.filter((l) => this.save.letters[l.id]),
+      // M.'s letters on the notebook's letters page; Ivo's notes play in the take
+      letters: LETTERS.filter((l) => this.save.letters[l.id] && !l.from),
+      keeps: KEEPSAKES.map((k) => ({ ...k, found: !!this.save.keeps[k.reel] })),
+      keepSel: this.keepSel ?? null,
+      keepsAll: KEEPSAKES.every((k) => this.save.keeps[k.reel]),
       optFrom: this.optFrom,
       palette: this.save.palette,
       calm: this.calm,

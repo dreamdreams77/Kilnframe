@@ -238,6 +238,61 @@ export const LETTERS = [
       'If anything falls, catch it. Flat, the way I showed you.',
     ],
   },
+  // Ivo's notes: the director, who is filming the studio's last weeks (this film),
+  // slates a scene before each finale and says who's in it
+  {
+    id: 'boss_pugmill',
+    from: 'ivo',
+    title: 'SCENE: THE PUGMILL',
+    lines: [
+      "That's Mungo. M. bought it second-hand in 1974,",
+      "and nobody has oiled it since her hands went.",
+      'It thinks anything soft is clay waiting to be pugged. It means nothing by it.',
+      'Keep moving, show off now and then, and it falls back.',
+    ],
+  },
+  {
+    id: 'boss_director',
+    from: 'ivo',
+    title: 'SCENE: NIGHT CLASS',
+    lines: [
+      "We haven't met. I'm Ivo. I was fifteen when I first came to M.'s night class.",
+      "I'm filming the studio's last weeks, one frame at a time. This film.",
+      'I shout cues because she shouted them at me.',
+      "Hit your marks and I'll clap. Miss enough and so will the crowd, the other way.",
+    ],
+  },
+  {
+    id: 'boss_kiln',
+    from: 'ivo',
+    title: 'SCENE: THE LAST FIRING',
+    lines: [
+      'M. and her sister Iris built the great kiln by hand in 1971. Every brick.',
+      'Tonight it fires for the last time before the building is sold,',
+      "and I swear it knows.",
+      'Feed it pots. Stay low when it breathes out.',
+    ],
+  },
+  {
+    id: 'boss_caster',
+    from: 'ivo',
+    title: 'SCENE: THE CASTING ROOM',
+    lines: [
+      "The new owners brought in a slip-caster to copy M.'s pots for the show.",
+      '"Copies sell," they said. Its moulds come down hard on whatever is underneath.',
+      'Be the shape it asks for, and show it what the real thing looks like.',
+    ],
+  },
+  {
+    id: 'boss_gallery',
+    from: 'ivo',
+    title: 'SCENE: OPENING NIGHT',
+    lines: [
+      "The owners' men put the shelves up in an afternoon. I've seen them wobble.",
+      'Every pot up there was made in this room, over fifty years.',
+      'Half the town is downstairs. If anything falls, catch it. Flat.',
+    ],
+  },
   {
     id: 'end',
     lines: [
@@ -261,3 +316,24 @@ export function endLetter(look) {
     return [first, '', 'Yours came home with me. Round and steady: a pot that gets used.', gold || "It's on the kitchen table now, full of tea every morning.", 'That is the best thing a pot can be. Leave the light on for the cat.'];
   return [first, '', "I kept yours back. You're the best thing I ever made,", gold || 'and I barely made you. You did the rest, a frame at a time.', "There's a shelf by my window now. Leave the light on for the cat."];
 }
+
+// The potter's keepsakes, one left on the bench in each reel of the campaign.
+// Found together, they tell who M. was and how the studio came to this.
+export const KEEPSAKES = [
+  { reel: 1, name: 'A thumbprinted pot foot', line: 'Pressed into the foot of the first pot fired here: M.A. 1971, and a thumbprint about the size of Slip.' },
+  { reel: 2, name: 'A penny ticket', line: 'Opening day, the Ashby Studio, 1971. Admission: one penny. Tea: free.' },
+  { reel: 3, name: 'A pugmill manual', line: 'Inside the cover, in pencil: MUNGO. Bought second-hand, 1974. Do not feed after midnight.' },
+  { reel: 4, name: 'A night class register', line: "Night class, autumn 1990. First name on the list: Ivo, age 15. 'Talks too much. Good hands.'" },
+  { reel: 5, name: 'A teapot spout', line: 'All that came back out of Mungo in 1987. She kept it on the windowsill for thirty years.' },
+  { reel: 6, name: 'A film tin', line: "Ivo's first reel of film, 1993, labelled 'M. at the wheel'. He has been filming her ever since." },
+  { reel: 7, name: 'A photo of two sisters', line: 'Maud and Iris Ashby on top of the half-built kiln, brick dust to the elbows, 1971.' },
+  { reel: 8, name: 'A glaze recipe card', line: "Iris's tenmoku, in her hand. The last batch she mixed before she moved to the coast." },
+  { reel: 9, name: 'A wrist brace', line: "Maud's, from the year her hands stopped doing wheel work. Something is folded up inside it." },
+  { reel: 10, name: 'A drawing of a lump', line: "The paper from the brace: a lump of clay with two dots for eyes. Underneath: 'someone to carry on'." },
+  { reel: 11, name: "A letter from the bank", line: 'It says the building must be sold. Across it, in blue glaze, Maud has painted one word: NO.' },
+  { reel: 12, name: 'An invoice', line: "One casting machine, for copies to sell at the show. In the margin, in Maud's hand: 'Copies of what?'" },
+  { reel: 13, name: 'A cat collar', line: 'The studio cat\'s first collar. The tag says MUNGO TOO. Nobody admits to naming it.' },
+  { reel: 14, name: 'The guest book', line: "Page one of the gallery's guest book. Maud signed it 'the potter'. Ivo signed it 'the director, mostly'." },
+  { reel: 15, name: 'A key on a string', line: "The studio key. The tag, in Maud's hand: 'For whoever keeps the light on.'" },
+];
+export const keepsakeFor = (reel) => KEEPSAKES.find((k) => k.reel === reel) || null;

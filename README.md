@@ -343,6 +343,27 @@ fired that take, Slip rolls in to look, and the credits roll. The first time you
 plays after the credits (no spoilers here). It unlocks on the second page of the studio notebook, where
 **Watch it** plays it again.
 
+## The story
+
+Slip was made by **M.**, a potter whose hands won't do wheel work any more. Her letters between acts tell
+the outline: the studio is being sold, the great kiln fires one last time, and the new owners put on a
+show of everything ever fired there. Two more layers fill it in:
+
+- **Ivo's notes.** The Director is Ivo, who joined M.'s night class at fifteen and is filming the
+  studio's last weeks one frame at a time (this film). Before each finale, the first time you reach it,
+  he chalks the scene on a slate and says why that boss is there: Mungo the pugmill, unoiled since M.'s
+  hands went; his own night class; the great kiln M. and her sister Iris built in 1971; the new owners'
+  slip-caster, brought in to copy her pots; and the shelves their men put up in an afternoon. A tap
+  carries on.
+- **Keepsakes.** In each of the fifteen campaign reels one of the potter's keepsakes, a little parcel
+  in brown paper and string, sits on the bench. Land on it in any shape to pick it up (in the air you
+  pass over it). They're story only: no points, no effect on play, and the bench is laid out exactly as
+  before. Read them on the notebook's last page; together they tell who M. was (Maud Ashby), how the
+  studio began, where Ivo and the cat came from, and how she answered the bank. Find all fifteen and the
+  bonus scene ends a little differently. Daily takes and ghost races don't carry them.
+
+The credits now say whose film it is.
+
 ## The rehearsal
 
 On the title slate, **Rehearsal** is a short hand-built bench that teaches one thing at a time: rolling,
