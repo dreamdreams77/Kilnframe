@@ -813,7 +813,19 @@ Everything is drawn live on a canvas, with no image files:
   where they land, rising steam, glowing embers, glinting glaze shards, and gold sparks for fired pots.
 * **Motion is stepped** on Stop-motion film: the world slides on 24 fps poses after each shot,
   squash-and-stretch keys and particles run at 12 fps, and nothing glides. Smooth film, the default,
-  eases the same moves between those keys on every screen refresh.
+  eases the same moves between those keys on every screen refresh, and its camera follows Slip on a
+  soft spring that creeps on towards the next frame of bench while the shutter runs, so walking is one
+  glide that never stops dead between shots (see `docs/look/motion.png`).
+* **Wood and colour**: the bench is three worn honey-brown boards along the top and a dark bolted beam
+  along the front; the back wall and the studio floor get a colour grade baked in when they're made
+  (deeper shadows, richer colour, warmer light); the gallery's walls are a deep oxblood so the lit work
+  on them glows; every clay lump gets a form shadow underneath and a soft sheen where the light sits;
+  and the HUD panels are little walnut plaques.
+* **Cheap to draw**: things that never change from frame to frame (each frame of bench, the hearts,
+  the score, the heat cones, the tool icons, the cat, the HUD plaques) are drawn once into a picture and
+  copied after that, so a frame is a few dozen copies instead of hundreds of shapes. The flipbook copies
+  its picture once the camera has slowed, and a phone that keeps missing frames drops the sharpness a
+  step sooner. Before-and-after pictures are in `docs/look/`.
 * **Depth** comes from six layers moving at different speeds: the sky in the windows, a soft-focus back
   wall of shelves and the kiln, the studio floor with clay sacks, a wheel and ware boards, the bench,
   the action, and blurred out-of-focus clutter right against the lens.

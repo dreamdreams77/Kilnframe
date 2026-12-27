@@ -211,6 +211,20 @@ export function clayFill(g, tex, cx, cy, rx, ry, color, opts = {}) {
   gr.addColorStop(1, rgb(base, 0));
   g.fillStyle = gr;
   g.fillRect(cx - rx * 2, cy - ry * 2, rx * 4, ry * 4);
+  // form shadow: the underside turns away from the light and darkens, and the
+  // silhouette darkens a touch as it turns away from the camera, so every lump
+  // reads round and solid rather than cut out of card
+  const R = Math.max(rx, ry);
+  gr = g.createLinearGradient(0, cy - ry * 0.1, 0, cy + ry * 1.05);
+  gr.addColorStop(0, rgb(shade(base, -0.5), 0));
+  gr.addColorStop(1, rgb(shade(base, -0.55), 0.42));
+  g.fillStyle = gr;
+  g.fillRect(cx - rx * 2, cy - ry * 0.1, rx * 4, ry * 1.2);
+  gr = g.createRadialGradient(cx, cy, R * 0.78, cx, cy, R * 1.04);
+  gr.addColorStop(0, rgb(shade(base, -0.5), 0));
+  gr.addColorStop(1, rgb(shade(base, -0.5), 0.3));
+  g.fillStyle = gr;
+  g.fillRect(cx - rx * 2, cy - ry * 2, rx * 4, ry * 4);
   // fingerprints
   if (tex && texAlpha > 0) {
     g.globalAlpha = texAlpha;
@@ -307,8 +321,15 @@ export function clayFill(g, tex, cx, cy, rx, ry, color, opts = {}) {
     g.fillStyle = gr;
     g.fillRect(cx - rx * 2, cy - ry * 2, rx * 4, ry * 4);
   }
-  // wet glint
+  // wet glint: a broad soft sheen where the key light sits, then the sharp catch
   if (wet > 0.02) {
+    const sx2 = cx + light[0] * rx * 0.38;
+    const sy2 = cy + light[1] * ry * 0.48;
+    gr = g.createRadialGradient(sx2, sy2, 0, sx2, sy2, R * 0.55);
+    gr.addColorStop(0, `rgba(255,248,236,${(0.32 * wet).toFixed(3)})`);
+    gr.addColorStop(1, 'rgba(255,248,236,0)');
+    g.fillStyle = gr;
+    g.fillRect(cx - rx * 2, cy - ry * 2, rx * 4, ry * 4);
     g.fillStyle = `rgba(255,255,255,${(0.55 * wet).toFixed(3)})`;
     g.beginPath();
     g.ellipse(cx + light[0] * rx * 0.45, cy + light[1] * ry * 0.55, rx * 0.16, ry * 0.09, -0.5, 0, TAU);
@@ -552,9 +573,13 @@ export function themedWall(base, tex, theme) {
       g.fillRect(x - 6, 22, 5, 2);
     }
   } else {
-    // whitewash over everything but the windows
+    // gallery paint over everything but the windows: a deep warm oxblood, the
+    // way a gallery dresses its walls so the lit work on them glows
     g.globalCompositeOperation = 'source-atop';
-    g.fillStyle = 'rgba(244,240,232,0.62)';
+    const paint = g.createLinearGradient(0, 0, 0, WALL_H);
+    paint.addColorStop(0, 'rgba(92,40,36,0.84)');
+    paint.addColorStop(1, 'rgba(128,62,46,0.8)');
+    g.fillStyle = paint;
     g.fillRect(0, 0, WALL_W, WALL_H);
     g.globalCompositeOperation = 'source-over';
     // framed work hung in a line, each lit from above
@@ -976,5 +1001,44 @@ export function midLayer(tex) {
     }
     x += 40 + r() * 120;
   }
+  return c;
+}
+
+// A colour grade baked into a picture once, when it's made: more contrast,
+// richer colour, deeper shadows and a warm push, the way a lit miniature set
+// photographs. Done to the background layers so it costs nothing per frame.
+export function gradeCanvas(c, { contrast = 1.2, sat = 1.25, bright = 0.92, warm = 0.04, lift = 0 } = {}) {
+  const g = c.getContext('2d');
+  // where the pixels can't be read back, the picture just goes ungraded
+  let img;
+  try {
+    img = g.getImageData?.(0, 0, c.width, c.height);
+  } catch {
+    img = null;
+  }
+  const d = img?.data;
+  if (!d) return c;
+  // one lookup per channel value for the tone curve
+  const curve = new Float32Array(256);
+  for (let v = 0; v < 256; v++) {
+    const x = v / 255;
+    // an S curve: shadows down, highlights up, around the middle grey
+    const s = x < 0.5 ? 0.5 * Math.pow(2 * x, contrast) : 1 - 0.5 * Math.pow(2 * (1 - x), contrast);
+    curve[v] = lift + s * (1 - lift);
+  }
+  for (let i = 0; i < d.length; i += 4) {
+    if (!d[i + 3]) continue;
+    let r = curve[d[i]];
+    let gg = curve[d[i + 1]];
+    let b = curve[d[i + 2]];
+    const l = 0.3 * r + 0.59 * gg + 0.11 * b;
+    r = (l + (r - l) * sat) * bright * (1 + warm);
+    gg = (l + (gg - l) * sat) * bright;
+    b = (l + (b - l) * sat) * bright * (1 - warm * 1.5);
+    d[i] = r * 255;
+    d[i + 1] = gg * 255;
+    d[i + 2] = b * 255;
+  }
+  g.putImageData(img, 0, 0);
   return c;
 }
