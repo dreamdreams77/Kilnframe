@@ -27,6 +27,7 @@ import {
   SHOTS_PER_REEL,
   CAMPAIGN_REELS,
   APPLAUSE_MAX,
+  BOW_APPLAUSE,
   conditionInfo,
   blastAt,
   KILN_NEED,
@@ -740,6 +741,45 @@ export class View {
           this.pop(wx, FY - 200, e.fresh ? `NEW POSE +${e.pts}` : `POSE +${e.pts}`, '#ffe27a', now);
           if (e.fresh) this.burst(wx, FY - 120, 12, 'spark', '#ffe27a', now);
           break;
+        // the kinder ways past the bosses
+        case 'oil':
+          this.pop(wx, FY - 200, `OILED ${e.n}/3`, '#d9f08a', now);
+          this.burst(wx, FY - 20, 10, 'splash', '#c8b84a', now);
+          break;
+        case 'shim':
+          this.pop(wx, FY - 200, `SHIMMED ${e.n}/3`, '#ffe27a', now);
+          this.burst(wx, FY - 20, 8, 'dust', '#e8d8b8', now);
+          break;
+        case 'original':
+          this.pop(wx, FY - 230, `AN ORIGINAL ${e.n}/3`, '#ffe27a', now);
+          this.burst(wx, FY - 60, 10, 'spark', '#ffe27a', now);
+          break;
+        case 'copy':
+          this.pop(wx, FY - 230, 'ONLY A COPY: TRY ANOTHER SHAPE', '#efe6d6', now);
+          break;
+        case 'spared':
+          this.pop(wx, FY - 230, 'THE CASTER LIFTS IT FOR YOU', '#9fe8d8', now);
+          break;
+        case 'maudPot':
+          this.pop(wx, FY - 200, "M.'S POT: GET IT TO A WARE BOARD", '#ffd36a', now);
+          break;
+        case 'maudBroke':
+          this.pop(wx, FY - 260, "M.'S POT BROKE", SIG.danger, now + 0.2);
+          this.burst(wx, FY - 90, 14, 'shard', '#d8b48a', now);
+          break;
+        case 'bowMiss':
+          this.pop(wx, FY - 230, e.why === 'pose' ? 'NO BOW: IT WANTED FLAT' : 'NO BOW: NOT ENOUGH APPLAUSE', '#efe6d6', now);
+          break;
+        case 'friend': {
+          const NAME = { mungo: 'MUNGO PURRS', ivo: 'IVO TAKES A BOW TOO', kiln: "THE KILN TAKES M.'S POT", caster: 'THE CASTER IS WON OVER', town: 'THE SHELVES HOLD' };
+          this.pop(wx, FY - 300, `${NAME[e.who] || 'WON OVER'} +${e.pts}`, '#ffd36a', now + 0.1);
+          this.burst(wx, FY - 120, 18, 'spark', '#ffd36a', now);
+          this.friendT = now;
+          break;
+        }
+        case 'friendHelp':
+          if (e.who === 'mungo') this.pop(wx, FY - 270, 'MUNGO SAVED YOU SOME CLAY +1', '#d9f08a', now + 0.4);
+          break;
         case 'cast':
           this.pop(wx, FY - 230, `CAST +${e.pts}`, '#f3e7d3', now);
           this.burst(wx, FY - 60, 10, 'dust', '#efeae0', now);
@@ -773,7 +813,7 @@ export class View {
         }
         case 'can':
           this.canT = now;
-          this.pop(wx, FY - 290, e.why === 'perfect' ? 'FILM CAN (PERFECT POT)' : 'FILM CAN (S GRADE)', '#d8e8ff', now + 0.35);
+          this.pop(wx, FY - 290, e.why === 'perfect' ? 'FILM CAN (PERFECT POT)' : e.why === 'ivo' ? 'A FILM CAN FROM IVO' : 'FILM CAN (S GRADE)', '#d8e8ff', now + 0.35);
           break;
         case 'cansPaid':
           this.pop(wx, FY - 300, `UNUSED FILM +${e.pts}`, '#d8e8ff', now + 0.4);
@@ -1353,10 +1393,30 @@ export class View {
     if (!slate && !sideScene && s.caster) this.drawCasterRig(g, s, cam);
     if (!slate && !sideScene && s.gallery) this.drawGalleryShelf(g, s, cam, now, stop);
     if (!slate) this.drawPlayer(g, s, cam, now, stop, L);
+    // M.'s pot, held up on top of Slip on the way to a ware board
+    if (!slate && s.kiln?.carry && s.alive) this.drawMaudPot(g, PX - 2, (this.slipTop ?? FY - 60) + 6);
     if (!slate) this.drawGhost(g, s, now, stop);
     if (!slate) this.drawWhip(g, cam, now);
     if (!sideScene) this.drawTrack(g, s, cam, now, stop, 'front');
     if (!slate) this.drawPugmill(g, s, cam, now, stop);
+    // oiled and won over, Mungo purrs along behind
+    if (!slate && s.boss?.friend && this.pugGap != null) {
+      const mx = PX - 44 - this.pugGap * 20;
+      const t = this.smooth ? now : stop / 12;
+      for (let k = 0; k < 3; k++) {
+        const u = (t * 0.6 + k / 3) % 1;
+        g.globalAlpha = Math.sin(u * Math.PI) * 0.9;
+        heartPath(g, mx - 10 + k * 14 + Math.sin(u * 6 + k) * 6, FY - 170 - u * 60, 7);
+        g.fillStyle = '#ff9a8a';
+        g.fill();
+      }
+      g.globalAlpha = 1;
+      g.font = `bold 12px ${MONO}`;
+      g.textAlign = 'center';
+      g.fillStyle = '#d9f08a';
+      g.fillText('purr', mx + 4, FY - 158);
+      g.textAlign = 'left';
+    }
     this.drawParticles(g, cam, now);
     this.drawGrade(g, L);
     // the kiln burns with its own light and Ivo has his own lamp, so they sit
@@ -1743,12 +1803,13 @@ export class View {
         if (col.tile === T.ROPE) this.drawRopeRig(g, s, cx, i, now);
         if (col.tile === T.VAT) this.drawVat(g, cx, i, stop);
         if (col.tile === T.SPOT) this.drawSpot(g, cx, i, stop, i === s.pos);
-        if (col.fall && s.gallery && (i > s.pos || (i === s.pos && p < 1))) this.drawFallShadow(g, cx, i - s.pos, stop);
+        if (col.fall && s.gallery && !s.gallery.steady && (i > s.pos || (i === s.pos && p < 1))) this.drawFallShadow(g, cx, i - s.pos, stop);
         if (col.tile === T.SLOT) this.drawSlotPiers(g, cx, i);
         if (col.tile === T.BEETLE && !col.dead && !col.fled) this.drawMeetMark(g, s, i, cx);
         if (col.cue) this.drawCue(g, s, col, cx, i, stop);
         if (col.item) this.drawItem(g, s, col, cx, i, stop);
         if (col.keep && s.story) this.drawKeepOnBench(g, cx, i, stop);
+        if (col.kind && s.kindWays) this.drawKind(g, s, col, cx, i, stop);
         if (isNext && s.alive) this.drawNextMarker(g, cx, stop);
       } else {
         if (col.tile === T.PRESS) this.drawPress(g, cx, i, ph, prevPh, nextPh, p, stop);
@@ -1756,9 +1817,9 @@ export class View {
         if (col.tile === T.VENT) this.drawFlame(g, cx, i, ph, nextPh, stop);
         if (col.tile === T.TRIM) this.drawTrim(g, cx, i, ph, prevPh, nextPh, p);
         if (col.tile === T.SLOT) this.drawSlot(g, cx, i);
-        if (col.mould && s.caster && i >= s.pos - 1 && i <= s.pos + 6) this.drawMould(g, s, col, cx, i, p, stop);
+        if ((col.mould || (col.kind === 'blank' && s.kindWays)) && s.caster && i >= s.pos - 1 && i <= s.pos + 6) this.drawMould(g, s, col, cx, i, p, stop);
         // the pot keeps falling until it meets Slip, rather than vanishing as the shot fires
-        if (col.fall && s.gallery && i <= s.pos + 2 && (i > s.pos || (i === s.pos && p < 1))) this.drawFallingPot(g, cx, i - s.pos, i, p);
+        if (col.fall && s.gallery && !s.gallery.steady && i <= s.pos + 2 && (i > s.pos || (i === s.pos && p < 1))) this.drawFallingPot(g, cx, i - s.pos, i, p);
       }
       g.restore();
     }
@@ -2154,7 +2215,7 @@ export class View {
     }
     // the plaster mould, drawn once for each shape: two halves keyed together,
     // strapped with steel, its cavity cut to the shape it asks for
-    const shape = col.mould;
+    const shape = col.mould || 'blank';
     this.tile(g, `mould|${shape}`, cx - 48, y - 4, 96, plateH + 12, (cg) => {
       const ox = 48;
       const oy = 4;
@@ -2188,6 +2249,7 @@ export class View {
       if (shape === 'ball') cg.arc(ox, my, 18, 0, TAU);
       else if (shape === 'flat') cg.ellipse(ox, my + 8, 34, 9, 0, 0, TAU);
       else if (shape === 'coil') cg.ellipse(ox, my + 12, 40, 6, 0, 0, TAU);
+      else if (shape === 'blank') cg.rect(ox - 30, my + 12, 60, 3); // nothing cut in it yet: only a scored line
       else for (let k = 0; k < 3; k++) cg.ellipse(ox, my + 16 - k * 14, 14, 6, 0, 0, TAU);
       const cv = cg.createLinearGradient(0, my - 20, 0, my + 20);
       cv.addColorStop(0, '#1e1816');
@@ -2208,6 +2270,11 @@ export class View {
       cg.font = `bold 10px ${MONO}`;
       cg.textAlign = 'center';
       cg.fillText(shape === 'spring' ? 'LEAP' : shape.toUpperCase(), ox, oy + 14);
+      if (shape === 'blank') {
+        cg.fillStyle = '#8a7a68';
+        cg.font = `bold 26px ${ROUND}`;
+        cg.fillText('?', ox, oy + plateH / 2 + 8);
+      }
     });
     // a drip of slip from the pour hole
     if (!this.calm && ahead >= 1) {
@@ -2225,7 +2292,7 @@ export class View {
       g.fillStyle = (stop >> 1) % 2 ? SIG.warn : 'rgba(255,255,255,0.4)';
       g.font = `bold 12px ${MONO}`;
       g.textAlign = 'center';
-      g.fillText('MOULD', cx, BENCH_FRONT + 20);
+      g.fillText(col.mould ? 'MOULD' : 'BLANK MOULD', cx, BENCH_FRONT + 20);
       g.textAlign = 'left';
     }
   }
@@ -2280,7 +2347,8 @@ export class View {
     const first = Math.floor(cam) - 3;
     const last = Math.ceil(cam) + 9;
     const y = STRIP + 66;
-    const wob = this.calm ? 0 : this.smooth ? Math.sin(now * 2.2) * 0.6 : ((stop >> 3) % 2) * 0.6;
+    const steady = !!s.gallery?.steady;
+    const wob = this.calm || steady ? 0 : this.smooth ? Math.sin(now * 2.2) * 0.6 : ((stop >> 3) % 2) * 0.6;
     g.save();
     g.translate(0, wob);
     for (let i = first; i <= last; i++) {
@@ -2319,7 +2387,8 @@ export class View {
       const ahead = i - s.pos;
       if (col.fall && ahead >= 3 && ahead <= 7) {
         // the pot that will fall, teetering on the front edge
-        const tilt = (ahead <= 4 ? 0.26 : 0.1) * (this.calm ? 0.4 : 1) * (this.smooth ? Math.sin(now * 7 + i) : (stop >> 1) % 2 ? 1 : -1);
+        // (once the shelves are shimmed, it stays put)
+        const tilt = steady ? 0 : (ahead <= 4 ? 0.26 : 0.1) * (this.calm ? 0.4 : 1) * (this.smooth ? Math.sin(now * 7 + i) : (stop >> 1) % 2 ? 1 : -1);
         g.save();
         g.translate(x + CW / 2, y);
         g.rotate(tilt);
@@ -2696,6 +2765,175 @@ export class View {
       g.fillRect(cx + 26, FY - 34 - bob, 8, 1.5);
       g.fillRect(cx + 29.25, FY - 37.5 - bob, 1.5, 8);
     }
+  }
+
+  // The kinder ways past the bosses, on the bench: an oil can for Mungo, Ivo's
+  // last cue card, M.'s pot, and chalk marks where a coil will shim the shelves.
+  // (A blank mould is drawn with the other moulds.)
+  drawKind(g, s, col, cx, i, stop) {
+    const bob = this.smooth ? Math.sin(this.lastNow * 2.6 + i) * 2 : ((stop >> 2) % 2) * 2;
+    if (col.kind === 'oil' && s.boss && !col.took) {
+      this.tile(g, 'kind|oil', cx - 22, FY - 54, 44, 54, (cg) => {
+        // a dented tin oil can with a long spout
+        const x = 22;
+        const y = 54;
+        cg.fillStyle = 'rgba(0,0,0,0.25)';
+        cg.beginPath();
+        cg.ellipse(x, y - 2, 15, 3.5, 0, 0, TAU);
+        cg.fill();
+        const gr = cg.createLinearGradient(x - 13, 0, x + 13, 0);
+        gr.addColorStop(0, '#5f7a2c');
+        gr.addColorStop(0.45, '#9fbf4c');
+        gr.addColorStop(1, '#3f5420');
+        cg.fillStyle = gr;
+        cg.beginPath();
+        cg.moveTo(x - 13, y - 3);
+        cg.lineTo(x - 13, y - 26);
+        cg.quadraticCurveTo(x, y - 36, x + 13, y - 26);
+        cg.lineTo(x + 13, y - 3);
+        cg.closePath();
+        cg.fill();
+        cg.strokeStyle = 'rgba(30,40,12,0.7)';
+        cg.lineWidth = 1;
+        cg.stroke();
+        // the spout and a bead of oil
+        cg.strokeStyle = '#7a8a8e';
+        cg.lineWidth = 3;
+        cg.beginPath();
+        cg.moveTo(x + 2, y - 32);
+        cg.lineTo(x + 16, y - 48);
+        cg.stroke();
+        cg.fillStyle = '#e8c84a';
+        cg.beginPath();
+        cg.arc(x + 17, y - 46, 2.2, 0, TAU);
+        cg.fill();
+        // a paper label
+        cg.fillStyle = '#efe2c0';
+        cg.fillRect(x - 10, y - 22, 20, 11);
+        cg.fillStyle = '#4a3a20';
+        cg.font = `bold 8px ${MONO}`;
+        cg.textAlign = 'center';
+        cg.fillText('OIL', x, y - 13.5);
+        cg.fillStyle = 'rgba(255,255,255,0.5)';
+        cg.fillRect(x - 8, y - 30, 3, 24);
+      });
+      this.chalkNote(g, cx, 'BALL', i, stop);
+    } else if (col.kind === 'maud' && s.kiln && !col.took) {
+      // M.'s pot: small and bisque-pale, her initials on it, with a warm glow round it
+      const y = FY - 4 - bob;
+      const glow = g.createRadialGradient(cx, y - 24, 4, cx, y - 24, 46);
+      glow.addColorStop(0, 'rgba(255,214,120,0.45)');
+      glow.addColorStop(1, 'rgba(255,214,120,0)');
+      g.fillStyle = glow;
+      g.fillRect(cx - 40, y - 58, 80, 80);
+      castShadow(g, cx, FY, 14, 30, this.L.key, 0.25);
+      this.drawMaudPot(g, cx, y);
+      this.chalkNote(g, cx, 'FLAT', i, stop);
+    } else if (col.kind === 'bow' && s.director && !col.took) {
+      this.drawBowCard(g, s, cx, i, stop);
+    } else if (col.kind === 'shim' && s.gallery) {
+      // chalk marks on the bench: an arrow up to the shelf, and a coil
+      g.save();
+      g.globalAlpha = col.took ? 0.35 : 0.9;
+      g.strokeStyle = '#f3ead8';
+      g.lineWidth = 2.5;
+      g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(cx, FY - 6);
+      g.lineTo(cx, FY - 150);
+      g.stroke();
+      // dashes on up the wall to the shelf's foot
+      g.setLineDash([6, 8]);
+      g.globalAlpha *= 0.6;
+      g.beginPath();
+      g.moveTo(cx, FY - 150);
+      g.lineTo(cx, STRIP + 84);
+      g.stroke();
+      g.setLineDash([]);
+      g.beginPath();
+      g.moveTo(cx - 9, STRIP + 96);
+      g.lineTo(cx, STRIP + 84);
+      g.lineTo(cx + 9, STRIP + 96);
+      g.stroke();
+      g.setLineDash([5, 5]);
+      g.beginPath();
+      g.ellipse(cx, FY - 4, 26, 5, 0, 0, TAU);
+      g.stroke();
+      g.setLineDash([]);
+      g.restore();
+      if (!col.took) this.chalkNote(g, cx, 'COIL: SHIM', i, stop, FY - 40);
+      else {
+        // the shim, pressed in under the shelf's foot
+        g.fillStyle = this.clayColor({ heat: 20 });
+        g.beginPath();
+        g.ellipse(cx, STRIP + 74, 18, 4, 0, 0, TAU);
+        g.fill();
+      }
+    }
+  }
+
+  // a chalked word on the bench's front edge, saying which shape does it
+  chalkNote(g, cx, text, i, stop, y = FY - 74) {
+    g.font = `bold 11px ${MONO}`;
+    g.textAlign = 'center';
+    const w = g.measureText(text).width + 12;
+    g.fillStyle = 'rgba(30,22,18,0.55)';
+    g.beginPath();
+    roundRectPath(g, cx - w / 2, y - 12, w, 17, 5);
+    g.fill();
+    g.fillStyle = (stop >> 2) % 2 ? '#ffe9a8' : '#f3ead8';
+    g.fillText(text, cx, y);
+    g.textAlign = 'left';
+  }
+
+  drawMaudPot(g, x, y) {
+    this.tile(g, 'kind|maud', x - 22, y - 50, 44, 52, (cg) => {
+      // her own glaze, tenmoku-dark with a honey rim, and her initials scratched in
+      firedPot(cg, this.tex, 22, 50, 42, 32, '#6a3a22', true, 21);
+      cg.fillStyle = '#f0c070';
+      cg.font = `bold 9px ${MONO}`;
+      cg.textAlign = 'center';
+      cg.fillText('M.A.', 22, 36);
+    });
+  }
+
+  // Ivo's last cue card: BOW
+  drawBowCard(g, s, cx, i, stop) {
+    const past = i <= s.pos;
+    const y = FY - 196 + ((stop >> 2) % 2) * 2;
+    g.save();
+    g.globalAlpha = past ? 0.35 : 1;
+    g.strokeStyle = '#6b4a35';
+    g.lineWidth = 4;
+    g.beginPath();
+    g.moveTo(cx, y + 28);
+    g.lineTo(cx, BENCH_BACK + 4);
+    g.stroke();
+    g.beginPath();
+    roundRectPath(g, cx - 30, y - 26, 60, 56, 6);
+    clayFill(g, this.tex, cx, y + 2, 30, 28, '#4a3a2a', { wet: 0, texAlpha: 0.12, seed: i, light: [0.5, -0.8] });
+    g.strokeStyle = '#ffd36a';
+    g.lineWidth = 2.5;
+    g.beginPath();
+    roundRectPath(g, cx - 30, y - 26, 60, 56, 6);
+    g.stroke();
+    // a little bowing figure in chalk
+    g.strokeStyle = '#efe6d6';
+    g.fillStyle = '#efe6d6';
+    g.lineWidth = 3;
+    g.beginPath();
+    g.ellipse(cx, y + 14, 18, 5, 0, 0, TAU);
+    g.fill();
+    g.beginPath();
+    g.arc(cx - 10, y + 2, 5, 0, TAU);
+    g.fill();
+    g.font = `bold 10px ${MONO}`;
+    g.textAlign = 'center';
+    g.fillStyle = '#ffd36a';
+    g.fillText('BOW', cx, y - 12);
+    g.textAlign = 'left';
+    g.restore();
+    this.chalkNote(g, cx, 'FLAT', i, stop, FY - 30);
   }
 
   drawItem(g, s, col, cx, i, stop) {
@@ -3248,13 +3486,16 @@ export class View {
     }
 
     if (s.rope !== null && s.rope !== undefined && s.inAir) {
+      this.slipTop = groundY - h - R * 1.2;
       this.drawHanging(g, s, x, groundY - h, R, color, wet, rim, boil, L, hurt, look, now, stop);
     } else if (form === 'spring' || (this.morph && this.morph.key === 'takeoff')) {
+      this.slipTop = groundY - h + sink - R * 2 * by;
       this.drawCoil(g, x, groundY - h + sink, R, by, color, wet, rim, boil, L, hurt, look);
     } else {
       // a ball stands up on two stubby legs, so it sits a little off the bench
       const legs = form === 'ball' && !(this.morph && this.morph.key === 'hurt');
       const cy = groundY - ry + sink - (legs ? R * 0.34 : 0);
+      this.slipTop = cy - ry * 0.9;
       // the run cycle: one stride per half frame of travel, as big as the walk is quick
       let phase = 0;
       let amp = 0;
@@ -4166,6 +4407,8 @@ export class View {
       if (b === 'applause') this.drawApplause(g, s, stop, H - 58, x);
       if (b === 'firing') this.drawFiringBar(g, s, H - 58, x);
       if (b === 'caster' || b === 'gallery') this.drawBossBar(g, s, b, H - 58, x);
+      // on a campaign take, how the kinder way past this boss is going
+      if (s.kindWays && bars.length === 1) this.drawKindTag(g, s, b, H - 58, x - 192, stop);
     });
     if (bars.length && lateIn(s.pos) && ui.mode !== 'leader') {
       g.textAlign = 'center';
@@ -5324,6 +5567,56 @@ export class View {
     g.textAlign = 'left';
   }
 
+  // A small plaque beside the boss bar: the kinder way past this boss, and how far along it is.
+  drawKindTag(g, s, b, y, x, stop) {
+    const fr = (who) => s.friends?.includes(who);
+    let label;
+    let pips = null;
+    let won = false;
+    let note = null;
+    if (b === 'pug') {
+      won = fr('mungo');
+      label = won ? 'MUNGO: A FRIEND' : 'OIL MUNGO';
+      pips = [s.boss.oil || 0, 3];
+    } else if (b === 'applause') {
+      won = fr('ivo');
+      const ok = s.director.applause >= BOW_APPLAUSE;
+      label = won ? 'IVO: A FRIEND' : 'BOW AT THE END';
+      if (!won) note = ok ? 'the house is with you' : `needs ${BOW_APPLAUSE} applause`;
+    } else if (b === 'firing') {
+      won = fr('kiln');
+      const m = s.kiln.maud;
+      label = won ? 'THE KILN: A FRIEND' : m === 'carried' ? "M.'S POT: TO A BOARD" : m === 'broken' ? "M.'S POT BROKE" : "FIND M.'S POT";
+    } else if (b === 'caster') {
+      won = fr('caster');
+      label = won ? 'THE CASTER: A FRIEND' : 'ORIGINALS';
+      pips = [(s.caster.originals || []).length, 3];
+    } else if (b === 'gallery') {
+      won = fr('town');
+      label = won ? 'THE SHELVES HOLD' : 'SHIM THE SHELVES';
+      pips = [s.gallery.shims || 0, 3];
+    }
+    if (!label) return;
+    plaque(g, x, y, 184, 30, 8, 0.6);
+    g.font = `bold 11px ${MONO}`;
+    const fresh = this.lastNow - (this.friendT ?? -9) < 1.2;
+    g.fillStyle = won ? (fresh && stop % 2 ? '#ffffff' : '#ffd36a') : '#d9cdb4';
+    g.fillText(label, x + 10, y + (note ? 14 : 19));
+    if (note) {
+      g.font = `10px ${MONO}`;
+      g.fillStyle = s.director.applause >= BOW_APPLAUSE ? SIG.safe : 'rgba(239,230,214,0.6)';
+      g.fillText(note, x + 10, y + 26);
+    }
+    if (pips && !won) {
+      for (let k = 0; k < pips[1]; k++) {
+        g.fillStyle = k < pips[0] ? '#ffd36a' : 'rgba(255,255,255,0.15)';
+        g.beginPath();
+        g.arc(x + 146 + k * 13, y + 15, 4.5, 0, TAU);
+        g.fill();
+      }
+    }
+  }
+
   drawFiringBar(g, s, y = H - 58, x = W / 2 - 150) {
     const k = s.kiln;
     plaque(g, x, y, 300, 30, 8, 0.6);
@@ -5934,11 +6227,12 @@ export class View {
     const left = SHOTS_PER_REEL - (s.step % SHOTS_PER_REEL);
     plaque(g, x, y, 300, 30, 8, 0.6);
     g.font = `bold 12px ${MONO}`;
-    g.fillStyle = s.boss.gap < 2 && stop % 2 ? '#ffffff' : '#ff7a5a';
-    g.fillText('PUGMILL', x + 10, y + 19);
+    const friend = !!s.boss.friend;
+    g.fillStyle = friend ? '#d9f08a' : s.boss.gap < 2 && stop % 2 ? '#ffffff' : '#ff7a5a';
+    g.fillText(friend ? 'MUNGO' : 'PUGMILL', x + 10, y + 19);
     for (let k = 0; k < PUG_MAX; k++) {
       const on = k < Math.ceil(s.boss.gap);
-      g.fillStyle = on ? (s.boss.gap < 2 ? SIG.danger : s.boss.gap < 4 ? SIG.warn : SIG.safe) : 'rgba(255,255,255,0.12)';
+      g.fillStyle = friend ? 'rgba(217,240,138,0.55)' : on ? (s.boss.gap < 2 ? SIG.danger : s.boss.gap < 4 ? SIG.warn : SIG.safe) : 'rgba(255,255,255,0.12)';
       g.fillRect(x + 76 + k * 14, y + 9, 10, 12);
     }
     g.textAlign = 'right';

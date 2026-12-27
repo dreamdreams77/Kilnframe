@@ -336,6 +336,31 @@ and then a pot topples off; its shadow and a CATCH warning show the frame before
 catch it on your clay (`70 × act`), or **coil** out of the way (no pellet, but the pot smashes). Anything
 else and the pot lands on you for a pellet. Save the whole show (catch every pot) for `1,200 × act`.
 
+### Kinder ways past the bosses
+
+On a campaign take every boss can also be won over, by anyone paying attention.
+Each one is marked on the bench, and a short hint explains it the first time it
+comes into view:
+
+- **Mungo the pugmill:** three oil cans lie on the bench. Roll over each one as a
+  BALL. Oiled three times, it stops chasing and purrs along behind you.
+- **Ivo the director:** his last cue card says BOW. Keep the applause at 3 or
+  more and go FLAT on it.
+- **The great kiln:** M.'s pot sits on the bench. Lift it FLAT and fire it on a
+  ware board without taking a knock on the way.
+- **The slip-caster:** three moulds come down blank. Be a different shape under
+  each one; it only casts originals after that, and lifts its moulds for you.
+- **The falling gallery:** go COIL on three chalk marks to shim the shelves.
+  Once they hold, no more pots fall.
+
+A boss won over helps for the rest of the take: Mungo saves a pellet of clay
+for you as each act begins, Ivo hands you a film can at each later finale, the
+kiln fires perfect pots 4 degrees cooler, and the caster gives you one more
+pellet of clay. The potter's last letter mentions who you won over, and winning
+over all five changes what happens to the studio. The kinder ways are only on a
+campaign take, so the daily and weekly benches, the encore and Overtime are as
+they were.
+
 ### The ending
 
 Finish reel 15 and the campaign closes with a scene: the kiln door swings open on shelves of every pot you

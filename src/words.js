@@ -185,6 +185,19 @@ export const HELP = [
       'YOUR MASTERPIECE: each campaign reel adds a band to a pot of your own.',
     ],
   },
+  {
+    title: 'Kinder ways past the bosses',
+    lines: [
+      'On a campaign take every boss can be won over, if you pay attention.',
+      'MUNGO: three oil cans lie on the bench. Roll over each one as a BALL.',
+      "IVO: keep the applause at 3 or more, then go FLAT on his last cue, BOW.",
+      "THE KILN: lift M.'s pot FLAT and fire it on a ware board without a knock.",
+      'THE CASTER: three blank moulds. Be a different shape under each.',
+      'THE SHELVES: go COIL on the three chalk marks to shim them.',
+      'A boss won over helps for the rest of the take, and the potter hears',
+      'about it in her last letter. Win over all five and see what happens.',
+    ],
+  },
 ];
 
 // Letters from the potter who made Slip, left on the bench between acts.
@@ -307,14 +320,39 @@ export const LETTERS = [
 
 // The last letter, as your masterpiece came out of the campaign: tall and wild,
 // round and everyday, or somewhere in between. Cracks mended in gold get a line.
-export function endLetter(look) {
+export function endLetter(look, friends = []) {
   const first = "The doors are shut and the gallery's dark. Every pot went home with someone.";
   const gold = look?.gold ? "Your cracks are mended in gold now. They're the best part." : null;
+  let lines;
   if (look?.ending === 'gallery')
-    return [first, '', 'Except yours. The gallery kept it for the front window: tall, a bit wild,', gold || 'reaching for the lamp. People stop in the street to look.', "I told them it isn't for sale. Leave the light on for the cat."];
-  if (look?.ending === 'table')
-    return [first, '', 'Yours came home with me. Round and steady: a pot that gets used.', gold || "It's on the kitchen table now, full of tea every morning.", 'That is the best thing a pot can be. Leave the light on for the cat.'];
-  return [first, '', "I kept yours back. You're the best thing I ever made,", gold || 'and I barely made you. You did the rest, a frame at a time.', "There's a shelf by my window now. Leave the light on for the cat."];
+    lines = [first, '', 'Except yours. The gallery kept it for the front window: tall, a bit wild,', gold || 'reaching for the lamp. People stop in the street to look.', "I told them it isn't for sale. Leave the light on for the cat."];
+  else if (look?.ending === 'table')
+    lines = [first, '', 'Yours came home with me. Round and steady: a pot that gets used.', gold || "It's on the kitchen table now, full of tea every morning.", 'That is the best thing a pot can be. Leave the light on for the cat.'];
+  else lines = [first, '', "I kept yours back. You're the best thing I ever made,", gold || 'and I barely made you. You did the rest, a frame at a time.', "There's a shelf by my window now. Leave the light on for the cat."];
+  // the bosses you won over the kinder way get a line before the sign-off
+  const fr = friendsLine(friends);
+  if (fr) lines.splice(lines.length - 1, 0, fr);
+  return lines;
+}
+
+// One line for the last letter about the bosses won over. All five changes the
+// studio's fate: the owners see Ivo's film and keep it open.
+const FRIEND_LINES = {
+  mungo: 'Mungo purrs when anyone walks past now. You did that.',
+  ivo: 'Ivo says the bow at the end of night class is the best shot in his film.',
+  kiln: "My pot came out of the great kiln whole. It's by my bed.",
+  caster: 'The slip-caster only casts originals now. Mostly you.',
+  town: 'The shelves you steadied are still up. So is half the town.',
+};
+const FRIEND_SHORT = { mungo: 'Mungo', ivo: 'Ivo', kiln: 'the great kiln', caster: 'the slip-caster', town: 'the town' };
+export function friendsLine(friends = []) {
+  const fr = ['mungo', 'ivo', 'kiln', 'caster', 'town'].filter((f) => friends.includes(f));
+  if (fr.length === 5) return "Ivo showed the new owners his film. They're keeping the studio open.";
+  if (fr.length === 1) return FRIEND_LINES[fr[0]];
+  if (!fr.length) return null;
+  const names = fr.map((f) => FRIEND_SHORT[f]);
+  const list = names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
+  return `${list[0].toUpperCase()}${list.slice(1)} all took to you. So did I.`;
 }
 
 // The potter's keepsakes, one left on the bench in each reel of the campaign.

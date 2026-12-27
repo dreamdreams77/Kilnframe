@@ -43,6 +43,8 @@ import {
   pieceLook,
   PIECE_NAMES,
   finaleKind,
+  FRIEND_NAMES,
+  FRIEND_HELP,
 } from './rules.js';
 import { newGhost, recordShot, unrecordShot, ghostCode, parseGhost, ghostScore, ghostForm, ghostStart } from './ghost.js';
 import { HELP, LETTERS, endLetter, KEEPSAKES, keepsakeFor } from './words.js';
@@ -203,7 +205,18 @@ export const GOALS = [
   { id: 'puzzle', text: 'Solve a puzzle bench', coins: 5, end: (s) => s.cause === 'solved' },
   { id: 'puzzleGold', text: 'Solve every puzzle bench in par', coins: 30, save: (sv) => PUZZLES.every((p) => sv.puzzles?.[p.id] === 'gold') },
   { id: 'masterpiece', text: 'Fire your masterpiece', coins: 20, save: (sv) => (sv.shelf || []).length >= 1 },
+  { id: 'friend', text: 'Win a boss over the kinder way', coins: 15, take: (s) => (s.friends || []).length >= 1 },
+  { id: 'friends5', text: 'Win over all five bosses in one campaign', coins: 40, take: (s) => (s.friends || []).length >= 5 },
 ];
+
+// The one hint for each kinder way past a boss, shown the first time it comes into view.
+export const KIND_TIPS = {
+  oil: ['Oil cans for Mungo', 'roll over each one as a BALL: oil it three times and it stops chasing'],
+  bow: ["Ivo's last cue card: BOW", 'keep the applause at 3 or more, then go FLAT on it'],
+  maud: ["M.'s pot", 'lift it FLAT, then fire it on a ware board without taking a knock'],
+  blank: ['A blank mould', 'be a different shape under each of the three: show it originals'],
+  shim: ['A wobbly shelf', 'go COIL on the chalk marks: three shims and the shelves hold'],
+};
 
 // one seed a day, the same for everyone who plays that day
 export function dailySeed(date) {
@@ -411,6 +424,8 @@ export class Game {
     if (typeof s.letters !== 'object' || !s.letters) s.letters = {};
     if (typeof s.bench !== 'string') s.bench = STARTER_BENCH;
     if (typeof s.puzzles !== 'object' || !s.puzzles) s.puzzles = {};
+    // the kinder ways past the bosses already taught (one hint each, the first time)
+    s.kindSeen = Object.fromEntries(Object.entries(s.kindSeen && typeof s.kindSeen === 'object' ? s.kindSeen : {}).filter(([k, v]) => v === true && KIND_TIPS[k]));
     s.keeps = Object.fromEntries(Object.entries(s.keeps && typeof s.keeps === 'object' ? s.keeps : {}).filter(([k, v]) => v === true && KEEPSAKES.some((x) => String(x.reel) === k)));
     s.sides = Object.fromEntries(Object.entries(s.sides && typeof s.sides === 'object' ? s.sides : {}).filter(([k, v]) => SIDES.some((x) => x.id === k) && Number.isFinite(v)));
     const okPiece = (p) => p && typeof p === 'object' && Array.isArray(p.bands) && p.bands.every((b) => ['ball', 'flat', 'spring', 'coil'].includes(b?.form));
@@ -1447,12 +1462,25 @@ export class Game {
           this.persist();
         }
       }
+      if (e.k === 'friend' && !s.cut) this.toast(`${FRIEND_NAMES[e.who][0].toUpperCase()}${FRIEND_NAMES[e.who].slice(1)} is won over`, FRIEND_HELP[e.who]);
       if (e.k === 'reel' && s.mode === 'campaign') {
         const act = actOf(e.reel);
         if (act > this.save.act) {
           this.save.act = act;
           this.toast(`${ACTS[act - 1].name} unlocked`, 'you can start a take from here now');
           unlocks = true;
+        }
+      }
+    }
+    // the first time a kinder way past a boss comes into view: one short hint
+    if (s.kindWays && s.alive) {
+      for (let k = 1; k <= 5; k++) {
+        const c = s.cols[s.pos + k];
+        if (c?.kind && !c.took && !this.save.kindSeen[c.kind]) {
+          this.save.kindSeen[c.kind] = true;
+          this.toast(...KIND_TIPS[c.kind]);
+          this.persist();
+          break;
         }
       }
     }
@@ -1516,6 +1544,12 @@ export class Game {
     const s = this.run;
     const a = advise(s);
     const next = s.cols[s.pos + 1] || {};
+    // the kinder ways past the bosses: the bot takes them when that shape is safe
+    if (next.kind && !next.took && s.kindWays) {
+      const used = s.caster?.originals || [];
+      const want = next.kind === 'blank' ? ['flat', 'coil', 'ball', 'spring'].find((f) => !used.includes(f) && (!a?.need || a.safe.includes(f))) : { oil: 'ball', maud: 'flat', bow: 'flat', shim: 'coil' }[next.kind];
+      if (want && (!a?.need || a.safe.includes(want))) return want;
+    }
     if (a && a.need) {
       // keep the shape you're in if it works (no needless reshaping), else the hint's
       if (a.safe.includes(s.form) && s.form !== 'spring') return s.form;
@@ -1523,7 +1557,7 @@ export class Game {
       return a.safe[0];
     }
     // nothing in the way: fire a pot when hot, drink when hot, otherwise roll
-    if (next.tile === 'board' && s.heat > 45) return 'flat';
+    if (next.tile === 'board' && (s.heat > 45 || s.kiln?.carry)) return 'flat';
     if (s.heat > 70 && next.item === 'drop') return 'flat';
     return s.form === 'coil' ? 'ball' : s.form === 'spring' ? 'ball' : s.form || 'ball';
   }
@@ -1592,7 +1626,7 @@ export class Game {
   // the letter on show; the last one follows how your masterpiece came out
   letterNow() {
     const lt = { ...LETTERS.find((l) => l.id === this.letter.id), at: this.letter.at };
-    if (lt.id === 'end' && this.run?.piece?.bands.length) lt.lines = endLetter(pieceLook(this.run.piece));
+    if (lt.id === 'end' && this.run?.piece?.bands.length) lt.lines = endLetter(pieceLook(this.run.piece), this.run.friends || []);
     return lt;
   }
 

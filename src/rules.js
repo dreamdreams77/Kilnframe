@@ -202,6 +202,39 @@ export const castBonus = (reel, missed) => (missed === 0 ? 1200 * actOf(reel) : 
 export const catchPay = (reel) => 70 * actOf(reel);
 export const showBonus = (reel, smashed) => (smashed === 0 ? 1200 * actOf(reel) : 0);
 export const hasPugmill = (reel, mode) => bossesOf(reel, mode).includes('pugmill');
+
+// ------------------------------------------------------------------ winning bosses over
+
+// On a campaign take each boss has a kinder way past, for anyone paying attention:
+//   Mungo the pugmill   three oil cans lie on the bench: roll over each as a BALL
+//   Ivo the director    keep the applause at 3 or more and go FLAT on the BOW card
+//   the great kiln      pick up M.'s pot (FLAT), carry it unhurt to a ware board
+//   the slip-caster     three moulds come down blank: give each a different shape
+//   the gallery         go COIL on three chalk marks to shim the wobbling shelves
+// A boss won over is a friend for the rest of the take, helps a little from then
+// on, and changes the potter's last letter.
+export const FRIENDS = { pugmill: 'mungo', director: 'ivo', kiln: 'kiln', caster: 'caster', gallery: 'town' };
+export const FRIEND_ORDER = ['mungo', 'ivo', 'kiln', 'caster', 'town'];
+export const FRIEND_NAMES = { mungo: 'Mungo', ivo: 'Ivo', kiln: 'the great kiln', caster: 'the slip-caster', town: 'the town' };
+export const FRIEND_HELP = {
+  mungo: 'a pellet of clay back as each act begins',
+  ivo: 'a film can at the start of each later finale',
+  kiln: 'perfect pots need 4 degrees less',
+  caster: 'one more pellet of clay for the rest of the take',
+  town: 'the shelves stay up',
+};
+export const OIL_AT = [7, 17, 27];
+export const SHIM_AT = [8, 19, 29];
+export const MAUD_AT = 7;
+export const BOW_FROM = 40;
+export const KIND_SPAN = 9; // each is put on the first plain frame of this many
+export const BLANK_AT = [9, 19, 29];
+export const OILS = 3;
+export const SHIMS = 3;
+export const ORIGINALS = 3;
+export const BOW_APPLAUSE = 3;
+export const hasFriend = (s, who) => !!s.friends?.includes(who);
+export const friendPay = (reel) => 400 * actOf(reel);
 export const hasDirector = (reel, mode) => bossesOf(reel, mode).includes('director');
 export const hasKiln = (reel, mode) => bossesOf(reel, mode).includes('kiln');
 
@@ -496,7 +529,7 @@ function placeMoulds(state, from) {
     const c = cols[i];
     if (c.mouldDone) continue;
     c.mouldDone = true;
-    if (!hasCaster(reelOf(i), state.mode) || !mouldAt(i) || i < (state.start || 0) + RUNWAY || c.cue) continue;
+    if (!hasCaster(reelOf(i), state.mode) || !mouldAt(i) || i < (state.start || 0) + RUNWAY || c.cue || c.kind) continue;
     let ok = SAFE_SHAPES[c.tile] || [];
     // a leap has to take off from the frame before, and a wide gap only leaps or stretches
     if (c.tile === T.GAP && (cols[i - 1]?.tile === T.GAP || cols[i + 1]?.tile === T.GAP)) ok = ok.filter((f) => f !== 'flat');
@@ -538,6 +571,7 @@ export function generate(state, upTo) {
   placeFalls(state, from);
   placeHearts(state, from);
   placeKeeps(state);
+  placeKind(state);
 }
 
 // Keepsakes: one small thing of the potter's left on the bench in each reel of
@@ -546,6 +580,13 @@ export function generate(state, upTo) {
 // the bench is built, so they never shift the layout.
 export const KEEP_WINDOW = 12;
 export const keepAt = (reel) => (reel - 1) * SHOTS_PER_REEL + 10 + Math.floor(hash(reel, 4242) * 26);
+// the first plain frame from a keepsake's spot, if the bench is built that far
+function keepSpot(cols, r) {
+  const c0 = keepAt(r);
+  const end = Math.min(c0 + KEEP_WINDOW, cols.length - 1);
+  for (let k = c0; k <= end; k++) if (cols[k] && cols[k].tile === T.FLOOR && !cols[k].item) return k;
+  return null;
+}
 function placeKeeps(state) {
   if (!state.story) return;
   const cols = state.cols;
@@ -572,6 +613,66 @@ function placeKeeps(state) {
 
 // Clay hearts: now and then a heart of fresh clay sits on the bench, from reel 2
 // on. Placed by the bench's own hash, so they never shift the layout.
+// The kinder ways past the bosses, on a campaign take: oil cans for the pugmill,
+// a bow at the end of night class, M.'s pot for the great kiln, and chalk marks
+// where a coil of clay will steady the gallery's shelves. Each is placed on the
+// first plain frame of a short window, the same way however the bench was built.
+function placeKind(state) {
+  if (!state.kindWays) return;
+  const cols = state.cols;
+  // the frames where a keepsake lands (worked out the same with or without them)
+  const keeps = new Set();
+  for (let r = reelOf(state.start || 0); r <= CAMPAIGN_REELS; r++) {
+    const k = keepSpot(cols, r);
+    if (k !== null) keeps.add(k);
+  }
+  // (a blank mould keeps off the frames where the real moulds come down)
+  // (the bow is Ivo's last cue card, so it takes a cue's place)
+  const plain = (c, k, kind) => c && c.tile === T.FLOOR && !c.item && !keeps.has(k) && (!c.cue || kind === 'bow') && !c.fall && !c.mould && !c.kind && !(kind === 'blank' && mouldAt(k));
+  const mark = (lo, hi, kind, down = false) => {
+    if (Math.max(lo, hi) + 1 >= cols.length || Math.min(lo, hi) < (state.start || 0) + RUNWAY) return;
+    const a = Math.min(lo, hi);
+    const b = Math.max(lo, hi);
+    for (let k = a; k <= b; k++) if (cols[k]?.kind === kind) return;
+    // first choice: a plain frame with plain bench after it, so the shape it asks for
+    // doesn't fight whatever comes next; then any plain frame (the bow just wants the last)
+    for (let k = lo; down ? k >= hi : k <= hi; k += down ? -1 : 1) {
+      if (kind !== 'bow' && plain(cols[k], k, kind) && cols[k + 1].tile === T.FLOOR && !cols[k + 1].cue && !cols[k + 1].mould && !cols[k + 1].fall) {
+        cols[k].kind = kind;
+        cols[k].cue = null;
+        return;
+      }
+    }
+    for (let k = lo; down ? k >= hi : k <= hi; k += down ? -1 : 1) {
+      if (plain(cols[k], k, kind)) {
+        cols[k].kind = kind;
+        cols[k].cue = null;
+        return;
+      }
+    }
+    // a packed stretch: it takes the place of a mould or a falling pot instead
+    for (let k = lo; down ? k >= hi : k <= hi; k += down ? -1 : 1) {
+      const c = cols[k];
+      if (c && c.tile === T.FLOOR && !c.item && !keeps.has(k) && !c.cue && !c.kind && (c.mould || c.fall)) {
+        c.mould = null;
+        c.fall = null;
+        c.kind = kind;
+        return;
+      }
+    }
+  };
+  for (let r = reelOf(state.start || 0); r <= CAMPAIGN_REELS; r++) {
+    const base = (r - 1) * SHOTS_PER_REEL;
+    if (base >= cols.length) break;
+    const k = finaleKind(r);
+    if (k === 'pugmill') for (const t of OIL_AT) mark(base + t, base + t + KIND_SPAN, 'oil');
+    if (k === 'gallery') for (const t of SHIM_AT) mark(base + t, base + t + KIND_SPAN, 'shim');
+    if (k === 'kiln') mark(base + MAUD_AT, base + MAUD_AT + KIND_SPAN, 'maud');
+    if (k === 'caster') for (const t of BLANK_AT) mark(base + t, base + t + KIND_SPAN, 'blank');
+    if (k === 'director') mark(base + SHOTS_PER_REEL - 1, base + BOW_FROM, 'bow', true);
+  }
+}
+
 function placeHearts(state, from) {
   if (state.script) return;
   const cols = state.cols;
@@ -984,6 +1085,8 @@ export function newRun(seed = (Math.random() * 2 ** 32) >>> 0, opts = {}) {
     // the potter's keepsakes lie about the bench on a campaign take
     story: (opts.mode === 'campaign' || !opts.mode) && !opts.daily,
     keepsTaken: [],
+    friends: [], // bosses won over the kinder way, on a campaign take
+    kindWays: (opts.mode === 'campaign' || !opts.mode) && !opts.daily,
   };
   s.maxMass = Math.max(s.maxMass, s.mass);
   s.commission = pickCommission(seed, startReel);
@@ -1101,6 +1204,17 @@ export function shoot(s, choice, quick = 0) {
   };
   const crack = (extra) => {
     if (lose(1, 'crack', extra)) s.cracks++;
+  };
+  // a boss won over: a friend for the rest of the take
+  const befriend = (who) => {
+    const fr = (s.friends ||= []);
+    if (fr.includes(who)) return;
+    fr.push(who);
+    pay('friend', friendPay(reel), { who });
+    if (who === 'caster') {
+      s.maxMass++;
+      s.mass++;
+    }
   };
 
   // pick up what sits on a column: on the ground, or snatched by a rope whip
@@ -1377,7 +1491,7 @@ export function shoot(s, choice, quick = 0) {
           } else if (s.mass <= 1 && !s.kiln) {
             ev.push({ k: 'thin' });
           } else {
-            const perfect = s.heat >= (P.gloves ? PERFECT_HEAT - 6 : PERFECT_HEAT);
+            const perfect = s.heat >= (P.gloves ? PERFECT_HEAT - 6 : PERFECT_HEAT) - (hasFriend(s, 'kiln') ? 4 : 0);
             const condPot = s.cond === 'heatwave' ? 1.5 : s.cond === 'draught' ? 2 / 3 : 1;
             const pts = Math.round(potValue(t, s.glaze, reel) * (P.thumb ? 1.5 : 1) * (hasSet(s, 'trade', 3) ? 1.25 : 1) * (s.body === 'raku' ? 1.5 : 1) * (perfect ? 1.5 : 1) * condPot);
             if (!s.kiln) s.mass -= 1; // the great kiln fires them from its own clay
@@ -1405,6 +1519,51 @@ export function shoot(s, choice, quick = 0) {
       ev.push({ k: 'keepsake', reel: col.keep });
       s.keepsTaken.push(col.keep);
       col.keep = null;
+    }
+
+    // the kinder ways past the bosses
+    if (col.kind && !col.took && s.kindWays) {
+      if (col.kind === 'oil' && s.boss && !s.boss.friend) {
+        if (f === 'ball') {
+          // rolled through the oil can: Mungo gets a drink of it and eases off
+          col.took = true;
+          const b = s.boss;
+          b.oil = (b.oil || 0) + 1;
+          b.gap = Math.min(PUG_MAX, b.gap + 2);
+          pay('oil', 30, { n: b.oil });
+          if (b.oil >= OILS) {
+            b.friend = true;
+            b.gap = PUG_MAX;
+            befriend('mungo');
+          }
+        } else col.kindMissed = true;
+      } else if (col.kind === 'maud' && s.kiln && !s.kiln.maud) {
+        if (f === 'flat') {
+          // M.'s pot, lifted flat so it doesn't roll: now get it to a ware board in one piece
+          col.took = true;
+          s.kiln.carry = true;
+          s.kiln.maud = 'carried';
+          ev.push({ k: 'maudPot' });
+        } else col.kindMissed = true;
+      } else if (col.kind === 'shim' && s.gallery && !s.gallery.steady) {
+        if (f === 'coil') {
+          // a coil of soft clay pressed under the wobbling shelf
+          col.took = true;
+          const g = s.gallery;
+          g.shims = (g.shims || 0) + 1;
+          pay('shim', 30, { n: g.shims });
+          if (g.shims >= SHIMS) {
+            g.steady = true;
+            befriend('town');
+          }
+        } else col.kindMissed = true;
+      }
+    }
+    // M.'s pot goes in on a ware board, carried flat
+    if (col.tile === T.BOARD && f === 'flat' && s.kiln?.carry && !hurt) {
+      s.kiln.carry = false;
+      s.kiln.maud = 'fired';
+      befriend('kiln');
     }
 
     // combos on the ground: two shapes on two frames in a row make a move of their own
@@ -1466,6 +1625,35 @@ export function shoot(s, choice, quick = 0) {
     if (sp.length > 3) sp.shift();
   }
 
+  // the bow at the end of night class: flat, with the house still with you
+  if (d && col.kind === 'bow' && !col.took && s.kindWays) {
+    const pose = s.inAir ? 'spring' : s.form;
+    col.took = true;
+    if (pose === 'flat' && d.applause >= BOW_APPLAUSE) {
+      d.bowed = true;
+      befriend('ivo');
+    } else {
+      col.kindMissed = true;
+      ev.push({ k: 'bowMiss', why: pose === 'flat' ? 'applause' : 'pose' });
+    }
+  }
+
+  // a blank mould: whatever shape Slip is, the caster takes a cast of it
+  if (s.caster && col.kind === 'blank' && !col.took && s.kindWays) {
+    const pose = s.inAir ? 'spring' : s.form;
+    const o = (s.caster.originals ||= []);
+    col.took = true;
+    col.cast = pose;
+    if (!o.includes(pose)) {
+      o.push(pose);
+      pay('original', 40, { pose, n: o.length });
+      if (o.length >= ORIGINALS && !s.caster.friend) {
+        s.caster.friend = true;
+        befriend('caster');
+      }
+    } else ev.push({ k: 'copy', pose });
+  }
+
   // the slip-caster's mould comes down: be the shape cut in it
   if (s.caster && col.mould) {
     const pose = s.inAir ? 'spring' : s.form;
@@ -1473,6 +1661,9 @@ export function shoot(s, choice, quick = 0) {
       s.caster.cast++;
       s.casts++;
       pay('cast', castPay(reel), { pose });
+    } else if (s.caster.friend) {
+      // a friend lifts the mould for you
+      ev.push({ k: 'spared', want: col.mould, pose });
     } else {
       s.caster.missed++;
       lose(1, 'moulded', { want: col.mould, pose });
@@ -1480,7 +1671,7 @@ export function shoot(s, choice, quick = 0) {
   }
 
   // the falling gallery: flat catches the pot, a coil slips aside
-  if (s.gallery && col.fall && !col.caught) {
+  if (s.gallery && col.fall && !col.caught && !s.gallery.steady) {
     const pose = s.inAir ? 'spring' : s.form;
     col.caught = true;
     if (pose === 'flat') {
@@ -1533,9 +1724,19 @@ export function shoot(s, choice, quick = 0) {
   const ambient = (s.mode === 'rehearsal' ? 0.6 : s.mode === 'puzzle' ? 1 : ambientFor(s, reel)) + (s.form === 'coil' && !s.inAir ? COIL_HEAT : 0);
   s.heat = clamp(s.heat + ambient, 0, 100);
 
+  // M.'s pot doesn't survive a knock
+  if (s.kiln?.carry && hurt) {
+    s.kiln.carry = false;
+    s.kiln.maud = 'broken';
+    ev.push({ k: 'maudBroke' });
+  }
+
   // the pugmill: grinds on, lunges at mistakes, falls back from a flourish
   const b = s.boss;
-  if (b) {
+  if (b && b.friend) {
+    // oiled and purring: it trundles along behind, no harm in it
+    b.gap = PUG_MAX;
+  } else if (b) {
     const late = lateIn(s.pos);
     b.gap -= pugGrind(s, reel) * (late ? 1.5 : 1);
     if (!choice) b.gap -= 1;
@@ -1686,7 +1887,8 @@ export function leanOf(s) {
   }
   return tot > 4 && (h[best] || 0) / tot >= 0.5 ? best : null;
 }
-const anyBoss = (s) => !!(s.boss || s.director || s.kiln || s.caster || s.gallery);
+// (a pugmill won over is no longer watching anyone)
+const anyBoss = (s) => !!((s.boss && !s.boss.friend) || s.director || s.kiln || s.caster || s.gallery);
 function learn(s, ev) {
   if (!s.alive) return;
   const h = (s.habit ||= { ball: 0, flat: 0, spring: 0, coil: 0 });
@@ -2074,6 +2276,16 @@ function endReel(s, reel, ev) {
   if ((s.perks.glazer || (hasSet(s, 'tough') && bossesOf(next, s.mode).length)) && !s.glaze) {
     s.glaze = true;
     ev.push({ k: 'glaze', fresh: true });
+  }
+  // friends made the kinder way help a little from here on
+  if (hasFriend(s, 'mungo') && (next - 1) % 3 === 0 && s.mass < s.maxMass) {
+    s.mass++;
+    ev.push({ k: 'friendHelp', who: 'mungo' });
+  }
+  if (hasFriend(s, 'ivo') && isFinale(next) && s.cans < CAN_MAX) {
+    s.cans++;
+    ev.push({ k: 'can', why: 'ivo' });
+    ev.push({ k: 'friendHelp', who: 'ivo' });
   }
   // tough clay, three of a set: a pellet back as each act begins
   if (hasSet(s, 'tough', 3) && (next - 1) % 3 === 0 && s.mass < s.maxMass) {
