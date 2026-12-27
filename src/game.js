@@ -216,7 +216,7 @@ export const KIND_TIPS = {
   maud: ["M.'s pot", 'lift it FLAT, then fire it on a ware board without taking a knock'],
   blank: ['A blank mould', 'be a different shape under each of the three: show it originals'],
   shim: ['A wobbly shelf', 'go COIL on the chalk marks: three shims and the shelves hold'],
-  stamp: ['Stamped: it stays on Slip', 'flat moves pay a fifth more, ball moves a fifth less (each stamp counts, up to three)'],
+  stamp: ['Stamped: it stays on Slip', 'flat moves pay a fifth more, ball moves a fifth less'],
   burn: ['Scorched: it stays on Slip', 'heat from vents, plates, blasts and beetles bites less, but water cools less'],
   crack: ['Cracked: it stays on Slip', 'water soaks in and cools more, but every reel starts 5 degrees hotter'],
   road: ['A fork: the high road', 'SPRING up onto the shelf: double points and kiln coins, but breaks, no water and more heat'],

@@ -1906,7 +1906,9 @@ export class View {
       }
       // two rows of notes; a note with no room waits for the next one of its kind
       const near = [...this.labelRows.entries()].filter(([c]) => Math.abs(c - i) <= 3).map(([, r]) => r);
-      const row = [0, 1].find((r) => !near.includes(r));
+      // (in a finale the second row is left for the LAST STRETCH line)
+      const rows = s.boss || s.director || s.kiln || s.caster || s.gallery ? [0] : [0, 1];
+      const row = rows.find((r) => !near.includes(r));
       if (row === undefined) return;
       View.seen[kind] = (View.seen[kind] || 0) + 1;
       this.labels.set(kind, i);
@@ -4399,6 +4401,7 @@ export class View {
   drawPops(g, cam, now) {
     this.pops = this.pops.filter((p) => now - p.t0 < 1.2);
     g.textAlign = 'center';
+    const placed = [];
     for (const p of this.pops) {
       const t = this.smooth ? now - p.t0 : Math.floor((now - p.t0) * 12) / 12;
       let x = this.sx(p.wx, cam);
@@ -4414,6 +4417,26 @@ export class View {
       let yy = y;
       if (Math.abs(x - W / 2) < half + 72) yy = Math.max(yy, 256);
       if (x + half > W - 172 && yy < 150) x = W - 172 - half;
+      // below any note card it would sit behind, and stacked above any word already
+      // here, so two words never print over each other
+      // (stacking goes up, unless a note pushed the word down: then it goes on down)
+      let dir = -1;
+      for (let tries = 0; tries < 16; tries++) {
+        const under = (this.toastRects || []).find(([rx, ry, rw, rh]) => x + half > rx && x - half < rx + rw && yy > ry - 4 && yy - 20 < ry + rh);
+        if (under) {
+          yy = under[1] + under[3] + 24;
+          dir = 1;
+          continue;
+        }
+        const hit = placed.find((q) => Math.abs(q.x - x) < q.half + half && Math.abs(q.y - yy) < 22);
+        if (!hit) break;
+        yy = hit.y + dir * 24;
+        if (yy < STRIP + 30) {
+          dir = 1;
+          yy = hit.y + 24;
+        }
+      }
+      placed.push({ x, y: yy, half });
       clayText(g, p.text, x, yy, 18, p.color, a);
     }
     g.textAlign = 'left';
@@ -6473,10 +6496,15 @@ export class View {
               : s.mode === 'encore'
                 ? `ENCORE · REEL ${reel} OF ${CAMPAIGN_REELS}`
                 : `REEL ${reel} OF ${CAMPAIGN_REELS}`;
-    g.font = `bold 11px ${MONO}`;
     g.textAlign = 'center';
     g.fillStyle = s.boss ? ((stop >> 2) % 2 ? '#ff7a5a' : '#ffb08a') : 'rgba(255,241,214,0.75)';
-    g.fillText(s.boss ? `FINALE · ${tag}` : tag, W / 2, 120);
+    // it has to fit inside the shutter plaque: smaller type, then the short form
+    let text = s.boss ? `FINALE · ${tag}` : tag;
+    let size = 11;
+    g.font = `bold ${size}px ${MONO}`;
+    while (g.measureText(text).width > 110 && size > 9) g.font = `bold ${--size}px ${MONO}`;
+    if (g.measureText(text).width > 110) text = text.replace(' OF ', '/');
+    g.fillText(text, W / 2, 120);
     g.textAlign = 'left';
   }
 
@@ -8412,33 +8440,41 @@ export class View {
   }
 
   drawToasts(g, now, toasts) {
-    toasts.forEach((t, k) => {
+    // while a banner is up, the notes sit under it instead of on top of it
+    let top = this.banner ? 262 : this.run?.mode === 'rehearsal' ? 292 : 140;
+    this.toastRects = [];
+    toasts.forEach((t) => {
       const age = now - t.t0;
       const a = clamp(Math.min(age * 6, (3.2 - age) * 3), 0, 1);
       if (a <= 0) return;
-      // while a banner is up, the notes sit under it instead of on top of it
-      const y = (this.banner ? 262 : this.run?.mode === 'rehearsal' ? 292 : 140) + k * 56 + (age < 0.25 ? (0.25 - age) * -80 : 0);
+      // at most as wide as the room between the job card and the heat cones;
+      // a long second line wraps onto a third
+      const MAXW = W - 2 * 228;
       g.save();
-      g.globalAlpha = a;
       g.font = `14px ${CHALK}`;
-      const subW = g.measureText(t.sub).width;
+      const lines = wrapText(g, t.sub, MAXW - 32);
+      const subW = Math.max(0, ...lines.map((l) => g.measureText(l).width));
       g.font = `900 17px ${ROUND}`;
-      const bw = Math.max(320, subW + 40, g.measureText(t.text).width + 40);
+      const bw = Math.min(MAXW, Math.max(320, subW + 40, g.measureText(t.text).width + 40));
+      const bh = 30 + lines.length * 18;
+      const y = top + (age < 0.25 ? (0.25 - age) * -80 : 0);
+      top += bh + 8;
+      g.globalAlpha = a;
       g.fillStyle = 'rgba(30,44,42,0.94)';
-      roundRect(g, W / 2 - bw / 2, y, bw, 48, 10);
+      roundRect(g, W / 2 - bw / 2, y, bw, bh, 10);
       g.strokeStyle = 'rgba(159,232,216,0.8)';
       g.lineWidth = 2;
       g.beginPath();
-      roundRectPath(g, W / 2 - bw / 2, y, bw, 48, 10);
+      roundRectPath(g, W / 2 - bw / 2, y, bw, bh, 10);
       g.stroke();
       g.textAlign = 'center';
-      g.font = `900 17px ${ROUND}`;
       g.fillStyle = '#9fe8d8';
       g.fillText(t.text, W / 2, y + 21);
       g.font = `14px ${CHALK}`;
       g.fillStyle = '#efe6d6';
-      g.fillText(t.sub, W / 2, y + 40);
+      lines.forEach((l, j) => g.fillText(l, W / 2, y + 40 + j * 18));
       g.restore();
+      this.toastRects.push([W / 2 - bw / 2, y, bw, bh]);
     });
     g.textAlign = 'left';
   }
@@ -8824,6 +8860,21 @@ function starPath(g, x, y, ro, ri) {
 }
 
 // a heart, for clay hearts: centred on x, y, about r across each lobe
+// splits text into lines no wider than `w` in the current font
+function wrapText(g, text, w) {
+  const lines = [];
+  let line = '';
+  for (const word of String(text).split(' ')) {
+    const t = line ? line + ' ' + word : word;
+    if (line && g.measureText(t).width > w) {
+      lines.push(line);
+      line = word;
+    } else line = t;
+  }
+  if (line) lines.push(line);
+  return lines.length ? lines : [''];
+}
+
 function heartPath(g, x, y, r) {
   g.beginPath();
   g.moveTo(x, y + r * 0.95);
