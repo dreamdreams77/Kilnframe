@@ -3080,8 +3080,8 @@ export class View {
         if (this.calm) amp *= 0.5;
       }
       const limbCol = hurt ? mix(color, '#ff6a5a', 0.5) : color;
-      if (legs) this.drawLegs(g, x, cy, rx, ry, R, groundY + sink, phase, amp, limbCol, wet, boil, look);
-      if (legs) this.drawArm(g, x, cy, rx, ry, R, -1, phase, amp, limbCol, wet, boil, L);
+      if (legs) this.drawLegs(g, x, cy, rx, ry, R, groundY + sink, phase, amp, limbCol);
+      if (legs) this.drawArm(g, x, cy, rx, ry, R, -1, phase, amp, limbCol);
       if (moving) {
         // claymation smear: two thinning ghosts of clay dragged out behind
         for (let k = 2; k >= 1; k--) {
@@ -3103,7 +3103,7 @@ export class View {
         ...look,
       });
       // the near arm swings in front of the body
-      if (legs) this.drawArm(g, x, cy, rx, ry, R, 1, phase, amp, limbCol, wet, boil, L);
+      if (legs) this.drawArm(g, x, cy, rx, ry, R, 1, phase, amp, limbCol);
       this.drawMarks(g, s, x, cy, rx, ry, form);
       this.drawFinish(g, x, cy, rx, ry, this.finish);
       if (s.soggy > 0) this.drawDrips(g, x, cy + ry, rx, color, stop);
@@ -3119,7 +3119,7 @@ export class View {
 
   // Two stubby clay legs under a ball, stepping in a run cycle as Slip walks.
   // `phase` turns once a stride; `amp` is how big the steps are (0 standing).
-  drawLegs(g, x, cy, rx, ry, R, groundY, phase, amp, color, wet, boil, look) {
+  drawLegs(g, x, cy, rx, ry, R, groundY, phase, amp, color) {
     const c = colorArr(color);
     for (const k of [-1, 1]) {
       const sw = Math.sin(phase + (k === 1 ? 0 : Math.PI));
@@ -3141,7 +3141,7 @@ export class View {
 
   // One stubby arm: the far one (side -1) behind the body, the near one (1) in
   // front, swinging against the legs.
-  drawArm(g, x, cy, rx, ry, R, side, phase, amp, color, wet, boil, L) {
+  drawArm(g, x, cy, rx, ry, R, side, phase, amp, color) {
     const c = colorArr(color);
     const sw = Math.sin(phase + (side === 1 ? Math.PI : 0)) * amp;
     const sx = x + side * rx * 0.82 - rx * 0.06;
