@@ -743,6 +743,16 @@ export class View {
           this.pop(wx, FY - 200, e.fresh ? `NEW POSE +${e.pts}` : `POSE +${e.pts}`, '#ffe27a', now);
           if (e.fresh) this.burst(wx, FY - 120, 12, 'spark', '#ffe27a', now);
           break;
+        // Tap or hold: the big version of a shape
+        case 'big': {
+          const NAME = { spring: 'HIGH LEAP', flat: 'SPREAD WIDE', coil: 'LONG ROPE', ball: 'TUCKED TIGHT' };
+          this.pop(wx, FY - 170, NAME[e.form], FORM_TINT[e.form] || '#ffe27a', now);
+          break;
+        }
+        case 'bowl':
+          this.pop(wx, FY - 200, `BOWLED OVER +${e.pts}`, '#ffd36a', now);
+          this.burst(wx + 40, FY - 10, 10, 'dust', '#c86a3a', now);
+          break;
         // the clay remembers
         case 'mark': {
           const NAME = { stamp: 'STAMPED', burn: 'SCORCHED', crack: 'CRACKED' };
@@ -1429,6 +1439,8 @@ export class View {
       g.save();
       g.translate(0, -this.laneY);
     }
+    // a press waiting to be a tap or a hold: Slip gathers itself, so it answers at once
+    this.heldP = ui.mode === 'play' && ui.held ? ui.held.p : 0;
     if (!slate) this.drawPlayer(g, s, cam, now, stop, L);
     // M.'s pot, held up on top of Slip on the way to a ware board
     if (!slate && s.kiln?.carry && s.alive) this.drawMaudPot(g, PX - 2, (this.slipTop ?? FY - 60) + 6);
@@ -3595,6 +3607,10 @@ export class View {
       bx *= 1 + 0.14 * u;
       by *= 1 - 0.1 * u;
     }
+    if (this.heldP && form !== 'spring') {
+      bx *= 1 + 0.08 * this.heldP;
+      by *= 1 - 0.1 * this.heldP;
+    }
     // soggy clay sags
     if (s.soggy > 0 && form !== 'spring') {
       bx *= 1.07;
@@ -4593,7 +4609,8 @@ export class View {
     if (s.noticed && s.alive && (ui.mode === 'play' || ui.mode === 'paused')) this.drawNoticed(g, s, now);
     if (ui.studio && (ui.mode === 'play' || ui.mode === 'paused')) this.drawStudio(g, s, now, ui);
     this.drawShutter(g, ui.shutter, ui.waiting, !!(s.caster || s.gallery));
-    if (s.alive && !ui.waiting && ui.mode === 'play' && ui.clocked !== false) this.drawShutterNear(g, ui.shutter);
+    if (s.alive && !ui.waiting && ui.mode === 'play' && ui.clocked !== false && !ui.held) this.drawShutterNear(g, ui.shutter);
+    if (ui.held && ui.mode === 'play') this.drawHoldRing(g, ui.held);
     this.drawJob(g, s, now, stop);
     this.drawShelf(g, s.pots, W - 166, 160, 146, 8);
 
@@ -4865,6 +4882,30 @@ export class View {
     g.beginPath();
     g.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + TAU * left);
     g.stroke();
+    g.restore();
+  }
+
+  // Tap or hold: a press that is still down fills a ring under Slip in its shape's
+  // colour; when it closes, the big move goes
+  drawHoldRing(g, held) {
+    const cx = PX;
+    const cy = FY + 30;
+    g.save();
+    g.lineCap = 'round';
+    g.lineWidth = 5;
+    g.strokeStyle = 'rgba(20,12,16,0.5)';
+    g.beginPath();
+    g.arc(cx, cy, 11, 0, TAU);
+    g.stroke();
+    g.strokeStyle = FORM_TINT[held.form] || '#ffe27a';
+    g.beginPath();
+    g.arc(cx, cy, 11, -Math.PI / 2, -Math.PI / 2 + TAU * held.p);
+    g.stroke();
+    g.font = `bold 10px ${MONO}`;
+    g.textAlign = 'center';
+    g.fillStyle = '#efe6d6';
+    g.fillText(held.p >= 0.5 ? 'HOLD' : '', cx, cy + 26);
+    g.textAlign = 'left';
     g.restore();
   }
 

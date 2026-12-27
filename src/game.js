@@ -231,6 +231,9 @@ export function dailySeed(date) {
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const niceDate = (d) => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${Number(d.slice(8, 10))}`;
 
+// how long a press has to stay down to count as a hold, with Tap or hold on
+export const HOLD_SECS = 0.2;
+
 const DEFAULT_SAVE = {
   v: 4,
   coins: 0,
@@ -416,6 +419,7 @@ export class Game {
     if (!SHUTTERS.some((x) => x.v === s.slow)) s.slow = 1;
     if (!DIFFS.some((d) => d.id === s.diff)) s.diff = 'normal';
     if (typeof s.hints !== 'boolean') s.hints = true;
+    s.hold = s.hold === true;
     if (typeof s.studio !== 'boolean') s.studio = false;
     if (s.film !== 'smooth' && s.film !== 'stop') s.film = 'smooth';
     if (!PALETTES.some((p) => p.id === s.palette)) s.palette = 'standard';
@@ -611,6 +615,7 @@ export class Game {
             { id: 'palette', label: 'Colours', right: pal.name },
             { id: 'diff', label: 'Difficulty', right: (DIFFS.find((d) => d.id === sv.diff) || DIFFS[0]).name },
             { id: 'hints', label: 'Shape hints', right: sv.hints ? 'on' : 'off' },
+            { id: 'hold', label: 'Tap or hold', right: sv.hold ? 'hold for big moves' : 'off' },
             { id: 'studio', label: 'Behind the scenes', right: sv.studio ? 'on' : 'off' },
             { id: 'film', label: 'Film', right: sv.film === 'stop' ? 'stop-motion' : 'smooth' },
             { id: 'motion', label: 'Motion', right: this.calm ? 'reduced' : 'full' },
@@ -762,7 +767,33 @@ export class Game {
 
   // ------------------------------------------------------------ input
 
-  press(form) {
+  // Tap or hold (Options): on the bench a press waits to see whether it's a tap
+  // (lifted inside HOLD_SECS: the shape as usual) or a hold (still down at
+  // HOLD_SECS: the big version of it). With it off, a press shoots at once, as
+  // always. `src` names the key, button or finger, so its lift can be matched.
+  pressDown(form, src) {
+    if (!this.save.hold || this.mode !== 'play' || this.autopilot || !form) return this.press(form);
+    this.sound.wake();
+    // a second press while one is still waiting: the first one was a tap
+    if (this.held && this.held.src !== src) this.releaseHeld();
+    if (this.held && this.held.src === src) {
+      // the same finger, now swiping: it becomes that shape, still waiting
+      this.held.form = form;
+      return;
+    }
+    this.held = { form, src, t0: this.clock() };
+  }
+  pressUp(src) {
+    if (!this.held || this.held.src !== src) return;
+    this.releaseHeld();
+  }
+  releaseHeld(big = false) {
+    const h = this.held;
+    this.held = null;
+    if (h && this.mode === 'play') this.press(h.form, big);
+  }
+
+  press(form, big = false) {
     this.sound.wake();
     const t = this.clock();
     this.idleAt = t;
@@ -788,7 +819,7 @@ export class Game {
     switch (this.mode) {
       case 'play':
         this.waiting = false;
-        this.takeShot(form);
+        this.takeShot(form, big);
         return;
       case 'letter':
         return this.closeLetter();
@@ -1084,6 +1115,12 @@ export class Game {
         sv.hints = !sv.hints;
         this.persist();
         this.sound.play('menu');
+        return;
+      case 'hold':
+        sv.hold = !sv.hold;
+        this.persist();
+        this.sound.play('menu');
+        if (sv.hold) this.toast('Tap or hold', 'tap a shape as usual; hold it a moment for the big version');
         return;
       case 'film':
         sv.film = sv.film === 'stop' ? 'smooth' : 'stop';
@@ -1428,14 +1465,14 @@ export class Game {
 
   // ------------------------------------------------------------ shots
 
-  takeShot(choice) {
+  takeShot(choice, big = false) {
     const s = this.run;
     const t = this.clock();
     const T = shutterFor(s);
     const quick = choice ? 1 - this.wait / T : 0;
     // with a film can in the bag, keep the frame as it was in case it has to be reshot
     this.snap = s.cans > 0 && ['campaign', 'endless', 'encore', 'marathon'].includes(s.mode) ? snapshot(s) : null;
-    const ev = shoot(s, choice, quick);
+    const ev = shoot(s, choice, quick, big);
     recordShot(this.rec, s);
     this.noteCut();
     this.view.onShot(s, ev, t);
@@ -2055,6 +2092,9 @@ export class Game {
         this.flipIdx = (this.flipIdx + 1) % this.flip.count;
       }
     }
+    // a press held long enough is a hold: the big move
+    if (this.held && (this.mode !== 'play' || !this.save.hold)) this.held = null;
+    if (this.held && t - this.held.t0 >= HOLD_SECS) this.releaseHeld(true);
     if (this.buffered && this.mode === 'play') {
       const b = this.buffered;
       this.buffered = null;
@@ -2070,7 +2110,7 @@ export class Game {
     }
     // the rehearsal waits for you, except on its timed lap at the end
     const clocked = this.run.mode === 'puzzle' ? false : this.run.mode !== 'rehearsal' || !!this.run.cols[this.run.pos + 1]?.clock;
-    if (this.mode === 'play' && !this.waiting && clocked) {
+    if (this.mode === 'play' && !this.waiting && clocked && !this.held) {
       const T = shutterFor(this.run);
       this.wait += dt;
       frac = this.wait / T;
@@ -2110,6 +2150,8 @@ export class Game {
       mode,
       shutter: this.frac || 0,
       waiting: this.waiting,
+      // a press waiting to be read as a tap or a hold, and how far to a hold it is
+      held: this.held ? { form: this.held.form, p: Math.min(1, (this.clock() - this.held.t0) / HOLD_SECS) } : null,
       best: this.save.best,
       take: this.save.take,
       kiln: this.save.kiln,

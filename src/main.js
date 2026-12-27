@@ -145,9 +145,12 @@ addEventListener('keydown', (e) => {
   if (!f) return;
   e.preventDefault();
   if (e.repeat) return;
-  game.press(f);
-  if (game.mode === 'play') flashButton(f);
+  if (game.mode === 'play') {
+    game.pressDown(f, 'key' + e.code);
+    flashButton(f);
+  } else game.press(f);
 });
+addEventListener('keyup', (e) => game.pressUp('key' + e.code));
 
 // ------------------------------------------------------------------ touch
 
@@ -156,9 +159,14 @@ for (const b of document.querySelectorAll('[data-form]')) {
   buttons[b.dataset.form] = b;
   b.addEventListener('pointerdown', (e) => {
     e.preventDefault();
-    game.press(b.dataset.form);
+    b.setPointerCapture?.(e.pointerId);
+    if (game.mode === 'play') game.pressDown(b.dataset.form, 'btn' + e.pointerId);
+    else game.press(b.dataset.form);
     flashButton(b.dataset.form);
   });
+  const up = (e) => game.pressUp('btn' + e.pointerId);
+  b.addEventListener('pointerup', up);
+  b.addEventListener('pointercancel', up);
 }
 function flashButton(f) {
   const b = buttons[f];
@@ -233,6 +241,11 @@ const toCanvas = (e) => {
 canvas.addEventListener('pointerdown', (e) => {
   fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, done: false });
   canvas.setPointerCapture?.(e.pointerId);
+  // with Tap or hold on, a finger down on the bench is a ball waiting to be a tap or a hold
+  if (game.mode === 'play' && game.save.hold) {
+    fingers.get(e.pointerId).held = true;
+    game.pressDown('ball', 'ptr' + e.pointerId);
+  }
   // a side quest under way answers the moment a finger lands, not when it lifts
   if (game.mode === 'side' && game.side && !game.side.done) {
     fingers.get(e.pointerId).done = true;
@@ -257,14 +270,24 @@ canvas.addEventListener('pointermove', (e) => {
   if (!form) return;
   f.done = true;
   sound.wake();
-  game.press(form);
+  if (f.held) {
+    // the waiting ball becomes the swipe's shape, unless it has already gone as a hold
+    if (game.held?.src === 'ptr' + e.pointerId) game.pressDown(form, 'ptr' + e.pointerId);
+  } else game.press(form);
   flashButton(form);
 });
 const lift = (e) => fingers.delete(e.pointerId);
-canvas.addEventListener('pointercancel', lift);
+canvas.addEventListener('pointercancel', (e) => {
+  if (fingers.get(e.pointerId)?.held) game.pressUp('ptr' + e.pointerId);
+  lift(e);
+});
 canvas.addEventListener('pointerup', (e) => {
   const swipe = fingers.get(e.pointerId);
   lift(e);
+  if (swipe?.held) {
+    game.pressUp('ptr' + e.pointerId);
+    return;
+  }
   if (!swipe || swipe.done) return;
   const dy = e.clientY - swipe.y;
   const dx = e.clientX - swipe.x;
@@ -450,10 +473,14 @@ function pollPad() {
     sound.wake();
     if (i === 9 || (i === 1 && game.mode !== 'play')) game.back();
     else if (map[i]) {
-      game.press(map[i]);
-      if (game.mode === 'play') flashButton(map[i]);
+      if (game.mode === 'play') {
+        game.pressDown(map[i], 'pad' + i);
+        flashButton(map[i]);
+      } else game.press(map[i]);
     }
   });
+  // a button let go: the end of a tap
+  for (const i of Object.keys(padHeld)) if (!held[i]) game.pressUp('pad' + i);
   padHeld = held;
 }
 

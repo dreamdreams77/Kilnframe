@@ -186,6 +186,19 @@ export const HELP = [
     ],
   },
   {
+    title: 'Tap or hold (in Options)',
+    lines: [
+      'Turn on Tap or hold and a quick tap is the shape as usual, while holding it',
+      'down for a moment makes the big version. A ring under Slip fills as you hold.',
+      '',
+      'SPRING held: a high leap, one frame longer in the air.',
+      'FLAT held: spread wide, enough to bridge a gap two frames across.',
+      'COIL held: a long rope that stretches over a gap three wide.',
+      'BALL held: tucked tight. Bowls a beetle over, centres a wheel for double.',
+      "Each costs a little heat. It's off to start, because a tap then waits for the lift.",
+    ],
+  },
+  {
     title: 'Clay that remembers',
     lines: [
       'On a long take the first stamps, burns and cracks stay on Slip, three of each',

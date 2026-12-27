@@ -1256,9 +1256,17 @@ function gapRun(s, i) {
 // Take one shot. `choice` is the shape picked for this frame, or null when the
 // shutter fired on its own. `quick` (0..1) is how much shutter time was left,
 // which pays a small bonus for snappy play.
-export function shoot(s, choice, quick = 0) {
+// `big` is a held press (Tap or hold, in Options): the same shape, pushed further.
+//   SPRING  a high leap: a frame longer in the air
+//   FLAT    spread wide: bridges a gap two wide
+//   COIL    a long rope: stretches over a gap three wide
+//   BALL    tucked hard: bowls a beetle over, centres a wheel for double, drinks deep
+// Each costs a little heat, the effort of it.
+export const BIG_HEAT = { spring: 6, flat: 5, coil: 3, ball: 4 };
+export function shoot(s, choice, quick = 0, big = false) {
   if (!s.alive) return [];
   const ev = [];
+  let bigNow = false; // a held press, on the ground, in the shape that was held
   const reel = reelOf(s.step);
   const tier = tierOf(s.heat);
   const prevForm = s.form;
@@ -1327,7 +1335,7 @@ export function shoot(s, choice, quick = 0) {
   // pick up what sits on a column: on the ground, or snatched by a rope whip
   const collect = (c, f) => {
     if (c.item === 'drop') {
-      let cool = (f === 'flat' ? 36 : f === 'coil' ? 30 : 26) + (P.sponge ? 12 : 0) + (s.cond === 'humid' ? 10 : 0);
+      let cool = (f === 'flat' ? 36 : f === 'coil' ? 30 : 26) + (P.sponge ? 12 : 0) + (s.cond === 'humid' ? 10 : 0) + (bigNow && f === 'ball' ? 10 : 0);
       if (s.glaze && s.body !== 'celadon') cool = Math.round(cool / 2); // glaze seals the clay (celadon drinks through it)
       if (s.body === 'stoneware') cool = Math.round(cool * 0.65);
       cool = Math.round(cool * coolBy(s));
@@ -1401,6 +1409,12 @@ export function shoot(s, choice, quick = 0) {
     } else {
       s.air = 2;
       ev.push({ k: 'jump' });
+      if (big && choice === 'spring') {
+        // held: a high leap, one frame longer in the air
+        s.air = 3;
+        s.heat += BIG_HEAT.spring;
+        ev.push({ k: 'big', form: 'spring' });
+      }
       if (tier === 2 && !P.knees) crack();
       // leaping from the rope's own frame: grab it and climb across the gap
       if (laneCol(s, s.pos).tile === T.ROPE && laneCol(s, s.pos + 1).tile === T.GAP) {
@@ -1473,6 +1487,11 @@ export function shoot(s, choice, quick = 0) {
     s.rope = null;
     s.superLeap = false;
     const f = pick === 'flat' || pick === 'coil' ? pick : 'ball';
+    bigNow = !!big && !landing && choice === f;
+    if (bigNow) {
+      s.heat += BIG_HEAT[f];
+      ev.push({ k: 'big', form: f });
+    }
     if (landing) ev.push({ k: 'land', form: f });
     // bone-dry clay cracks when it is reshaped
     if (tier === 2 && !landing && f !== s.ground) crack();
@@ -1484,9 +1503,12 @@ export function shoot(s, choice, quick = 0) {
       case T.GAP: {
         const prev = laneCol(s, s.pos - 1);
         const next = laneCol(s, s.pos + 1);
-        if (f === 'coil' && gapRun(s, s.pos) <= 2) {
-          // a rope of clay reaches across, a frame at a time
-          pay('stretch', 30);
+        if (f === 'coil' && gapRun(s, s.pos) <= (bigNow ? 3 : 2)) {
+          // a rope of clay reaches across, a frame at a time (a held coil reaches further)
+          pay('stretch', bigNow ? 45 : 30);
+        } else if (f === 'flat' && bigNow && gapRun(s, s.pos) <= 2) {
+          // spread wide: a pancake that spans two frames of gap
+          pay('bridge', P.pin ? 140 : 70);
         } else if (f === 'flat' && prev.tile !== T.GAP && next.tile !== T.GAP) {
           pay('bridge', P.pin ? 100 : 50);
         } else {
@@ -1552,7 +1574,7 @@ export function shoot(s, choice, quick = 0) {
           if (f === 'ball') {
             s.heat += 4; // friction
             s.centred++;
-            pay('center', 60);
+            pay('center', bigNow ? 120 : 60);
           } else {
             lose(1, 'flung');
           }
@@ -1565,6 +1587,10 @@ export function shoot(s, choice, quick = 0) {
           col.dead = true;
           s.squished++;
           pay('squish', P.mallet ? 240 : 80);
+        } else if (f === 'ball' && bigNow) {
+          // a hard little ball bowls it over before it can sting
+          col.fled = true;
+          pay('bowl', 50);
         } else if (f === 'flat' && P.mallet) {
           // it skitters off rather than walk through a pancake
           col.fled = true;

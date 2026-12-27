@@ -336,6 +336,25 @@ and then a pot topples off; its shadow and a CATCH warning show the frame before
 catch it on your clay (`70 × act`), or **coil** out of the way (no pellet, but the pot smashes). Anything
 else and the pot lands on you for a pellet. Save the whole show (catch every pot) for `1,200 × act`.
 
+### Tap or hold
+
+**Tap or hold** in Options (off to start) gives every shape a big version. A quick tap is the shape as
+usual; keep the key, button or finger down for a fifth of a second and the big version goes on its
+own, while a ring under Slip fills to show it coming:
+
+- **SPRING held:** a high leap, one frame longer in the air.
+- **FLAT held:** spread wide, enough to bridge a gap two frames across.
+- **COIL held:** a long rope that stretches over a gap three wide.
+- **BALL held:** tucked tight. It bowls a beetle over instead of being stung, centres a spinning wheel
+  for double, and drinks deeper.
+
+Each big move costs a little heat. The shutter waits while a press is being read. A swipe works too:
+swipe and keep your finger down for the big version of that shape.
+
+It's an option rather than the default because, with it on, a tap only goes when you lift your
+finger, about a tenth of a second later than today, and a slow tap can turn into a hold. With it off,
+every press shoots the moment it lands, exactly as before.
+
 ### Clay that remembers
 
 On a long take (anything but the rehearsal, a puzzle or a built bench) the first stamps, burns and
