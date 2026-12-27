@@ -220,11 +220,13 @@ export function clayFill(g, tex, cx, cy, rx, ry, color, opts = {}) {
   gr.addColorStop(1, rgb(shade(base, -0.55), 0.42));
   g.fillStyle = gr;
   g.fillRect(cx - rx * 2, cy - ry * 0.1, rx * 4, ry * 1.2);
-  gr = g.createRadialGradient(cx, cy, R * 0.78, cx, cy, R * 1.04);
-  gr.addColorStop(0, rgb(shade(base, -0.5), 0));
-  gr.addColorStop(1, rgb(shade(base, -0.5), 0.3));
-  g.fillStyle = gr;
-  g.fillRect(cx - rx * 2, cy - ry * 2, rx * 4, ry * 4);
+  if (R > 14) {
+    gr = g.createRadialGradient(cx, cy, R * 0.78, cx, cy, R * 1.04);
+    gr.addColorStop(0, rgb(shade(base, -0.5), 0));
+    gr.addColorStop(1, rgb(shade(base, -0.5), 0.3));
+    g.fillStyle = gr;
+    g.fillRect(cx - rx * 2, cy - ry * 2, rx * 4, ry * 4);
+  }
   // fingerprints
   if (tex && texAlpha > 0) {
     g.globalAlpha = texAlpha;
@@ -323,13 +325,15 @@ export function clayFill(g, tex, cx, cy, rx, ry, color, opts = {}) {
   }
   // wet glint: a broad soft sheen where the key light sits, then the sharp catch
   if (wet > 0.02) {
-    const sx2 = cx + light[0] * rx * 0.38;
-    const sy2 = cy + light[1] * ry * 0.48;
-    gr = g.createRadialGradient(sx2, sy2, 0, sx2, sy2, R * 0.55);
-    gr.addColorStop(0, `rgba(255,248,236,${(0.32 * wet).toFixed(3)})`);
-    gr.addColorStop(1, 'rgba(255,248,236,0)');
-    g.fillStyle = gr;
-    g.fillRect(cx - rx * 2, cy - ry * 2, rx * 4, ry * 4);
+    if (R > 10) {
+      const sx2 = cx + light[0] * rx * 0.38;
+      const sy2 = cy + light[1] * ry * 0.48;
+      gr = g.createRadialGradient(sx2, sy2, 0, sx2, sy2, R * 0.55);
+      gr.addColorStop(0, `rgba(255,248,236,${(0.32 * wet).toFixed(3)})`);
+      gr.addColorStop(1, 'rgba(255,248,236,0)');
+      g.fillStyle = gr;
+      g.fillRect(cx - rx * 2, cy - ry * 2, rx * 4, ry * 4);
+    }
     g.fillStyle = `rgba(255,255,255,${(0.55 * wet).toFixed(3)})`;
     g.beginPath();
     g.ellipse(cx + light[0] * rx * 0.45, cy + light[1] * ry * 0.55, rx * 0.16, ry * 0.09, -0.5, 0, TAU);
@@ -436,6 +440,76 @@ export function contact(g, cx, cy, rx, alpha = 0.35) {
   g.restore();
 }
 
+// One hand-made brick: a little uneven, its own shade, the top edge catching
+// the light and the bottom edge in shadow, with a few grains in the fired clay.
+function brick(g, x, y, w, h, color, r) {
+  const dx = (r() - 0.5) * 1.2;
+  const dy = (r() - 0.5) * 1;
+  const bw = w + (r() - 0.5) * 1.5;
+  const bh = h + (r() - 0.5) * 1;
+  const c = shade(hex(color), (r() - 0.5) * 0.4);
+  const gr = g.createLinearGradient(0, y + dy, 0, y + dy + bh);
+  gr.addColorStop(0, rgb(shade(c, 0.12)));
+  gr.addColorStop(1, rgb(shade(c, -0.18)));
+  g.fillStyle = gr;
+  g.beginPath();
+  if (g.roundRect) g.roundRect(x + dx, y + dy, bw, bh, 2.2);
+  else g.rect(x + dx, y + dy, bw, bh);
+  g.fill();
+  g.fillStyle = 'rgba(255,224,186,0.32)';
+  g.fillRect(x + dx + 2, y + dy + 0.6, bw - 4, 1.4);
+  g.fillStyle = 'rgba(40,12,6,0.35)';
+  g.fillRect(x + dx + 2, y + dy + bh - 1.6, bw - 3, 1.6);
+  g.fillRect(x + dx + bw - 1.4, y + dy + 2, 1.4, bh - 3);
+  for (let i = 0; i < 4; i++) {
+    g.fillStyle = r() < 0.5 ? 'rgba(60,20,10,0.3)' : 'rgba(255,210,170,0.25)';
+    g.fillRect(x + dx + r() * bw, y + dy + r() * bh, 1.2, 1.2);
+  }
+}
+
+// Rough fieldstone laid in courses between y0 and y1: uneven blocks in warm
+// greys and buffs, each with a lit top edge, a shadowed underside and pale
+// mortar between, the way the low walls in an old studio are built.
+function stoneCourse(g, y0, y1, r) {
+  g.fillStyle = '#8c7a66';
+  g.fillRect(0, y0, WALL_W, y1 - y0);
+  let y = y0 + 2;
+  while (y < y1) {
+    const rowH = 20 + r() * 12;
+    let x = -r() * 30;
+    while (x < WALL_W) {
+      const w = 34 + r() * 46;
+      const c = shade([176, 160, 138], (r() - 0.5) * 0.35);
+      const warm = r() < 0.3 ? mix(c, [196, 150, 110], 0.4) : c;
+      g.fillStyle = rgb(warm);
+      g.beginPath();
+      if (g.roundRect) g.roundRect(x + 1.5, y + 1.5, w - 3, rowH - 3, 5 + r() * 4);
+      else g.rect(x + 1.5, y + 1.5, w - 3, rowH - 3);
+      g.fill();
+      const lit = g.createLinearGradient(0, y, 0, y + rowH);
+      lit.addColorStop(0, 'rgba(255,240,215,0.35)');
+      lit.addColorStop(0.35, 'rgba(255,240,215,0)');
+      lit.addColorStop(1, 'rgba(40,24,14,0.38)');
+      g.fillStyle = lit;
+      g.fill();
+      for (let i = 0; i < 5; i++) {
+        g.fillStyle = r() < 0.5 ? 'rgba(60,40,24,0.25)' : 'rgba(255,250,235,0.2)';
+        g.beginPath();
+        g.arc(x + 4 + r() * (w - 8), y + 4 + r() * (rowH - 8), 0.8 + r() * 1.6, 0, TAU);
+        g.fill();
+      }
+      x += w;
+    }
+    y += rowH;
+  }
+  // a shadow where the plaster wall meets the stone
+  const sh = g.createLinearGradient(0, y0 - 6, 0, y0 + 8);
+  sh.addColorStop(0, 'rgba(50,28,16,0)');
+  sh.addColorStop(1, 'rgba(50,28,16,0.35)');
+  g.fillStyle = sh;
+  g.fillRect(0, y0 - 6, WALL_W, 14);
+}
+
 // A strand of ivy: a wandering stem with leaves in two greens. dir 1 hangs
 // down from (x, y); dir -1 climbs up from it.
 function ivy(g, x, y, len, r, dir) {
@@ -446,19 +520,24 @@ function ivy(g, x, y, len, r, dir) {
     const nx = px + (r() - 0.5) * 7;
     const ny = py + dir * 8;
     g.strokeStyle = '#4a5a2c';
-    g.lineWidth = 1.6;
+    g.lineWidth = 2.2;
     g.beginPath();
     g.moveTo(px, py);
     g.lineTo(nx, ny);
     g.stroke();
     px = nx;
     py = ny;
-    if (r() < 0.75) {
-      const side = r() < 0.5 ? -1 : 1;
-      const lx = px + side * (5 + r() * 4);
+    // leaves in pairs more often than not, full and lit from above
+    for (let lf = 0; lf < (r() < 0.6 ? 2 : 1); lf++) {
+      const side = lf ? -1 : r() < 0.5 ? -1 : 1;
+      const lx = px + side * (6 + r() * 5);
       const ly = py + (r() - 0.5) * 4;
-      const sz = 4.5 + r() * 3.5 - (t / len) * 1.5;
-      g.fillStyle = r() < 0.5 ? '#4f7a3a' : '#628f45';
+      const sz = 6 + r() * 4.5 - (t / len) * 1.5;
+      const lg = g.createLinearGradient(lx, ly - sz, lx, ly + sz);
+      const base = r() < 0.5 ? [79, 122, 58] : [98, 143, 69];
+      lg.addColorStop(0, rgb(shade(base, 0.25)));
+      lg.addColorStop(1, rgb(shade(base, -0.3)));
+      g.fillStyle = lg;
       g.beginPath();
       g.moveTo(px, py);
       g.quadraticCurveTo(lx - side * 1, ly - sz, lx + side * sz * 0.6, ly);
@@ -493,17 +572,102 @@ function pot(g, tex, x, base, h, w, color, r, kind) {
   g.lineTo(x + w * 0.32, base);
   g.bezierCurveTo(x + w * 0.6, base - h * 0.1, x + w * 0.62, base - h * 0.75, x + neck / 2, base - h);
   g.closePath();
+  const glazed = kind === 'glazed';
+  g.save();
   clayFill(g, tex, x, base - h / 2, w / 2, h / 2, color, {
-    wet: kind === 'glazed' ? 0.9 : 0.05,
-    texAlpha: kind === 'glazed' ? 0.04 : 0.13,
+    wet: glazed ? 0.9 : 0.05,
+    texAlpha: glazed ? 0.04 : 0.13,
     seed: (x | 0) + 3,
     light: [0.6, -0.6],
   });
-  // rim
+  if (glazed && h > 14) {
+    // the same outline again, to paint inside it
+    g.beginPath();
+    g.moveTo(x - neck / 2, base - h);
+    g.bezierCurveTo(x - w * 0.62, base - h * 0.75, x - w * 0.6, base - h * 0.1, x - w * 0.32, base);
+    g.lineTo(x + w * 0.32, base);
+    g.bezierCurveTo(x + w * 0.6, base - h * 0.1, x + w * 0.62, base - h * 0.75, x + neck / 2, base - h);
+    g.closePath();
+    g.clip();
+    // the glaze stops short of the foot: a strip of bare clay at the bottom
+    const foot = base - h * (0.1 + r() * 0.06);
+    g.fillStyle = 'rgb(196,140,96)';
+    g.beginPath();
+    g.moveTo(x - w, foot);
+    for (let k = 0; k <= 8; k++) g.lineTo(x - w + (k * w * 2) / 8, foot + (k % 2 ? 1.5 : -0.5) + r() * 1.5);
+    g.lineTo(x + w, base + 2);
+    g.lineTo(x - w, base + 2);
+    g.closePath();
+    g.fill();
+    // painted bands round the belly: a stripe, or a wave, in a contrasting colour
+    const band = r();
+    const bc = rgb(band < 0.5 ? shade(color, -0.45) : mix(color, [245, 232, 205], 0.7), 0.8);
+    const by = base - h * (0.45 + r() * 0.15);
+    g.strokeStyle = bc;
+    g.lineWidth = Math.max(1.2, h * 0.05);
+    g.beginPath();
+    if (band < 0.4) {
+      g.ellipse(x, by, w * 0.6, h * 0.04, 0, 0, Math.PI);
+    } else {
+      for (let k = 0; k <= 12; k++) {
+        const xx = x - w * 0.55 + (k * w * 1.1) / 12;
+        const yy = by + Math.sin(k * 1.3) * h * 0.04;
+        k ? g.lineTo(xx, yy) : g.moveTo(xx, yy);
+      }
+    }
+    g.stroke();
+    if (r() < 0.5) {
+      g.lineWidth = Math.max(0.8, h * 0.025);
+      g.beginPath();
+      g.ellipse(x, by - h * 0.1, w * 0.58, h * 0.035, 0, 0, Math.PI);
+      g.stroke();
+    }
+    // a second glaze poured over the shoulder, running down in drips
+    if (r() < 0.65) {
+      const dc = r() < 0.5 ? [72, 120, 176] : r() < 0.5 ? [236, 228, 208] : [58, 150, 140];
+      const top = base - h;
+      const dg = g.createLinearGradient(0, top, 0, top + h * 0.5);
+      dg.addColorStop(0, rgb(dc, 0.95));
+      dg.addColorStop(1, rgb(shade(dc, -0.2), 0.9));
+      g.fillStyle = dg;
+      g.beginPath();
+      g.moveTo(x - w, top);
+      g.lineTo(x + w, top);
+      const n = 5 + Math.floor(r() * 3);
+      for (let k = n; k >= 0; k--) {
+        const xx = x - w * 0.6 + (k * w * 1.2) / n;
+        const len = h * (0.18 + r() * 0.22);
+        g.lineTo(xx + (w * 0.6) / n, top + h * 0.16);
+        g.quadraticCurveTo(xx + (w * 0.6) / n + 1.5, top + len, xx + (w * 0.3) / n, top + len + 2);
+        g.quadraticCurveTo(xx - 1, top + len, xx, top + h * 0.16);
+      }
+      g.closePath();
+      g.fill();
+    }
+    // the shine of wet glass, a long streak where the window catches it
+    const sx = x + w * 0.18;
+    const sg = g.createLinearGradient(sx - w * 0.06, 0, sx + w * 0.06, 0);
+    sg.addColorStop(0, 'rgba(255,255,255,0)');
+    sg.addColorStop(0.5, 'rgba(255,255,250,0.55)');
+    sg.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = sg;
+    g.fillRect(sx - w * 0.06, base - h * 0.85, w * 0.12, h * 0.5);
+  }
+  g.restore();
+  // rim, with its open mouth dark inside and the lip catching the light
   g.fillStyle = rgb(shade(color, -0.5));
   g.beginPath();
   g.ellipse(x, base - h, neck / 2, 3, 0, 0, TAU);
   g.fill();
+  g.fillStyle = 'rgba(20,10,6,0.7)';
+  g.beginPath();
+  g.ellipse(x, base - h + 0.6, neck / 2 - 1.5, 1.7, 0, 0, TAU);
+  g.fill();
+  g.strokeStyle = rgb(shade(color, 0.35), 0.8);
+  g.lineWidth = 0.9;
+  g.beginPath();
+  g.ellipse(x, base - h, neck / 2, 3, 0, Math.PI * 0.05, Math.PI * 0.95);
+  g.stroke();
 }
 
 // Acts IV and V dress the same wall as a different room: the glaze room
@@ -661,10 +825,7 @@ export function wallLayer(tex) {
     g.fillRect(bx, by, bw, bh);
     for (let y = by; y < by + bh; y += 15) {
       const row = Math.round((y - by) / 15);
-      for (let x = bx + (row % 2 ? 0 : 16); x < bx + bw; x += 32) {
-        g.fillStyle = rgb(shade(hex('#a65e3a'), (r() - 0.5) * 0.4));
-        g.fillRect(x + 1.5, y + 1.5, 29, 12);
-      }
+      for (let x = bx + (row % 2 ? 0 : 16); x < bx + bw; x += 32) brick(g, x + 1.5, y + 1.5, 29, 12, '#a65e3a', r);
     }
     g.restore();
     g.strokeStyle = 'rgba(240,220,190,0.5)';
@@ -683,6 +844,8 @@ export function wallLayer(tex) {
   g.fillStyle = patternOf(g, tex);
   g.fillRect(0, 0, WALL_W, WALL_H);
   g.globalAlpha = 1;
+  // a low wall of rough fieldstone along the bottom, each stone lit along its top
+  stoneCourse(g, WALL_H - 64, WALL_H, r);
   // clay splatters by the wheel area
   for (let i = 0; i < 40; i++) {
     g.fillStyle = `rgba(150,85,55,${0.08 + r() * 0.15})`;
@@ -799,13 +962,7 @@ export function wallLayer(tex) {
     // bricks, each its own shade, with pale mortar between
     for (let y = top; y < bot; y += 17) {
       const row = Math.round((y - top) / 17);
-      for (let x = k.x - 10 + (row % 2 ? 0 : 18); x < k.x + k.w + 10; x += 36) {
-        const t = r();
-        g.fillStyle = rgb(shade(hex('#a3532f'), (t - 0.5) * 0.35));
-        g.fillRect(x + 1.5, y + 1.5, 33, 14);
-        g.fillStyle = 'rgba(255,220,180,0.18)';
-        g.fillRect(x + 3, y + 2.5, 29, 2);
-      }
+      for (let x = k.x - 10 + (row % 2 ? 0 : 18); x < k.x + k.w + 10; x += 36) brick(g, x + 1.5, y + 1.5, 33, 14, '#a3532f', r);
     }
     // the dome's shading: lit from the window side, dark under the curve
     let gr = g.createLinearGradient(k.x, 0, k.x + k.w, 0);
@@ -845,6 +1002,15 @@ export function wallLayer(tex) {
     g.fillStyle = gr;
     mouth();
     g.fill();
+    // the fire lights the bricks round its mouth and the floor in front of it
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    gr = g.createRadialGradient(cx, bot - 30, mw * 0.4, cx, bot - 30, mw * 1.5);
+    gr.addColorStop(0, 'rgba(255,150,60,0.35)');
+    gr.addColorStop(1, 'rgba(255,110,40,0)');
+    g.fillStyle = gr;
+    g.fillRect(cx - mw * 1.6, bot - mw * 1.8, mw * 3.2, mw * 1.8 + 30);
+    g.restore();
     // a few logs and coals at the bottom of the fire
     for (let i = 0; i < 5; i++) {
       g.fillStyle = i % 2 ? '#3a1a10' : '#552414';

@@ -821,6 +821,14 @@ Everything is drawn live on a canvas, with no image files:
   (deeper shadows, richer colour, warmer light); the gallery's walls are a deep oxblood so the lit work
   on them glows; every clay lump gets a form shadow underneath and a soft sheen where the light sits;
   and the HUD panels are little walnut plaques.
+* **Slip** stands on two stubby legs that run in step with the camera, swings two stubby arms, and
+  looks out of big plain black eyes, in matte, thumbed clay with a warm rim of kiln light.
+* **The room** is built of hand-made bricks with lit top edges and shadowed undersides, a course of
+  rough fieldstone along the foot of the wall, and shelves of glazed pots with bare clay feet, painted
+  bands and a second glaze running down from the shoulder in drips; the ivy has fuller, top-lit leaves,
+  and the kiln's fire lights the bricks round its mouth. A gap in the bench shows the sawn board ends
+  and the dark under the bench; the vent is a cast-iron grate that glows from below as it heats; the
+  pugmill is riveted steel with a brass maker's plate; and the title slate sits in a honey-wood frame.
 * **Cheap to draw**: things that never change from frame to frame (each frame of bench, the hearts,
   the score, the heat cones, the tool icons, the cat, the HUD plaques) are drawn once into a picture and
   copied after that, so a frame is a few dozen copies instead of hundreds of shapes. The flipbook copies

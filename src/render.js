@@ -396,31 +396,66 @@ function benchColumn(g, i) {
   }
 }
 
-// A slot cut right through the bench, drawn into its own tile (top at y = 0).
+// A slot cut right through the bench, drawn into its own tile (top at y = 0):
+// you look down between the sawn board ends into the dark under the bench,
+// past the beam's cut end grain, with the studio floor far below.
 function benchGap(g, i, prevGap, nextGap) {
   const top = BENCH_FRONT - BENCH_BACK;
   const bot = BENCH_BOTTOM - BENCH_BACK;
-  const gr = g.createLinearGradient(0, 0, 0, H - BENCH_BACK);
-  gr.addColorStop(0, '#2a1a1e');
-  gr.addColorStop(1, '#0d080b');
+  const deep = H - BENCH_BACK;
+  let gr = g.createLinearGradient(0, 0, 0, deep);
+  gr.addColorStop(0, '#24140f');
+  gr.addColorStop(0.2, '#120a08');
+  gr.addColorStop(1, '#050203');
   g.fillStyle = gr;
-  g.fillRect(0, 0, CW, H - BENCH_BACK);
-  // cut walls catch a little light
-  // the sawn ends of the boards and the beam catch a little light
-  g.fillStyle = 'rgba(110,62,34,0.95)';
-  if (!prevGap) {
-    g.fillRect(0, top, 7, bot - top);
-    g.fillStyle = 'rgba(214,160,104,0.95)';
-    g.fillRect(0, 0, 7, top);
+  g.fillRect(0, 0, CW, deep);
+  // the far side of the slot: the inside of the beam, in shadow
+  gr = g.createLinearGradient(0, top, 0, bot);
+  gr.addColorStop(0, 'rgba(80,44,26,0.4)');
+  gr.addColorStop(1, 'rgba(40,20,12,0)');
+  g.fillStyle = gr;
+  g.fillRect(8, 2, CW - 16, (bot - 6) * 0.6);
+  // dust and clay crumbs fallen to the floor far below
+  for (let k = 0; k < 9; k++) {
+    g.fillStyle = `rgba(150,100,70,${(0.2 + hash(i, k + 30) * 0.3).toFixed(2)})`;
+    g.beginPath();
+    g.ellipse(6 + hash(i, k + 20) * (CW - 12), deep - 18 + hash(i, k + 40) * 10, 1.5 + hash(i, k) * 2.5, 1 + hash(i, k + 1), 0, 0, TAU);
+    g.fill();
   }
-  if (!nextGap) {
-    g.fillStyle = 'rgba(60,35,25,0.95)';
-    g.fillRect(CW - 7, 0, 7, bot);
-  }
-  // crumbs at the lip
+  // the sawn ends of the boards and the beam, lit on the side facing the window
+  const end = (x0, lit) => {
+    // boards: end grain rings
+    gr = g.createLinearGradient(x0, 0, x0 + 8, 0);
+    gr.addColorStop(0, lit ? '#e2a66a' : '#7a4a2a');
+    gr.addColorStop(1, lit ? '#c48850' : '#5a3420');
+    g.fillStyle = gr;
+    g.fillRect(x0, 0, 8, top + 2);
+    g.strokeStyle = lit ? 'rgba(120,64,30,0.5)' : 'rgba(30,14,6,0.5)';
+    g.lineWidth = 0.7;
+    for (let k = 0; k < 3; k++) {
+      g.beginPath();
+      g.ellipse(x0 + 4, 5 + k * 9.5, 2.6, 3.4, 0, 0, TAU);
+      g.stroke();
+    }
+    // beam
+    gr = g.createLinearGradient(0, top, 0, bot);
+    gr.addColorStop(0, lit ? '#9a5e36' : '#4a2a18');
+    gr.addColorStop(1, lit ? '#6a3c22' : '#2a160c');
+    g.fillStyle = gr;
+    g.fillRect(x0, top + 2, 8, bot - top - 2);
+    g.strokeStyle = 'rgba(30,14,6,0.35)';
+    for (let k = 0; k < 4; k++) {
+      g.beginPath();
+      g.ellipse(x0 + 4, top + 16 + k * 16, 2.8, 6, 0, 0, TAU);
+      g.stroke();
+    }
+  };
+  if (!prevGap) end(0, true);
+  if (!nextGap) end(CW - 8, false);
+  // crumbs caught at the lip
   for (let k = 0; k < 5; k++) {
-    g.fillStyle = 'rgba(190,150,110,0.8)';
-    g.fillRect(hash(i, k + 7) * CW, hash(i, k) * 12, 2, 2);
+    g.fillStyle = 'rgba(200,160,118,0.85)';
+    g.fillRect(hash(i, k + 7) * CW, hash(i, k) * 10, 2, 2);
   }
 }
 
@@ -2371,10 +2406,47 @@ export class View {
 
   drawVentBase(g, cx, i, ph, stop) {
     const y = BENCH_BACK + 2;
-    g.fillStyle = '#3b3236';
-    g.fillRect(cx - 40, y, 80, BENCH_FRONT - y);
-    g.fillStyle = ph === 2 ? '#ffb347' : ph === 1 ? '#c2552a' : '#1d1719';
-    for (let k = 0; k < 7; k++) g.fillRect(cx - 34 + k * 10, y + 4, 5, BENCH_FRONT - y - 8);
+    const h = BENCH_FRONT - y;
+    // a cast-iron grate let into the boards: drawn once, then the fire under it
+    this.tile(g, 'vent|grate', cx - 44, y - 3, 88, h + 6, (cg) => {
+      cg.fillStyle = 'rgba(20,10,6,0.55)';
+      cg.fillRect(1, 2, 86, h + 4);
+      const gr = cg.createLinearGradient(0, 3, 0, h + 3);
+      gr.addColorStop(0, '#5c5458');
+      gr.addColorStop(1, '#2a2326');
+      cg.fillStyle = gr;
+      cg.fillRect(4, 3, 80, h);
+      cg.fillStyle = 'rgba(255,240,220,0.25)';
+      cg.fillRect(4, 3, 80, 1.2);
+      for (const bx of [9, 79]) {
+        cg.fillStyle = '#1a1416';
+        cg.beginPath();
+        cg.arc(bx, 3 + h / 2, 2.2, 0, TAU);
+        cg.fill();
+        cg.fillStyle = 'rgba(220,210,200,0.5)';
+        cg.beginPath();
+        cg.arc(bx - 0.6, 3 + h / 2 - 0.6, 0.8, 0, TAU);
+        cg.fill();
+      }
+    });
+    const glow = ph === 2 ? '#ffc35a' : ph === 1 ? '#d2602c' : '#140e10';
+    for (let k = 0; k < 6; k++) {
+      g.fillStyle = glow;
+      g.fillRect(cx - 28 + k * 10, y + 4, 5, h - 8);
+      g.fillStyle = 'rgba(0,0,0,0.35)';
+      g.fillRect(cx - 28 + k * 10, y + 4, 5, 2);
+    }
+    if (ph >= 1 && !this.calm) {
+      // the heat underneath lights the grate and the boards round it
+      g.save();
+      g.globalCompositeOperation = 'lighter';
+      const lg = g.createRadialGradient(cx, y + h / 2, 4, cx, y + h / 2, 70);
+      lg.addColorStop(0, ph === 2 ? 'rgba(255,170,70,0.5)' : 'rgba(255,100,40,0.25)');
+      lg.addColorStop(1, 'rgba(255,90,30,0)');
+      g.fillStyle = lg;
+      g.fillRect(cx - 70, y - 50, 140, 100);
+      g.restore();
+    }
     if (ph === 1) {
       // rumble: smoke puffs boil up
       for (let k = 0; k < 3; k++) {
@@ -2744,11 +2816,61 @@ export class View {
     g.beginPath();
     roundRectPath(g, mx - bw, cy - 62, bw, 124, 30);
     clayFill(g, this.tex, mx - bw / 2, cy, bw / 2, 62, '#5f6a72', { wet: 0.3, seed: 41, light: this.L.key, texAlpha: 0.12, gloss: 0.4, rim: [hex(this.L.rim), 0.25, [0.9, -0.2]] });
-    // bands and rivets
-    g.fillStyle = 'rgba(30,34,40,0.6)';
-    for (let k = 0; k < 3; k++) g.fillRect(mx - 60 - k * 70, cy - 62, 10, 124);
-    g.fillStyle = 'rgba(220,230,235,0.6)';
-    for (let k = 0; k < 3; k++) for (let r = 0; r < 4; r++) g.fillRect(mx - 57 - k * 70, cy - 50 + r * 30, 4, 4);
+    // the steel barrel's sheen: a bright streak along the top, a dark one under it
+    g.save();
+    g.beginPath();
+    roundRectPath(g, mx - bw, cy - 62, bw, 124, 30);
+    g.clip();
+    let sg = g.createLinearGradient(0, cy - 62, 0, cy + 62);
+    sg.addColorStop(0, 'rgba(255,255,255,0)');
+    sg.addColorStop(0.18, 'rgba(235,245,255,0.42)');
+    sg.addColorStop(0.3, 'rgba(255,255,255,0)');
+    sg.addColorStop(0.62, 'rgba(10,14,20,0)');
+    sg.addColorStop(0.8, 'rgba(10,14,20,0.32)');
+    sg.addColorStop(1, 'rgba(10,14,20,0.1)');
+    g.fillStyle = sg;
+    g.fillRect(mx - bw, cy - 62, bw, 124);
+    g.restore();
+    // bands, each with its own glint, and domed rivets
+    for (let k = 0; k < 3; k++) {
+      const bx = mx - 60 - k * 70;
+      sg = g.createLinearGradient(bx, 0, bx + 12, 0);
+      sg.addColorStop(0, '#2a3036');
+      sg.addColorStop(0.4, '#6a747c');
+      sg.addColorStop(1, '#1c2126');
+      g.fillStyle = sg;
+      g.fillRect(bx, cy - 64, 12, 128);
+      for (let r = 0; r < 4; r++) {
+        const ry = cy - 48 + r * 30;
+        g.fillStyle = '#20262c';
+        g.beginPath();
+        g.arc(bx + 6, ry + 1, 3.2, 0, TAU);
+        g.fill();
+        g.fillStyle = '#c8d2d8';
+        g.beginPath();
+        g.arc(bx + 5.2, ry - 0.2, 1.3, 0, TAU);
+        g.fill();
+      }
+    }
+    // a brass maker's plate
+    g.fillStyle = '#6a4a1c';
+    g.beginPath();
+    roundRectPath(g, mx - 226, cy - 14, 84, 30, 4);
+    g.fill();
+    sg = g.createLinearGradient(0, cy - 12, 0, cy + 14);
+    sg.addColorStop(0, '#f0cf74');
+    sg.addColorStop(1, '#a87c2c');
+    g.fillStyle = sg;
+    g.beginPath();
+    roundRectPath(g, mx - 224, cy - 12, 80, 26, 3);
+    g.fill();
+    g.fillStyle = '#4a3010';
+    g.font = `bold 11px ${MONO}`;
+    g.textAlign = 'center';
+    g.fillText('PUGMILL', mx - 184, cy + 2);
+    g.font = `bold 8px ${MONO}`;
+    g.fillText('No. 3', mx - 184, cy + 11);
+    g.textAlign = 'left';
     // clay crusted all over it
     for (let k = 0; k < 6; k++) {
       lump(g, this.tex, mx - 30 - hash(k, 2) * 200, cy - 50 + hash(k, 3) * 100, 10 + hash(k, 4) * 12, 6 + hash(k, 5) * 6, '#a8603e', k + 50, stop >> 2, { wet: 0.4, light: this.L.key, amt: 0.15 });
@@ -2914,7 +3036,7 @@ export class View {
     castShadow(g, x, groundY + 2, Math.max(rx, 22) * lift, (ry * 2 + 10) * lift, L.key, 0.26 * lift);
     contact(g, x, groundY + 2, Math.max(rx * 1.15, 26) * lift, 0.45 * (1 - h / 260));
 
-    const rim = [hex(L.rim), 0.22 + s.heat / 300, [-0.9, -0.2]];
+    const rim = [hex(L.rim), 0.34 + s.heat / 300, [-0.9, -0.2]];
     const seed = 17;
     // the clay's surface creeps as the animator's fingers rework it; slowly on smooth film
     const boil = this.calm ? 0 : sm ? Math.floor(now * 2) : stop >> 1;
@@ -2946,7 +3068,20 @@ export class View {
     } else if (form === 'spring' || (this.morph && this.morph.key === 'takeoff')) {
       this.drawCoil(g, x, groundY - h + sink, R, by, color, wet, rim, boil, L, hurt, look);
     } else {
-      const cy = groundY - ry + sink;
+      // a ball stands up on two stubby legs, so it sits a little off the bench
+      const legs = form === 'ball' && !(this.morph && this.morph.key === 'hurt');
+      const cy = groundY - ry + sink - (legs ? R * 0.34 : 0);
+      // the run cycle: one stride per half frame of travel, as big as the walk is quick
+      let phase = 0;
+      let amp = 0;
+      if (legs) {
+        phase = cam * TAU * 2;
+        amp = sm ? clamp(Math.abs(this.camV || 0) / 1.2, 0, 1) : p < 1 ? 1 : 0;
+        if (this.calm) amp *= 0.5;
+      }
+      const limbCol = hurt ? mix(color, '#ff6a5a', 0.5) : color;
+      if (legs) this.drawLegs(g, x, cy, rx, ry, R, groundY + sink, phase, amp, limbCol, wet, boil, look);
+      if (legs) this.drawArm(g, x, cy, rx, ry, R, -1, phase, amp, limbCol, wet, boil, L);
       if (moving) {
         // claymation smear: two thinning ghosts of clay dragged out behind
         for (let k = 2; k >= 1; k--) {
@@ -2960,23 +3095,15 @@ export class View {
       }
       lumpPath(g, x, cy, rx, ry, seed, boil, 0.045);
       clayFill(g, this.tex, x, cy, rx, ry, hurt ? mix(color, '#ff6a5a', 0.5) : color, {
-        wet: wet * 0.55,
+        wet: wet * 0.38,
         rim,
         seed,
         light: L.key,
-        texAlpha: 0.34,
+        texAlpha: 0.42,
         ...look,
       });
-      // two stubby clay feet in front, under a ball, stepping as it rolls on
-      if (form === 'ball' && !moving) {
-        const step = sm ? Math.sin(now * 9) * (p < 1 ? 1 : 0) : 0;
-        for (const k of [-1, 1]) {
-          const fx = x + k * rx * 0.38 + (k === 1 ? step * 3 : -step * 3);
-          const fy = cy + ry * 0.9 - Math.max(0, k * step) * 2;
-          lumpPath(g, fx, fy, R * 0.22, R * 0.13, 40 + k, boil, 0.08);
-          clayFill(g, this.tex, fx, fy, R * 0.22, R * 0.13, shade(colorArr(color), 0.04), { wet: wet * 0.5, light: [0.3, -1], seed: 41 + k, texAlpha: 0.2, bounce: look.bounce });
-        }
-      }
+      // the near arm swings in front of the body
+      if (legs) this.drawArm(g, x, cy, rx, ry, R, 1, phase, amp, limbCol, wet, boil, L);
       this.drawMarks(g, s, x, cy, rx, ry, form);
       this.drawFinish(g, x, cy, rx, ry, this.finish);
       if (s.soggy > 0) this.drawDrips(g, x, cy + ry, rx, color, stop);
@@ -2988,6 +3115,57 @@ export class View {
         this.drawFace(g, s, x + rx * 0.78, cy - ry * 0.25, R * 0.8, 'flat', stop);
       } else this.drawFace(g, s, x + rx * 0.42, cy - ry * (form === 'flat' ? 0.05 : 0.18), R, form, stop);
     }
+  }
+
+  // Two stubby clay legs under a ball, stepping in a run cycle as Slip walks.
+  // `phase` turns once a stride; `amp` is how big the steps are (0 standing).
+  drawLegs(g, x, cy, rx, ry, R, groundY, phase, amp, color, wet, boil, look) {
+    const c = colorArr(color);
+    for (const k of [-1, 1]) {
+      const sw = Math.sin(phase + (k === 1 ? 0 : Math.PI));
+      const up = Math.max(0, Math.cos(phase + (k === 1 ? 0 : Math.PI)));
+      const hx = x + k * rx * 0.34;
+      const hy = cy + ry * 0.55;
+      const fx = hx + sw * R * 0.4 * amp + R * 0.05;
+      const fy = groundY - R * 0.1 - up * R * 0.2 * amp;
+      g.lineCap = 'round';
+      g.strokeStyle = rgb(shade(c, k === 1 ? -0.12 : -0.3));
+      g.lineWidth = R * 0.3;
+      g.beginPath();
+      g.moveTo(hx, hy);
+      g.quadraticCurveTo(hx + (fx - hx) * 0.3, (hy + fy) / 2, fx, fy - R * 0.04);
+      g.stroke();
+      softBlob(g, fx + R * 0.07, fy, R * 0.25, R * 0.14, shade(c, k === 1 ? 0.02 : -0.15));
+    }
+  }
+
+  // One stubby arm: the far one (side -1) behind the body, the near one (1) in
+  // front, swinging against the legs.
+  drawArm(g, x, cy, rx, ry, R, side, phase, amp, color, wet, boil, L) {
+    const c = colorArr(color);
+    const sw = Math.sin(phase + (side === 1 ? Math.PI : 0)) * amp;
+    const sx = x + side * rx * 0.82 - rx * 0.06;
+    const sy = cy + ry * 0.1;
+    const a = Math.PI / 2 - side * 0.6 + sw * 0.8;
+    const len = R * 0.58;
+    const hx = sx + Math.cos(a) * len * (side === 1 ? 1 : 0.9);
+    const hy = sy + Math.sin(a) * len;
+    g.lineCap = 'round';
+    g.strokeStyle = rgb(shade(c, side === 1 ? -0.05 : -0.32));
+    g.lineWidth = R * 0.25;
+    g.beginPath();
+    g.moveTo(sx, sy);
+    g.quadraticCurveTo(sx + (hx - sx) * 0.6 + side * R * 0.06, sy + (hy - sy) * 0.4, hx, hy);
+    g.stroke();
+    if (side === 1) {
+      g.strokeStyle = rgb(shade(c, 0.12), 0.5);
+      g.lineWidth = R * 0.07;
+      g.beginPath();
+      g.moveTo(sx - R * 0.03, sy - R * 0.04);
+      g.quadraticCurveTo(sx + (hx - sx) * 0.6, sy + (hy - sy) * 0.4 - R * 0.05, hx - R * 0.03, hy - R * 0.05);
+      g.stroke();
+    }
+    softBlob(g, hx, hy + R * 0.02, R * 0.17, R * 0.15, shade(c, side === 1 ? 0 : -0.22));
   }
 
   // Slip hanging from a rope: a ball of clay with both little arms up, holding on
@@ -3351,10 +3529,10 @@ export class View {
     const dizzy = mood === 'ouch';
     const blink = !dizzy && hash(stop >> 2, 77) > 0.93;
     const worried = s.heat >= 75 || mood === 'worried';
-    const sz = R * 0.13;
-    const gap = R * 0.36;
+    const sz = R * 0.155;
+    const gap = R * 0.42;
     const flat = form === 'flat';
-    const tall = flat ? 1.35 : mood === 'whee' || mood === 'grin' ? 2.1 : 1.9;
+    const tall = flat ? 1.3 : mood === 'whee' || mood === 'grin' ? 1.95 : 1.75;
     const wide = flat ? 1.05 : 0.95;
     for (const k of [-1, 1]) {
       const ex = x + k * gap * 0.55 + gx * sz * 0.35;
@@ -3399,9 +3577,9 @@ export class View {
         g.beginPath();
         g.ellipse(ex, ey, sz * wide, sz * tall, 0, 0, TAU);
         g.fill();
-        g.fillStyle = 'rgba(255,255,255,0.85)';
+        g.fillStyle = 'rgba(255,255,255,0.8)';
         g.beginPath();
-        g.ellipse(ex - sz * 0.32, ey - sz * tall * 0.48, sz * 0.26, sz * 0.42, -0.35, 0, TAU);
+        g.ellipse(ex - sz * 0.3, ey - sz * tall * 0.5, sz * 0.2, sz * 0.32, -0.35, 0, TAU);
         g.fill();
         g.fillStyle = 'rgba(255,240,220,0.35)';
         g.beginPath();
@@ -4058,6 +4236,8 @@ export class View {
     const cx = W / 2;
     const cy = 64;
     const R = 24;
+    // a plaque behind the dial and its labels, so they read over the busy wall
+    plaque(g, cx - 62, 34, 124, 92, 14, 0.5);
     g.fillStyle = 'rgba(20,12,16,0.55)';
     g.beginPath();
     g.arc(cx, cy, R + 6, 0, TAU);
@@ -4292,9 +4472,8 @@ export class View {
     if (!c) return;
     g.font = `bold 13px ${CHALK}`;
     const w = g.measureText(c.name).width + 22;
-    g.fillStyle = 'rgba(38,44,42,0.82)';
-    roundRect(g, W / 2 - w / 2, 128, w, 22, 6);
-    g.fillStyle = { humid: '#9fd8ff', draught: '#cfe6ff', rush: '#ffb25a', heatwave: '#ff8a5a', powercut: '#d7c8ff', critic: '#ffe27a' }[c.id];
+    plaque(g, W / 2 - w / 2, 128, w, 22, 6, 0.55);
+    g.fillStyle = { humid: '#9fd8ff', draught: '#cfe6ff', rush: '#ffb25a', heatwave: '#ff8a5a', powercut: '#d7c8ff', critic: '#ffe27a', ropework: '#ffd9a0' }[c.id] || '#ffe9c8';
     g.textAlign = 'center';
     g.fillText(c.name, W / 2, 144);
     g.textAlign = 'left';
@@ -5613,11 +5792,67 @@ export class View {
     g.save();
     g.translate(x, y);
     g.rotate(-0.008);
-    g.fillStyle = 'rgba(0,0,0,0.35)';
-    roundRect(g, 8, 12, w, h, 10);
-    g.beginPath();
-    g.rect(0, 0, w, h);
-    clayFill(g, this.tex, w / 2, h / 2, w / 2, h / 2, '#2c3230', { wet: 0, texAlpha: 0.12, seed: 5, light: [0.5, -0.8] });
+    // the board itself never changes: a chalkboard in a honey-wood frame with
+    // brass screws and old chalk dust, drawn once per size and kept
+    this.tile(g, `slate|${Math.round(w)}|${Math.round(h)}`, -6, -6, w + 26, h + 30, (cg) => {
+      cg.translate(6, 6);
+      cg.fillStyle = 'rgba(0,0,0,0.38)';
+      roundRect(cg, 8, 12, w, h, 10);
+      cg.beginPath();
+      cg.rect(0, 0, w, h);
+      clayFill(cg, this.tex, w / 2, h / 2, w / 2, h / 2, '#2c3230', { wet: 0, texAlpha: 0.12, seed: 5, light: [0.5, -0.8] });
+      // chalk dust where old words were wiped off
+      for (let k = 0; k < 7; k++) {
+        const dg = cg.createRadialGradient(0, 0, 0, 0, 0, 1);
+        dg.addColorStop(0, 'rgba(235,235,225,0.07)');
+        dg.addColorStop(1, 'rgba(235,235,225,0)');
+        cg.save();
+        cg.translate(w * hash(k, 81), h * (0.2 + 0.7 * hash(k, 82)));
+        cg.scale(60 + hash(k, 83) * 120, 18 + hash(k, 84) * 30);
+        cg.rotate(-0.1);
+        cg.fillStyle = dg;
+        cg.fillRect(-1, -1, 2, 2);
+        cg.restore();
+      }
+      // the frame
+      const fw = 9;
+      const fg = cg.createLinearGradient(0, 0, 0, h);
+      fg.addColorStop(0, '#c08a52');
+      fg.addColorStop(1, '#8a5a32');
+      cg.strokeStyle = fg;
+      cg.lineWidth = fw;
+      cg.strokeRect(fw / 2, fw / 2, w - fw, h - fw);
+      cg.strokeStyle = 'rgba(255,228,186,0.35)';
+      cg.lineWidth = 1;
+      cg.strokeRect(0.5, 0.5, w - 1, h - 1);
+      cg.strokeStyle = 'rgba(30,14,6,0.55)';
+      cg.strokeRect(fw - 0.5, fw - 0.5, w - fw * 2 + 1, h - fw * 2 + 1);
+      cg.strokeStyle = 'rgba(80,44,20,0.35)';
+      cg.lineWidth = 0.8;
+      for (let k = 0; k < 3; k++) {
+        cg.beginPath();
+        cg.moveTo(fw, 2 + k * 2.5);
+        cg.lineTo(w - fw, 2.5 + k * 2.5);
+        cg.moveTo(fw, h - 2 - k * 2.5);
+        cg.lineTo(w - fw, h - 2.5 - k * 2.5);
+        cg.stroke();
+      }
+      for (const [sx, sy] of [[fw / 2, fw / 2], [w - fw / 2, fw / 2], [fw / 2, h - fw / 2], [w - fw / 2, h - fw / 2]]) {
+        const sgr = cg.createRadialGradient(sx - 1, sy - 1, 0.3, sx, sy, 3.4);
+        sgr.addColorStop(0, '#fff0b0');
+        sgr.addColorStop(1, '#8a6420');
+        cg.fillStyle = sgr;
+        cg.beginPath();
+        cg.arc(sx, sy, 3.2, 0, TAU);
+        cg.fill();
+        cg.strokeStyle = 'rgba(60,40,10,0.7)';
+        cg.lineWidth = 0.8;
+        cg.beginPath();
+        cg.moveTo(sx - 2, sy);
+        cg.lineTo(sx + 2, sy);
+        cg.stroke();
+      }
+    });
     const k = clamp(Math.floor((now - clapT) * 12), 0, 3);
     const angle = [-0.34, -0.2, -0.06, 0][k];
     const stick = (ang, yy) => {
@@ -7724,6 +7959,19 @@ function roundRectPath(g, x, y, w, h, r) {
   g.closePath();
 }
 
+// A small lit blob of clay in one gradient: for hands and feet, which are too
+// small to need the full clay treatment and are drawn every frame.
+function softBlob(g, x, y, rx, ry, c) {
+  const gr = g.createRadialGradient(x - rx * 0.35, y - ry * 0.45, 0, x, y, Math.max(rx, ry) * 1.05);
+  gr.addColorStop(0, rgb(shade(c, 0.28)));
+  gr.addColorStop(0.55, rgb(c));
+  gr.addColorStop(1, rgb(shade(c, -0.35)));
+  g.fillStyle = gr;
+  g.beginPath();
+  g.ellipse(x, y, rx, ry, 0, 0, TAU);
+  g.fill();
+}
+
 // A HUD panel as a little walnut plaque: a dark wooden slab with a lit top edge,
 // a soft drop shadow and a few lines of grain, drawn once per size and kept.
 function plaque(g, x, y, w, h, r, a = 0.45) {
@@ -7791,7 +8039,7 @@ function roundRect(g, x, y, w, h, r) {
 const STAMPS = new Map();
 export function stamp(g, key, x, y, w, h, fn) {
   const t = g.getTransform();
-  if (t.b || t.c) {
+  if (Math.abs(t.b) > Math.abs(t.a) * 0.05 || Math.abs(t.c) > Math.abs(t.d) * 0.05) {
     // turned at an angle: draw it as it is
     g.save();
     g.translate(x, y);
