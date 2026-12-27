@@ -741,8 +741,8 @@ export function themedWall(base, tex, theme) {
     // way a gallery dresses its walls so the lit work on them glows
     g.globalCompositeOperation = 'source-atop';
     const paint = g.createLinearGradient(0, 0, 0, WALL_H);
-    paint.addColorStop(0, 'rgba(92,40,36,0.84)');
-    paint.addColorStop(1, 'rgba(128,62,46,0.8)');
+    paint.addColorStop(0, 'rgba(92,40,36,0.62)');
+    paint.addColorStop(1, 'rgba(128,62,46,0.58)');
     g.fillStyle = paint;
     g.fillRect(0, 0, WALL_W, WALL_H);
     g.globalCompositeOperation = 'source-over';

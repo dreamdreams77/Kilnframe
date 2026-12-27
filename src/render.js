@@ -3079,7 +3079,7 @@ export class View {
         amp = sm ? clamp(Math.abs(this.camV || 0) / 1.2, 0, 1) : p < 1 ? 1 : 0;
         if (this.calm) amp *= 0.5;
       }
-      const limbCol = hurt ? mix(color, '#ff6a5a', 0.5) : color;
+      const limbCol = hurt ? mix(color, '#ff6a5a', 0.5) : s.glaze ? mix(color, '#2f8f88', 0.7) : color;
       if (legs) this.drawLegs(g, x, cy, rx, ry, R, groundY + sink, phase, amp, limbCol);
       if (legs) this.drawArm(g, x, cy, rx, ry, R, -1, phase, amp, limbCol);
       if (moving) {
