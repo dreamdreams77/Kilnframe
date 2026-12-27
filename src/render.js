@@ -11,6 +11,7 @@ import {
   phaseAt,
   SAFE_SHAPES,
   column,
+  hasKiln,
   tierOf,
   HEAT_TIERS,
   reelOf,
@@ -513,8 +514,22 @@ export class View {
     stamp(g, key, x, y, w, h, fn);
   }
 
+  // draws the golem's body into the picture cache, off screen
+  warmGolem() {
+    if (!this.warmG) this.warmG = makeCanvas(1, 1).getContext('2d');
+    const dpr = this.canvas.width / W;
+    this.warmG.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const x = W - 260;
+    const top = FY - 220;
+    this.tile(this.warmG, 'golem|body', x - 80, top - 130, 370, FY - top + 132, (cg) => {
+      cg.translate(80 - x, 130 - top);
+      golemBody(cg, x, top);
+    });
+  }
+
   reset(now, s = null, quiet = false) {
     this.whip = null;
+    if (s && (hasKiln(reelOf(s.step), s.mode) || hasKiln(reelOf(s.step) + 1, s.mode))) this.warmGolem();
     const pos = s ? s.pos : 0;
     this.camFrom = pos;
     this.camTo = pos;
@@ -1030,6 +1045,9 @@ export class View {
           this.burst(wx, FY - 50, 10, 'steam', '#ffffff', now);
           break;
         case 'reel': {
+          // sculpt the great kiln's bricks a reel early, so it doesn't stall the
+          // frame it first walks in
+          if (hasKiln(e.reel + 1, s.mode) || hasKiln(e.reel, s.mode)) this.warmGolem();
           const info = reelInfo(e.reel);
           const act = actOf(e.reel);
           const actStart = e.reel <= CAMPAIGN_REELS && (e.reel - 1) % 3 === 0;
@@ -1344,6 +1362,8 @@ export class View {
     // the kiln burns with its own light and Ivo has his own lamp, so they sit
     // over the time-of-day grade rather than under it
     if (!slate) this.drawGreatKiln(g, s, now, stop);
+    // the ware boards you fire on stay in front of the golem, signs and all
+    if (!slate && s.kiln) this.boardsAgain(g, s, cam, stop);
     if (!slate) this.drawDirector(g, s, now, stop);
     this.drawLabels(g);
     this.drawPops(g, cam, now);
@@ -1904,10 +1924,18 @@ export class View {
     }
   }
 
-  drawBoard(g, s, cx, i, stop) {
+  boardsAgain(g, s, cam, stop) {
+    for (let i = Math.max(1, Math.floor(cam) - 2); i <= Math.ceil(cam) + 9; i++) {
+      const cx = this.sx(i * CW, cam);
+      if (cx < W - 320 || column(s, i).tile !== T.BOARD) continue;
+      this.drawBoard(g, s, cx, i, stop, true);
+    }
+  }
+
+  drawBoard(g, s, cx, i, stop, again = false) {
     // a ware board laid across the bench, with the kiln's blessing chalked on it
     const y = BENCH_BACK + 4;
-    castShadow(g, cx, FY, 52, 12, this.L.key, 0.25);
+    if (!again) castShadow(g, cx, FY, 52, 12, this.L.key, 0.25);
     g.fillStyle = '#6b4630';
     g.fillRect(cx - 50, y + 6, 100, 14);
     let gr = g.createLinearGradient(0, y - 2, 0, y + 8);
@@ -2167,7 +2195,7 @@ export class View {
       cg.fillStyle = cv;
       cg.fill();
       // steel straps
-      for (const sy of [oy + 9, oy + plateH - 13]) {
+      for (const sy of [oy + 3, oy + plateH - 9]) {
         cg.fillStyle = '#4a525a';
         cg.fillRect(ox - 46, sy, 92, 5);
         cg.fillStyle = 'rgba(230,236,240,0.45)';
@@ -2179,7 +2207,7 @@ export class View {
       cg.fillStyle = '#5a5048';
       cg.font = `bold 10px ${MONO}`;
       cg.textAlign = 'center';
-      cg.fillText(shape === 'spring' ? 'LEAP' : shape.toUpperCase(), ox, oy + 24);
+      cg.fillText(shape === 'spring' ? 'LEAP' : shape.toUpperCase(), ox, oy + 14);
     });
     // a drip of slip from the pour hole
     if (!this.calm && ahead >= 1) {
@@ -2291,7 +2319,7 @@ export class View {
       const ahead = i - s.pos;
       if (col.fall && ahead >= 3 && ahead <= 7) {
         // the pot that will fall, teetering on the front edge
-        const tilt = (ahead <= 4 ? 0.16 : 0.06) * (this.calm ? 0.4 : 1) * (this.smooth ? Math.sin(now * 7 + i) : (stop >> 1) % 2 ? 1 : -1);
+        const tilt = (ahead <= 4 ? 0.26 : 0.1) * (this.calm ? 0.4 : 1) * (this.smooth ? Math.sin(now * 7 + i) : (stop >> 1) % 2 ? 1 : -1);
         g.save();
         g.translate(x + CW / 2, y);
         g.rotate(tilt);
@@ -3922,7 +3950,12 @@ export class View {
       const half = g.measureText(p.text).width / 2 + 6;
       if (y < 250 && x - half < 300) x = 300 + half;
       x = clamp(x, half + 8, W - half - 8);
-      clayText(g, p.text, x, y, 18, p.color, a);
+      // and clear of the shutter plaque, the condition tag and the "watching"
+      // line in the middle, and of the heat cones on the right
+      let yy = y;
+      if (Math.abs(x - W / 2) < half + 72) yy = Math.max(yy, 256);
+      if (x + half > W - 172 && yy < 150) x = W - 172 - half;
+      clayText(g, p.text, x, yy, 18, p.color, a);
     }
     g.textAlign = 'left';
   }
@@ -4114,7 +4147,7 @@ export class View {
     this.drawCones(g, s, stop);
     if (s.noticed && s.alive && (ui.mode === 'play' || ui.mode === 'paused')) this.drawNoticed(g, s, now);
     if (ui.studio && (ui.mode === 'play' || ui.mode === 'paused')) this.drawStudio(g, s, now, ui);
-    this.drawShutter(g, ui.shutter, ui.waiting);
+    this.drawShutter(g, ui.shutter, ui.waiting, !!(s.caster || s.gallery));
     if (s.alive && !ui.waiting && ui.mode === 'play' && ui.clocked !== false) this.drawShutterNear(g, ui.shutter);
     this.drawJob(g, s, now, stop);
     this.drawShelf(g, s.pots, W - 166, 160, 146, 8);
@@ -4388,12 +4421,18 @@ export class View {
     g.restore();
   }
 
-  drawShutter(g, frac, waiting) {
+  drawShutter(g, frac, waiting, see = false) {
     const cx = W / 2;
     const cy = 64;
     const R = 24;
     // a plaque behind the dial and its labels, so they read over the busy wall
+    // (see-through when moulds or pots hang up here, so they stay in view)
+    if (see) {
+      g.save();
+      g.globalAlpha = 0.45;
+    }
     plaque(g, cx - 62, 34, 124, 92, 14, 0.5);
+    if (see) g.restore();
     g.fillStyle = 'rgba(20,12,16,0.55)';
     g.beginPath();
     g.arc(cx, cy, R + 6, 0, TAU);
@@ -5251,7 +5290,7 @@ export class View {
       firedPot(g, this.tex, x + 70 + (p % 3) * 40, FY - 6 - Math.floor(p / 3) * 40, 34, 22, '#e8cfb0', false, p + 71);
     }
     g.restore();
-    if (warn) clayText(g, 'BLAST NEXT FRAME: GO FLAT', W / 2, 196, 24, stop % 2 ? '#ffffff' : '#ffb25a', 1, 'center');
+    if (warn) clayText(g, 'BLAST NEXT FRAME: GO FLAT', W / 2, 198, 24, stop % 2 ? '#ffffff' : '#ffb25a', 1, 'center');
     g.textAlign = 'left';
     // the blast itself: a wave of heat rolling down the bench, on twos
     if (blasted && t < 0.4) {
