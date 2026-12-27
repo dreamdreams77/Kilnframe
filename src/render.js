@@ -1332,15 +1332,19 @@ export class View {
     if (!sideScene) this.drawTrack(g, s, cam, now, stop, 'back');
     const slate = ['title', 'shop', 'help', 'notebook', 'editor', 'intro', 'flipbook', 'ghosts', 'letter', 'bonus', 'side', 'sides'].includes(ui.mode) || (ui.mode === 'options' && ui.optFrom !== 'paused');
     this.ghostNow = ui.mode === 'play' || ui.mode === 'paused' ? ui.ghost : null;
+    if (!slate && !sideScene && s.caster) this.drawCasterRig(g, s, cam);
+    if (!slate && !sideScene && s.gallery) this.drawGalleryShelf(g, s, cam, now, stop);
     if (!slate) this.drawPlayer(g, s, cam, now, stop, L);
     if (!slate) this.drawGhost(g, s, now, stop);
     if (!slate) this.drawWhip(g, cam, now);
     if (!sideScene) this.drawTrack(g, s, cam, now, stop, 'front');
     if (!slate) this.drawPugmill(g, s, cam, now, stop);
-    if (!slate) this.drawGreatKiln(g, s, now, stop);
-    if (!slate) this.drawDirector(g, s, now, stop);
     this.drawParticles(g, cam, now);
     this.drawGrade(g, L);
+    // the kiln burns with its own light and Ivo has his own lamp, so they sit
+    // over the time-of-day grade rather than under it
+    if (!slate) this.drawGreatKiln(g, s, now, stop);
+    if (!slate) this.drawDirector(g, s, now, stop);
     this.drawLabels(g);
     this.drawPops(g, cam, now);
     this.lastAdvice = ui.advice;
@@ -2103,38 +2107,90 @@ export class View {
     const y = top + down * 150;
     g.save();
     g.globalAlpha = ahead <= 0 ? 0.55 : 1;
-    // cables
-    g.strokeStyle = 'rgba(60,60,70,0.7)';
+    // steel cables from a trolley on the gantry
+    g.strokeStyle = 'rgba(40,44,52,0.85)';
     g.lineWidth = 2;
     g.beginPath();
-    g.moveTo(cx - 34, STRIP);
-    g.lineTo(cx - 34, y);
-    g.moveTo(cx + 34, STRIP);
-    g.lineTo(cx + 34, y);
+    g.moveTo(cx - 34, STRIP + 16);
+    g.lineTo(cx - 34, y + 6);
+    g.moveTo(cx + 34, STRIP + 16);
+    g.lineTo(cx + 34, y + 6);
     g.stroke();
-    // the plaster slab
-    g.fillStyle = '#efeae0';
-    roundRect(g, cx - 44, y, 88, plateH, 6);
-    g.fillStyle = 'rgba(0,0,0,0.12)';
-    g.fillRect(cx - 44, y + plateH - 8, 88, 8);
-    // the cut-out shape
-    g.fillStyle = '#3a3330';
-    const my = y + plateH / 2;
-    g.beginPath();
-    if (col.mould === 'ball') g.arc(cx, my, 18, 0, TAU);
-    else if (col.mould === 'flat') g.ellipse(cx, my + 8, 34, 9, 0, 0, TAU);
-    else if (col.mould === 'coil') g.ellipse(cx, my + 12, 40, 6, 0, 0, TAU);
-    else {
-      // a spring: a tall stack of rings
-      for (let k = 0; k < 3; k++) g.ellipse(cx, my + 16 - k * 14, 14, 6, 0, 0, TAU);
+    g.fillStyle = '#3a4048';
+    g.fillRect(cx - 42, STRIP + 10, 84, 9);
+    g.fillStyle = '#1e2228';
+    for (const wx of [cx - 30, cx + 30]) {
+      g.beginPath();
+      g.arc(wx, STRIP + 10, 4, 0, TAU);
+      g.fill();
     }
-    g.fill();
-    // its name chalked on the slab, for anyone who can't read the shape
-    g.fillStyle = '#5a5048';
-    g.font = `bold 10px ${MONO}`;
-    g.textAlign = 'center';
-    g.fillText(col.mould === 'spring' ? 'LEAP' : col.mould.toUpperCase(), cx, y + 12);
-    g.textAlign = 'left';
+    // the plaster mould, drawn once for each shape: two halves keyed together,
+    // strapped with steel, its cavity cut to the shape it asks for
+    const shape = col.mould;
+    this.tile(g, `mould|${shape}`, cx - 48, y - 4, 96, plateH + 12, (cg) => {
+      const ox = 48;
+      const oy = 4;
+      const gr = cg.createLinearGradient(0, oy, 0, oy + plateH);
+      gr.addColorStop(0, '#fbf7ee');
+      gr.addColorStop(0.6, '#e8e1d2');
+      gr.addColorStop(1, '#c9c0ae');
+      cg.fillStyle = 'rgba(0,0,0,0.25)';
+      roundRect(cg, ox - 42, oy + 4, 88, plateH, 7);
+      cg.fillStyle = gr;
+      roundRect(cg, ox - 44, oy, 88, plateH, 7);
+      // the seam between the two halves, and the keys that line them up
+      cg.strokeStyle = 'rgba(120,108,92,0.7)';
+      cg.lineWidth = 1.2;
+      cg.beginPath();
+      cg.moveTo(ox - 44, oy + plateH * 0.5);
+      cg.lineTo(ox + 44, oy + plateH * 0.5);
+      cg.stroke();
+      for (const kx of [ox - 34, ox + 34]) {
+        cg.fillStyle = 'rgba(150,138,120,0.6)';
+        cg.beginPath();
+        cg.arc(kx, oy + plateH * 0.5, 3, 0, TAU);
+        cg.fill();
+      }
+      // a lit top edge
+      cg.fillStyle = 'rgba(255,255,255,0.7)';
+      cg.fillRect(ox - 40, oy + 1, 80, 1.5);
+      // the cavity, shaded so it reads as a hollow
+      const my = oy + plateH / 2;
+      cg.beginPath();
+      if (shape === 'ball') cg.arc(ox, my, 18, 0, TAU);
+      else if (shape === 'flat') cg.ellipse(ox, my + 8, 34, 9, 0, 0, TAU);
+      else if (shape === 'coil') cg.ellipse(ox, my + 12, 40, 6, 0, 0, TAU);
+      else for (let k = 0; k < 3; k++) cg.ellipse(ox, my + 16 - k * 14, 14, 6, 0, 0, TAU);
+      const cv = cg.createLinearGradient(0, my - 20, 0, my + 20);
+      cv.addColorStop(0, '#1e1816');
+      cv.addColorStop(1, '#4a3e38');
+      cg.fillStyle = cv;
+      cg.fill();
+      // steel straps
+      for (const sy of [oy + 9, oy + plateH - 13]) {
+        cg.fillStyle = '#4a525a';
+        cg.fillRect(ox - 46, sy, 92, 5);
+        cg.fillStyle = 'rgba(230,236,240,0.45)';
+        cg.fillRect(ox - 46, sy, 92, 1);
+        cg.fillStyle = '#2a3036';
+        cg.fillRect(ox + 30, sy - 1, 8, 7);
+      }
+      // its name chalked on the plaster, for anyone who can't read the shape
+      cg.fillStyle = '#5a5048';
+      cg.font = `bold 10px ${MONO}`;
+      cg.textAlign = 'center';
+      cg.fillText(shape === 'spring' ? 'LEAP' : shape.toUpperCase(), ox, oy + 24);
+    });
+    // a drip of slip from the pour hole
+    if (!this.calm && ahead >= 1) {
+      const dl = 4 + ((this.smooth ? Math.floor(this.lastNow * 4) : stop >> 1) % 4) * 3;
+      g.fillStyle = 'rgba(236,226,206,0.95)';
+      g.beginPath();
+      g.moveTo(cx - 3, y + plateH);
+      g.quadraticCurveTo(cx - 3, y + plateH + dl, cx, y + plateH + dl + 3);
+      g.quadraticCurveTo(cx + 3, y + plateH + dl, cx + 3, y + plateH);
+      g.fill();
+    }
     g.restore();
     // the frame before it drops: a warning on the bench
     if (ahead === 1 && !this.dark) {
@@ -2144,6 +2200,106 @@ export class View {
       g.fillText('MOULD', cx, BENCH_FRONT + 20);
       g.textAlign = 'left';
     }
+  }
+
+  // The slip-caster's gantry: a riveted steel beam along the top of the frame
+  // that its moulds run on, scrolling with the bench.
+  drawCasterRig(g, s, cam) {
+    const first = Math.floor(cam) - 3;
+    const last = Math.ceil(cam) + 9;
+    for (let i = first; i <= last; i++) {
+      const x = this.sx(i * CW - CW / 2, cam);
+      this.tile(g, `caster|beam|${i & 1}`, x - 1, STRIP - 2, CW + 2, 22, (cg) => {
+        const gr = cg.createLinearGradient(0, 0, 0, 20);
+        gr.addColorStop(0, '#6a727a');
+        gr.addColorStop(0.3, '#9aa3aa');
+        gr.addColorStop(0.55, '#4a5258');
+        gr.addColorStop(1, '#2a3036');
+        cg.fillStyle = gr;
+        cg.fillRect(0, 2, CW + 2, 18);
+        cg.fillStyle = 'rgba(0,0,0,0.35)';
+        cg.fillRect(0, 9, CW + 2, 3);
+        for (const rx of [12, 48, 84]) {
+          cg.fillStyle = '#1e2328';
+          cg.beginPath();
+          cg.arc(rx, 5.5, 2, 0, TAU);
+          cg.arc(rx, 16, 2, 0, TAU);
+          cg.fill();
+          cg.fillStyle = 'rgba(230,236,240,0.7)';
+          cg.fillRect(rx - 1.2, 4.2, 1, 1);
+          cg.fillRect(rx - 1.2, 14.7, 1, 1);
+        }
+        if ((i & 1) === 0) {
+          cg.fillStyle = 'rgba(255,214,90,0.85)';
+          for (let k = 0; k < 4; k++) {
+            cg.beginPath();
+            cg.moveTo(56 + k * 9, 12);
+            cg.lineTo(61 + k * 9, 12);
+            cg.lineTo(58 + k * 9, 19);
+            cg.lineTo(53 + k * 9, 19);
+            cg.closePath();
+            cg.fill();
+          }
+        }
+      });
+    }
+  }
+
+  // Opening night: the owners' shelves run along the top of the frame, full of
+  // fifty years of M.'s pots. A pot that's going to fall teeters on the edge
+  // for a few frames first, then the bench shows where it will land.
+  drawGalleryShelf(g, s, cam, now, stop) {
+    const first = Math.floor(cam) - 3;
+    const last = Math.ceil(cam) + 9;
+    const y = STRIP + 66;
+    const wob = this.calm ? 0 : this.smooth ? Math.sin(now * 2.2) * 0.6 : ((stop >> 3) % 2) * 0.6;
+    g.save();
+    g.translate(0, wob);
+    for (let i = first; i <= last; i++) {
+      const x = this.sx(i * CW - CW / 2, cam);
+      this.tile(g, `gallery|shelf|${(i % 3 + 3) % 3}`, x - 1, y - 40, CW + 2, 62, (cg) => {
+        const v = (i % 3 + 3) % 3;
+        // a bisque pot or two standing quietly at the back of the shelf
+        const r = makeRng(400 + v);
+        for (let k = 0; k < 1 + (v === 1 ? 1 : 0); k++) {
+          const px = 22 + k * 46 + r() * 8;
+          firedPot(cg, this.tex, px, 40, 22 + r() * 10, 16 + r() * 6, '#d8c2a2', false, 400 + v * 7 + k);
+        }
+        // the plank, cheap pine, put up in an afternoon
+        const gr = cg.createLinearGradient(0, 40, 0, 52);
+        gr.addColorStop(0, '#e2c08a');
+        gr.addColorStop(1, '#a8804e');
+        cg.fillStyle = gr;
+        cg.fillRect(0, 40, CW + 2, 10);
+        cg.fillStyle = 'rgba(60,30,10,0.35)';
+        cg.fillRect(0, 50, CW + 2, 3);
+        cg.fillStyle = 'rgba(255,240,210,0.4)';
+        cg.fillRect(0, 40, CW + 2, 1.2);
+        // a thin bracket every third frame
+        if (v === 0) {
+          cg.strokeStyle = '#3a3a40';
+          cg.lineWidth = 2.5;
+          cg.beginPath();
+          cg.moveTo(30, 50);
+          cg.lineTo(30, 61);
+          cg.moveTo(30, 50);
+          cg.lineTo(44, 60);
+          cg.stroke();
+        }
+      });
+      const col = column(s, Math.max(0, i));
+      const ahead = i - s.pos;
+      if (col.fall && ahead >= 3 && ahead <= 7) {
+        // the pot that will fall, teetering on the front edge
+        const tilt = (ahead <= 4 ? 0.16 : 0.06) * (this.calm ? 0.4 : 1) * (this.smooth ? Math.sin(now * 7 + i) : (stop >> 1) % 2 ? 1 : -1);
+        g.save();
+        g.translate(x + CW / 2, y);
+        g.rotate(tilt);
+        firedPot(g, this.tex, 0, 0, 30, 22, ['#2f8f88', '#e9b53c', '#4b6cb7', '#c25b8a'][((i % 4) + 4) % 4], true, i);
+        g.restore();
+      }
+    }
+    g.restore();
   }
 
   // the gallery: a shadow grows on the bench where a pot is about to land
@@ -4363,77 +4519,197 @@ export class View {
   drawDirector(g, s, now, stop) {
     const d = s.director;
     if (!d) return;
-    // with the great kiln behind him, he pulls his chair out in front of it
-    const x = s.kiln ? W - 215 : W - 84;
+    // Ivo in his director's chair, megaphone in hand. With the great kiln behind
+    // him he pulls his chair out in front of it.
+    const x = s.kiln ? W - 400 : W - 130;
     const y = FY - 70;
     const happy = d.applause >= 4;
     const cross = d.applause <= 1;
     const shout = now - this.cueT < 0.5;
+    const bob = this.smooth ? Math.sin(now * 2.6) * 1.2 : (stop >> 2) % 2;
+    const lk = this.L.key;
     g.save();
+    // his own lamp: a warm pool of light so he reads against the night class
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    const pool = g.createRadialGradient(x, y - 20, 10, x, y - 10, 150);
+    pool.addColorStop(0, 'rgba(255,214,150,0.28)');
+    pool.addColorStop(1, 'rgba(255,190,120,0)');
+    g.fillStyle = pool;
+    g.fillRect(x - 160, y - 170, 320, 260);
+    g.restore();
+    castShadow(g, x, FY + 4, 40, 90, lk, 0.3);
     // drawn a size up, anchored where the chair legs meet the bench
     g.translate(x, FY + 6);
-    g.scale(1.35, 1.35);
+    g.scale(1.4, 1.4);
     g.translate(-x, -FY - 6);
-    // chair
-    g.strokeStyle = '#4a3020';
+    // the chair, drawn once: a folding director's chair, red canvas on a wood frame
+    this.tile(g, 'director|chair', x - 40, y - 34, 80, FY + 10 - (y - 34), (cg) => {
+      const ox = 40 - x;
+      const oy = 34 - y;
+      cg.translate(ox, oy);
+      const wood = (x0, y0, x1, y1, wdt) => {
+        cg.lineCap = 'round';
+        cg.strokeStyle = '#3a2214';
+        cg.lineWidth = wdt + 1.6;
+        cg.beginPath();
+        cg.moveTo(x0, y0);
+        cg.lineTo(x1, y1);
+        cg.stroke();
+        cg.strokeStyle = '#8a5a34';
+        cg.lineWidth = wdt;
+        cg.stroke();
+        cg.strokeStyle = 'rgba(255,220,170,0.35)';
+        cg.lineWidth = 1;
+        cg.beginPath();
+        cg.moveTo(x0 - 1, y0);
+        cg.lineTo(x1 - 1, y1);
+        cg.stroke();
+      };
+      // crossed legs, front and back
+      wood(x - 26, FY + 6, x + 20, y + 30, 4.5);
+      wood(x + 26, FY + 6, x - 20, y + 30, 4.5);
+      wood(x - 24, y + 30, x + 24, y + 30, 4);
+      // back posts
+      wood(x + 24, y + 30, x + 26, y - 30, 4);
+      // canvas seat and back, with the word on it
+      const canvas = (cx0, cy0, w, h) => {
+        const gr = cg.createLinearGradient(0, cy0, 0, cy0 + h);
+        gr.addColorStop(0, '#c23a2e');
+        gr.addColorStop(1, '#7a1e18');
+        cg.fillStyle = gr;
+        cg.fillRect(cx0, cy0, w, h);
+        cg.fillStyle = 'rgba(255,220,200,0.18)';
+        cg.fillRect(cx0, cy0, w, 1.5);
+      };
+      canvas(x - 28, y + 22, 56, 9);
+      canvas(x + 14, y - 28, 14, 30);
+      cg.save();
+      cg.translate(x + 21, y - 13);
+      cg.rotate(Math.PI / 2);
+      cg.fillStyle = '#ffe9c8';
+      cg.font = `bold 6px ${MONO}`;
+      cg.textAlign = 'center';
+      cg.fillText('DIRECTOR', 0, 2);
+      cg.restore();
+    });
+    // body: a navy turtleneck, a mustard scarf, a hand on his knee
+    lump(g, this.tex, x, y + 2 - bob, 21, 26, '#33384a', 81, 0, { wet: 0.15, light: lk, rim: [hex(this.L.rim), 0.35, [0.9, -0.2]] });
+    g.lineCap = 'round';
+    g.strokeStyle = '#c89a2e';
+    g.lineWidth = 7;
+    g.beginPath();
+    g.moveTo(x - 14, y - 18 - bob);
+    g.quadraticCurveTo(x - 2, y - 10 - bob, x + 12, y - 18 - bob);
+    g.stroke();
     g.lineWidth = 5;
     g.beginPath();
-    g.moveTo(x - 24, FY + 6);
-    g.lineTo(x - 18, y + 30);
-    g.moveTo(x + 24, FY + 6);
-    g.lineTo(x + 18, y + 30);
+    g.moveTo(x - 6, y - 14 - bob);
+    g.quadraticCurveTo(x - 12, y + 2 - bob, x - 9, y + 12 - bob);
     g.stroke();
-    g.fillStyle = '#6b2a24';
-    g.fillRect(x - 30, y + 22, 60, 10);
-    g.fillRect(x + 22, y - 24, 8, 50);
-    // body and head
-    const bob = (stop >> 2) % 2;
-    lump(g, this.tex, x, y + 2 - bob, 22, 26, '#3a3d4a', 81, stop >> 2, { wet: 0.2, light: this.L.key });
-    lump(g, this.tex, x - 4, y - 34 - bob, 18, 17, '#d99a78', 82, stop >> 2, { wet: 0.3, light: this.L.key });
-    // beret
-    lump(g, this.tex, x - 2, y - 50 - bob, 18, 7, '#b02a2a', 83, 0, { wet: 0.2, light: this.L.key });
-    g.fillStyle = '#b02a2a';
-    g.fillRect(x - 3, y - 60 - bob, 3, 5);
-    // face toward the action
-    g.fillStyle = '#1a1010';
-    g.fillRect(x - 15, y - 37 - bob, 3, cross ? 2 : 3);
-    g.fillRect(x - 7, y - 37 - bob, 3, cross ? 2 : 3);
-    g.strokeStyle = '#1a1010';
+    g.strokeStyle = 'rgba(255,240,190,0.35)';
+    g.lineWidth = 1.5;
+    g.beginPath();
+    g.moveTo(x - 12, y - 20 - bob);
+    g.quadraticCurveTo(x - 2, y - 13 - bob, x + 10, y - 20 - bob);
+    g.stroke();
+    // legs crossed at the knee, in grey trousers
+    g.strokeStyle = '#4a4e5a';
+    g.lineWidth = 10;
+    g.beginPath();
+    g.moveTo(x - 2, y + 24);
+    g.lineTo(x - 22, y + 26);
+    g.lineTo(x - 24, FY - 2);
+    g.stroke();
+    softBlobAt(g, x - 27, FY - 1, 8, 4, [40, 30, 28]);
+    // the free hand: on his knee, or clapping when the take is going well
+    const clap = happy && (stop >> 2) % 2 === 0;
+    softBlobAt(g, clap ? x - 20 : x - 16, clap ? y - 4 - bob : y + 18, 5.5, 5, [217, 154, 120]);
+    // head
+    const hx = x - 4;
+    const hy = y - 34 - bob;
+    lump(g, this.tex, hx, hy, 17, 17, '#d99a78', 82, 0, { wet: 0.25, light: lk, rim: [hex(this.L.rim), 0.3, [0.9, -0.2]] });
+    softBlobAt(g, hx - 16, hy + 2, 4, 5, [200, 136, 104]); // nose, turned to the action
+    softBlobAt(g, hx + 13, hy + 1, 3.5, 5, [204, 140, 110]); // ear
+    // beret, with its little stalk
+    lump(g, this.tex, hx + 2, hy - 15, 19, 7, '#a82626', 83, 0, { wet: 0.2, light: lk });
+    g.strokeStyle = '#7a1a1a';
+    g.lineWidth = 2.5;
+    g.beginPath();
+    g.moveTo(hx + 2, hy - 21);
+    g.lineTo(hx + 1, hy - 26);
+    g.stroke();
+    // eyes: two beads, like Slip's, looking at the action
+    for (const ex of [hx - 11, hx - 3]) {
+      if (cross) {
+        g.fillStyle = '#1a1010';
+        g.fillRect(ex - 2, hy - 2, 4.5, 2.2);
+      } else {
+        g.fillStyle = '#140c0c';
+        g.beginPath();
+        g.ellipse(ex, hy - 1, 2.2, 3, 0, 0, TAU);
+        g.fill();
+        g.fillStyle = 'rgba(255,255,255,0.8)';
+        g.beginPath();
+        g.arc(ex - 0.7, hy - 2.2, 0.8, 0, TAU);
+        g.fill();
+      }
+    }
+    // brows: knotted when the take is going badly
+    g.strokeStyle = '#3a2418';
     g.lineWidth = 2;
     g.beginPath();
-    if (cross) {
-      g.moveTo(x - 17, y - 42 - bob);
-      g.lineTo(x - 11, y - 40 - bob);
-      g.moveTo(x - 3, y - 42 - bob);
-      g.lineTo(x - 9, y - 40 - bob);
-    }
+    g.moveTo(hx - 14, hy - 7 + (cross ? 0 : 1));
+    g.lineTo(hx - 8, hy - 6 + (cross ? 1.5 : 0));
+    g.moveTo(hx - 6, hy - 6 + (cross ? 1.5 : 0));
+    g.lineTo(hx, hy - 7 + (cross ? 0 : 1));
     g.stroke();
+    // mouth
+    g.strokeStyle = '#3a1410';
+    g.lineWidth = 2;
     g.beginPath();
-    if (happy) g.arc(x - 10, y - 30 - bob, 4, 0.1, Math.PI - 0.1);
-    else if (cross) g.arc(x - 10, y - 25 - bob, 4, Math.PI + 0.2, -0.2);
+    if (shout) {
+      g.fillStyle = '#3a1410';
+      g.ellipse(hx - 8, hy + 8, 3.5, 3, 0, 0, TAU);
+      g.fill();
+    } else if (happy) g.arc(hx - 8, hy + 5, 4, 0.2, Math.PI - 0.2);
+    else if (cross) g.arc(hx - 8, hy + 11, 4, Math.PI + 0.3, -0.3);
     else {
-      g.moveTo(x - 13, y - 28 - bob);
-      g.lineTo(x - 6, y - 28 - bob);
+      g.moveTo(hx - 11, hy + 8);
+      g.lineTo(hx - 5, hy + 8);
     }
     g.stroke();
-    // megaphone, raised when calling a cue
+    // the megaphone, raised to call a cue
     g.save();
-    g.translate(x - 20, y - 22 - bob);
-    g.rotate(shout ? -0.5 : 0.35);
+    g.translate(x - 18, y - 20 - bob);
+    g.rotate(shout ? -0.55 : 0.35);
+    softBlobAt(g, 2, 2, 5.5, 5, [217, 154, 120]);
     g.beginPath();
-    g.moveTo(0, -4);
-    g.lineTo(-30, -14);
-    g.lineTo(-30, 14);
-    g.lineTo(0, 4);
+    g.moveTo(0, -4.5);
+    g.lineTo(-32, -15);
+    g.lineTo(-32, 15);
+    g.lineTo(0, 4.5);
     g.closePath();
-    clayFill(g, this.tex, -15, 0, 15, 12, '#e8e0cc', { wet: 0.1, light: this.L.key });
+    clayFill(g, this.tex, -16, 0, 16, 13, '#ece2c8', { wet: 0.1, light: lk });
+    g.fillStyle = '#b02a2a';
+    g.beginPath();
+    g.moveTo(-20, -10.5);
+    g.lineTo(-25, -12.4);
+    g.lineTo(-25, 12.4);
+    g.lineTo(-20, 10.5);
+    g.closePath();
+    g.fill();
+    g.fillStyle = '#2a2020';
+    g.beginPath();
+    g.ellipse(-32, 0, 3.5, 15, 0, 0, TAU);
+    g.fill();
     g.restore();
     if (shout) {
-      g.strokeStyle = 'rgba(255,248,230,0.8)';
-      g.lineWidth = 2;
+      g.strokeStyle = 'rgba(255,248,230,0.85)';
+      g.lineWidth = 2.2;
       for (let k = 0; k < 3; k++) {
         g.beginPath();
-        g.arc(x - 56, y - 46, 8 + k * 8, Math.PI * 0.9, Math.PI * 1.3);
+        g.arc(x - 60, y - 48, 8 + k * 8, Math.PI * 0.85, Math.PI * 1.35);
         g.stroke();
       }
     }
@@ -4888,37 +5164,51 @@ export class View {
     const warn = blastAt(s.step + 1);
     const blasted = s.last && s.last.some((e) => e.k === 'blast' || e.k === 'brace' || e.k === 'updraft');
     const t = now - this.shotT0;
-    const x = W - 150;
-    const top = FY - 250;
+    const x = W - 260;
+    const top = FY - 220;
+    // the great kiln, which M. and Iris built by hand, risen up as a brick golem:
+    // a domed head with a chimney and two burning eyes, great brick arms with
+    // their fists on the bench, and its firebox mouth for a belly
+    const heat = warn ? 1 : blasted && t < 0.3 ? 0.9 : 0.62 + (this.smooth ? Math.sin(now * 3) * 0.05 : ((stop >> 2) % 2) * 0.05);
     g.save();
-    // brick arch
-    g.fillStyle = '#5a2e22';
-    g.beginPath();
-    g.moveTo(x, FY);
-    g.lineTo(x, top + 80);
-    g.arc(x + 110, top + 80, 110, Math.PI, 0);
-    g.lineTo(x + 220, FY);
-    g.closePath();
-    g.fill();
-    g.strokeStyle = 'rgba(30,10,8,0.6)';
-    g.lineWidth = 2;
-    for (let r = 0; r < 9; r++) {
-      const yy = top + 90 + r * 18;
+    // the fire throws light along the bench and up the wall
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    let gr = g.createRadialGradient(x + 110, FY - 60, 20, x + 110, FY - 60, 330);
+    gr.addColorStop(0, `rgba(255,140,50,${(0.22 * heat + 0.06).toFixed(3)})`);
+    gr.addColorStop(1, 'rgba(255,90,30,0)');
+    g.fillStyle = gr;
+    g.fillRect(x - 240, FY - 330, 560, 360);
+    g.restore();
+    this.tile(g, 'golem|body', x - 80, top - 130, 370, FY - top + 132, (cg) => {
+      cg.translate(80 - x, 130 - top);
+      golemBody(cg, x, top);
+    });
+    // its eyes burn, and flare white as it draws breath for a blast
+    const ey = top - 34 + (warn ? (this.smooth ? Math.sin(now * 14) * 1.5 : (stop % 2) * 2) : 0);
+    for (const ex of [x + 82, x + 138]) {
+      const eg = g.createRadialGradient(ex, ey, 1, ex, ey, 22);
+      eg.addColorStop(0, warn ? 'rgba(255,255,230,1)' : 'rgba(255,220,120,0.95)');
+      eg.addColorStop(0.35, warn ? 'rgba(255,200,90,0.9)' : 'rgba(255,130,40,0.75)');
+      eg.addColorStop(1, 'rgba(255,80,20,0)');
+      g.fillStyle = eg;
+      g.fillRect(ex - 22, ey - 22, 44, 44);
+      g.fillStyle = warn ? '#fffbe0' : '#ffcf6a';
       g.beginPath();
-      g.moveTo(x, yy);
-      g.lineTo(x + 220, yy);
-      g.stroke();
-      for (let c = 0; c < 6; c++) {
-        const xx = x + ((c * 40 + (r % 2) * 20) % 220);
-        g.beginPath();
-        g.moveTo(xx, yy);
-        g.lineTo(xx, yy + 18);
-        g.stroke();
+      g.ellipse(ex, ey, 9, warn ? 6 : 4, 0, 0, TAU);
+      g.fill();
+    }
+    // smoke from the chimney on its head
+    if (!this.calm) {
+      for (let p = 0; p < 3; p++) {
+        const ph = ((this.smooth ? now : Math.floor(now * 6) / 6) * 0.5 + p / 3) % 1;
+        g.fillStyle = `rgba(90,80,84,${(0.45 * (1 - ph)).toFixed(3)})`;
+        lumpPath(g, x + 164 + ph * 30, top - 126 - ph * 70, 10 + ph * 18, 8 + ph * 12, 90 + p, 0, 0.2);
+        g.fill();
       }
     }
     // the mouth, glowing brighter when it is about to breathe
-    const heat = warn ? 1 : blasted && t < 0.3 ? 0.9 : 0.45 + ((stop >> 2) % 2) * 0.05;
-    const gr = g.createRadialGradient(x + 110, FY - 70, 10, x + 110, FY - 70, 120);
+    gr = g.createRadialGradient(x + 110, FY - 70, 10, x + 110, FY - 70, 120);
     gr.addColorStop(0, `rgba(255,${warn ? 250 : 200},${warn ? 180 : 90},${heat})`);
     gr.addColorStop(1, `rgba(255,80,20,${heat * 0.4})`);
     g.fillStyle = gr;
@@ -4929,6 +5219,33 @@ export class View {
     g.lineTo(x + 180, FY);
     g.closePath();
     g.fill();
+    // flames licking up inside, and the fire's own light, added on top
+    g.save();
+    g.beginPath();
+    g.moveTo(x + 40, FY);
+    g.lineTo(x + 40, FY - 110);
+    g.arc(x + 110, FY - 110, 70, Math.PI, 0);
+    g.lineTo(x + 180, FY);
+    g.closePath();
+    g.clip();
+    g.globalCompositeOperation = 'lighter';
+    const fl = this.smooth ? now * 7 : Math.floor(now * 12) / 2;
+    for (let f = 0; f < 5; f++) {
+      const fx = x + 58 + f * 26;
+      const fh = (warn ? 120 : 70) * (0.6 + 0.4 * Math.abs(Math.sin(fl + f * 1.7)));
+      const fg = g.createLinearGradient(0, FY, 0, FY - fh);
+      fg.addColorStop(0, `rgba(255,230,140,${(0.8 * heat).toFixed(3)})`);
+      fg.addColorStop(0.5, `rgba(255,140,40,${(0.6 * heat).toFixed(3)})`);
+      fg.addColorStop(1, 'rgba(255,60,10,0)');
+      g.fillStyle = fg;
+      g.beginPath();
+      g.moveTo(fx - 16, FY);
+      g.quadraticCurveTo(fx - 14, FY - fh * 0.5, fx + Math.sin(fl + f) * 6, FY - fh);
+      g.quadraticCurveTo(fx + 14, FY - fh * 0.5, fx + 16, FY);
+      g.closePath();
+      g.fill();
+    }
+    g.restore();
     // pots stacked inside, as many as have gone in this reel
     for (let p = 0; p < k.pots; p++) {
       firedPot(g, this.tex, x + 70 + (p % 3) * 40, FY - 6 - Math.floor(p / 3) * 40, 34, 22, '#e8cfb0', false, p + 71);
@@ -7970,6 +8287,174 @@ function softBlob(g, x, y, rx, ry, c) {
   g.beginPath();
   g.ellipse(x, y, rx, ry, 0, 0, TAU);
   g.fill();
+}
+
+// softBlob at a point, taking a plain [r, g, b] colour
+function softBlobAt(g, x, y, rx, ry, c) {
+  softBlob(g, x, y, rx, ry, c);
+}
+
+// The great kiln's brick body, drawn once: the arched firebox it always was,
+// now with a domed head, a chimney, and two brick arms with their fists on the
+// bench. (x, top) is the old arch's left foot and top, so the mouth stays put.
+function golemBody(g, x, top) {
+  const r = makeRng(1971);
+  const brickFill = (pathFn, x0, y0, x1, y1, col) => {
+    g.save();
+    pathFn();
+    g.clip();
+    g.fillStyle = '#4a2418';
+    g.fillRect(x0, y0, x1 - x0, y1 - y0);
+    for (let y = y0; y < y1; y += 17) {
+      const row = Math.round((y - y0) / 17);
+      for (let xx = x0 + (row % 2 ? 0 : -18); xx < x1; xx += 36) {
+        const c = shade(hex(col), (r() - 0.5) * 0.36);
+        const gr = g.createLinearGradient(0, y, 0, y + 15);
+        gr.addColorStop(0, rgb(shade(c, 0.14)));
+        gr.addColorStop(1, rgb(shade(c, -0.2)));
+        g.fillStyle = gr;
+        g.fillRect(xx + 1.5 + (r() - 0.5), y + 1.5, 33, 14);
+        g.fillStyle = 'rgba(255,214,170,0.28)';
+        g.fillRect(xx + 3.5, y + 2, 29, 1.4);
+        g.fillStyle = 'rgba(30,8,4,0.3)';
+        g.fillRect(xx + 3, y + 13.5, 31, 1.6);
+      }
+    }
+    g.restore();
+  };
+  // arms first, behind the body: a shoulder of brick each side, down to a fist
+  for (const side of [-1, 1]) {
+    const sx = side < 0 ? x - 4 : x + 224;
+    const fx = side < 0 ? x - 40 : x + 262;
+    brickFill(
+      () => {
+        g.beginPath();
+        g.moveTo(sx - 26 * side, top + 96);
+        g.quadraticCurveTo(fx - 34 * side, top + 150, fx - 24 * side, FY - 34);
+        g.lineTo(fx + 24 * side, FY - 34);
+        g.quadraticCurveTo(fx + 24 * side, top + 140, sx + 24 * side, top + 120);
+        g.closePath();
+      },
+      Math.min(sx, fx) - 70,
+      top + 80,
+      Math.max(sx, fx) + 70,
+      FY,
+      '#8f4a2a',
+    );
+    // the fist: a block of fired clay resting on the boards, knuckles pressed in
+    const fg = g.createRadialGradient(fx - 8, FY - 36, 2, fx, FY - 22, 36);
+    fg.addColorStop(0, '#c0703e');
+    fg.addColorStop(1, '#5a2a18');
+    g.fillStyle = fg;
+    g.beginPath();
+    roundRectPath(g, fx - 30, FY - 46, 60, 46, 14);
+    g.fill();
+    g.strokeStyle = 'rgba(40,14,6,0.55)';
+    g.lineWidth = 2;
+    for (let k = 1; k < 4; k++) {
+      g.beginPath();
+      g.moveTo(fx - 30 + k * 15, FY - 44);
+      g.lineTo(fx - 30 + k * 15, FY - 28);
+      g.stroke();
+    }
+  }
+  // the body: the old arch, a little broader in the shoulder
+  const body = () => {
+    g.beginPath();
+    g.moveTo(x - 6, FY);
+    g.lineTo(x - 10, top + 80);
+    g.arc(x + 110, top + 80, 120, Math.PI, 0);
+    g.lineTo(x + 226, FY);
+    g.closePath();
+  };
+  brickFill(body, x - 20, top - 50, x + 240, FY, '#a3532f');
+  // shading: lit from the window side, dark under the curve
+  g.save();
+  body();
+  g.clip();
+  let gr = g.createLinearGradient(x - 10, 0, x + 230, 0);
+  gr.addColorStop(0, 'rgba(255,220,170,0.16)');
+  gr.addColorStop(1, 'rgba(30,8,4,0.42)');
+  g.fillStyle = gr;
+  g.fillRect(x - 20, top - 50, 260, FY - top + 50);
+  gr = g.createLinearGradient(0, top - 40, 0, FY);
+  gr.addColorStop(0, 'rgba(30,8,4,0)');
+  gr.addColorStop(1, 'rgba(30,8,4,0.3)');
+  g.fillStyle = gr;
+  g.fillRect(x - 20, top - 50, 260, FY - top + 50);
+  g.restore();
+  // the head: a smaller dome on top, with a chimney stack for a hat
+  const head = () => {
+    g.beginPath();
+    g.moveTo(x + 40, top - 2);
+    g.lineTo(x + 40, top - 40);
+    g.arc(x + 110, top - 40, 70, Math.PI, 0);
+    g.lineTo(x + 180, top - 2);
+    g.closePath();
+  };
+  brickFill(head, x + 30, top - 120, x + 190, top, '#9a4c2c');
+  g.save();
+  head();
+  g.clip();
+  gr = g.createLinearGradient(x + 40, 0, x + 180, 0);
+  gr.addColorStop(0, 'rgba(255,220,170,0.15)');
+  gr.addColorStop(1, 'rgba(30,8,4,0.4)');
+  g.fillStyle = gr;
+  g.fillRect(x + 30, top - 120, 160, 130);
+  g.restore();
+  // eye sockets under a heavy brow
+  g.fillStyle = 'rgba(30,8,4,0.75)';
+  for (const ex of [x + 82, x + 138]) {
+    g.beginPath();
+    g.ellipse(ex, top - 34, 15, 10, 0, 0, TAU);
+    g.fill();
+  }
+  g.fillStyle = '#6a2f1b';
+  g.fillRect(x + 62, top - 54, 96, 9);
+  g.fillStyle = 'rgba(255,214,170,0.25)';
+  g.fillRect(x + 62, top - 54, 96, 1.5);
+  // chimney
+  g.fillStyle = '#7a3a22';
+  g.fillRect(x + 150, top - 116, 28, 50);
+  g.fillStyle = '#5a2816';
+  g.fillRect(x + 146, top - 122, 36, 9);
+  g.fillStyle = 'rgba(255,214,170,0.25)';
+  g.fillRect(x + 150, top - 116, 5, 50);
+  // the firebox: a dark hollow behind the fire, its back wall glowing faintly
+  g.beginPath();
+  g.moveTo(x + 40, FY);
+  g.lineTo(x + 40, FY - 110);
+  g.arc(x + 110, FY - 110, 70, Math.PI, 0);
+  g.lineTo(x + 180, FY);
+  g.closePath();
+  gr = g.createLinearGradient(0, FY - 180, 0, FY);
+  gr.addColorStop(0, '#1a0604');
+  gr.addColorStop(1, '#4a1408');
+  g.fillStyle = gr;
+  g.fill();
+  // the firebox mouth's ring of wedge bricks, where it always was
+  g.strokeStyle = '#5a2414';
+  g.lineWidth = 16;
+  g.beginPath();
+  g.moveTo(x + 40, FY);
+  g.lineTo(x + 40, FY - 110);
+  g.arc(x + 110, FY - 110, 70, Math.PI, 0);
+  g.lineTo(x + 180, FY);
+  g.stroke();
+  g.strokeStyle = 'rgba(255,200,150,0.3)';
+  g.lineWidth = 1.5;
+  for (let a = Math.PI; a <= TAU + 0.01; a += Math.PI / 8) {
+    g.beginPath();
+    g.moveTo(x + 110 + Math.cos(a) * 63, FY - 110 + Math.sin(a) * 63);
+    g.lineTo(x + 110 + Math.cos(a) * 78, FY - 110 + Math.sin(a) * 78);
+    g.stroke();
+  }
+  // the year it was built, pressed into the keystone
+  g.fillStyle = 'rgba(40,14,6,0.75)';
+  g.font = `bold 10px ${MONO}`;
+  g.textAlign = 'center';
+  g.fillText('1971', x + 110, FY - 186);
+  g.textAlign = 'left';
 }
 
 // A HUD panel as a little walnut plaque: a dark wooden slab with a lit top edge,

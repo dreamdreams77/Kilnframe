@@ -829,6 +829,12 @@ Everything is drawn live on a canvas, with no image files:
   and the kiln's fire lights the bricks round its mouth. A gap in the bench shows the sawn board ends
   and the dark under the bench; the vent is a cast-iron grate that glows from below as it heats; the
   pugmill is riveted steel with a brass maker's plate; and the title slate sits in a honey-wood frame.
+* **The other bosses**: Ivo sits in a red canvas director's chair in a mustard scarf and beret, under his
+  own lamp so he shows up at night; the great kiln rises as a brick golem with a chimney on its domed
+  head, burning eyes that flare white before a blast, brick arms with their fists on the bench and real
+  flames in its firebox belly; the slip-caster's moulds are plaster, keyed and strapped with steel,
+  running on a riveted gantry and dripping slip; and on opening night the owners' cheap pine shelves run
+  along the top of the frame, where a pot that's going to fall teeters for a few frames first.
 * **Cheap to draw**: things that never change from frame to frame (each frame of bench, the hearts,
   the score, the heat cones, the tool icons, the cat, the HUD plaques) are drawn once into a picture and
   copied after that, so a frame is a few dozen copies instead of hundreds of shapes. The flipbook copies
