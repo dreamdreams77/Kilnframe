@@ -743,6 +743,13 @@ export class View {
           this.pop(wx, FY - 200, e.fresh ? `NEW POSE +${e.pts}` : `POSE +${e.pts}`, '#ffe27a', now);
           if (e.fresh) this.burst(wx, FY - 120, 12, 'spark', '#ffe27a', now);
           break;
+        // the clay remembers
+        case 'mark': {
+          const NAME = { stamp: 'STAMPED', burn: 'SCORCHED', crack: 'CRACKED' };
+          this.pop(wx, FY - 270, `${NAME[e.mark]} ${e.n}/3: IT STAYS`, '#d8b48a', now + 0.3);
+          (this.markT ||= {})[e.mark] = now;
+          break;
+        }
         // the high road
         case 'roadUp':
           this.pop(wx, FY - HIGH - 200, 'HIGH ROAD: DOUBLE POINTS', '#ffd36a', now);
@@ -4074,19 +4081,48 @@ export class View {
       g.ellipse(px - 0.8, py - 0.8, pw, ph, pr.a * 0.2, Math.PI * 1.1, Math.PI * 1.7);
       g.stroke();
     }
-    if (s.stamps > 0) {
-      g.strokeStyle = 'rgba(70,30,20,0.35)';
-      g.lineWidth = 1.5;
+    // what the clay remembers: a stamped spiral for each press, a scorch for each burn
+    const mk = s.marks || { stamp: s.stamps > 0 ? 1 : 0, burn: 0, crack: Math.min(3, s.cracks || 0) };
+    const STAMP_AT = [[-0.35, 0.1], [0.3, -0.32], [0.02, 0.42]];
+    for (let k = 0; k < Math.min(3, mk.stamp); k++) {
+      const [u, v] = STAMP_AT[k];
+      const ox = x + u * rx;
+      const oy = cy + v * ry;
+      const sc = Math.min(rx, ry * 1.6) / 42;
+      g.strokeStyle = rgb(shade(base, -0.5), 0.6);
+      g.lineWidth = 1.6;
       g.beginPath();
       for (let a = 0; a < TAU * 2; a += 0.25) {
-        const r = 1 + a * 1.8;
-        const xx = x - rx * 0.35 + Math.cos(a) * r;
-        const yy = cy + ry * 0.1 + Math.sin(a) * r * 0.6;
+        const r = (1 + a * 1.8) * sc;
+        const xx = ox + Math.cos(a) * r;
+        const yy = oy + Math.sin(a) * r * 0.6;
         a === 0 ? g.moveTo(xx, yy) : g.lineTo(xx, yy);
       }
       g.stroke();
+      // the lip the stamp pushed up, catching the light
+      g.strokeStyle = rgb(shade(base, 0.45), 0.35);
+      g.lineWidth = 1;
+      g.beginPath();
+      g.ellipse(ox - 1, oy - 1, 13 * sc, 8 * sc, 0, Math.PI * 1.05, Math.PI * 1.75);
+      g.stroke();
     }
-    const cracks = Math.max(0, Math.floor((s.heat - 60) / 10)) + s.cracks;
+    const BURN_AT = [[0.42, 0.18], [-0.55, -0.3], [-0.08, -0.55]];
+    for (let k = 0; k < Math.min(3, mk.burn); k++) {
+      const [u, v] = BURN_AT[k];
+      const ox = x + u * rx;
+      const oy = cy + v * ry;
+      const r = Math.min(rx, ry * 1.4) * 0.26;
+      const sg = g.createRadialGradient(ox, oy, 0, ox, oy, r);
+      sg.addColorStop(0, 'rgba(30,14,8,0.85)');
+      sg.addColorStop(0.6, 'rgba(70,32,16,0.55)');
+      sg.addColorStop(0.85, 'rgba(255,140,60,0.22)');
+      sg.addColorStop(1, 'rgba(255,140,60,0)');
+      g.fillStyle = sg;
+      g.beginPath();
+      g.ellipse(ox, oy, r, r * 0.75, 0.3, 0, TAU);
+      g.fill();
+    }
+    const cracks = Math.max(0, Math.floor((s.heat - 60) / 10)) + 2 * mk.crack;
     if (cracks > 0) {
       const r = makeRng(99);
       for (let k = 0; k < Math.min(cracks, 9); k++) {
@@ -4503,6 +4539,8 @@ export class View {
       g.fillStyle = lead >= 0 ? '#9fe8d8' : '#d8e8ff';
       g.fillText(lead >= 0 ? `you +${lead}` : `ghost +${-lead}`, gx + 10, 70);
     }
+    // what the clay remembers, as three little badges beside the score
+    if (s.marks) this.drawMarkBadges(g, s, now, stop);
     // hearts: one clay heart for every pellet of clay Slip has left
     const beat = now - (this.heartT ?? -9) < 0.5;
     for (let k = 0; k < s.maxMass; k++) {
@@ -5731,6 +5769,48 @@ export class View {
     g.fillStyle = bad ? SIG.danger : 'rgba(239,230,214,0.6)';
     g.fillText(bad ? `${bad} ${badName}` : 'clean so far', x + 290, y + 19);
     g.textAlign = 'left';
+  }
+
+  // the marks the clay remembers: a spiral, a scorch and a crack, with how many of each
+  drawMarkBadges(g, s, now, stop) {
+    const kinds = ['stamp', 'burn', 'crack'].filter((k) => s.marks[k] > 0);
+    kinds.forEach((k, j) => {
+      const x = 166;
+      const y = 44 + j * 12;
+      const fresh = now - (this.markT?.[k] ?? -9) < 1;
+      g.save();
+      if (k === 'stamp') {
+        g.strokeStyle = '#d8b48a';
+        g.lineWidth = 1.3;
+        g.beginPath();
+        for (let a = 0; a < TAU * 1.6; a += 0.4) {
+          const r = 0.6 + a * 0.9;
+          a === 0 ? g.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r) : g.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
+        }
+        g.stroke();
+      } else if (k === 'burn') {
+        g.fillStyle = '#3a2016';
+        g.beginPath();
+        g.arc(x, y, 4.5, 0, TAU);
+        g.fill();
+        g.strokeStyle = '#ff9a4a';
+        g.lineWidth = 1.2;
+        g.stroke();
+      } else {
+        g.strokeStyle = '#e8d8c0';
+        g.lineWidth = 1.6;
+        g.beginPath();
+        g.moveTo(x - 4, y - 5);
+        g.lineTo(x, y - 1);
+        g.lineTo(x - 2, y + 1);
+        g.lineTo(x + 3, y + 5);
+        g.stroke();
+      }
+      g.font = `bold 10px ${MONO}`;
+      g.fillStyle = fresh && stop % 2 ? '#ffffff' : 'rgba(255,240,220,0.75)';
+      g.fillText(`${'●'.repeat(s.marks[k])}`, x + 9, y + 3.5);
+      g.restore();
+    });
   }
 
   // A small plaque beside the boss bar: the kinder way past this boss, and how far along it is.

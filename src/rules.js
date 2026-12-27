@@ -203,6 +203,30 @@ export const catchPay = (reel) => 70 * actOf(reel);
 export const showBonus = (reel, smashed) => (smashed === 0 ? 1200 * actOf(reel) : 0);
 export const hasPugmill = (reel, mode) => bossesOf(reel, mode).includes('pugmill');
 
+// ------------------------------------------------------------------ clay that remembers
+
+// On a long take, the first few stamps, burns and cracks stay on Slip for the rest
+// of it, and change how the clay plays. Up to three of each, and each one counts:
+//   stamped   pressed dense: flat moves pay a fifth more, ball moves a fifth less
+//   scorched  a tough skin: vents, plates, blasts and beetles heat it a fifth
+//             less, but water cools it a sixth less
+//   cracked   water soaks in and cools a fifth more, but every reel starts 5
+//             degrees hotter
+export const MARK_MAX = 3;
+export const MARKS = {
+  stamp: { name: 'Stamped', text: 'flat moves pay a fifth more, ball moves a fifth less' },
+  burn: { name: 'Scorched', text: 'vents, plates, blasts and beetles heat you a fifth less, but water cools a sixth less' },
+  crack: { name: 'Cracked', text: 'water soaks in and cools a fifth more, but every reel starts 5 degrees hotter' },
+};
+const FLAT_PAYS = new Set(['bridge', 'under', 'stamp', 'skim', 'duck', 'float', 'brace', 'catch']);
+const BALL_PAYS = new Set(['center', 'soak', 'dip', 'quench']);
+const BURNS = new Set(['flare', 'singe', 'burn', 'blast']);
+export const remembers = (s) => !s.script && s.mode !== 'puzzle';
+const markOf = (s, k) => (s.marks?.[k] || 0);
+// how much heat from outside gets in, and how well water cools
+export const heatIn = (s) => 1 - 0.2 * markOf(s, 'burn');
+export const coolBy = (s) => 1 - 0.15 * markOf(s, 'burn') + 0.2 * markOf(s, 'crack');
+
 // ------------------------------------------------------------------ the high road
 
 // Most ordinary reels from reel 2 have a fork: a narrow shelf runs above the bench
@@ -1165,6 +1189,7 @@ export function newRun(seed = (Math.random() * 2 ** 32) >>> 0, opts = {}) {
     keepsTaken: [],
     friends: [], // bosses won over the kinder way, on a campaign take
     kindWays: (opts.mode === 'campaign' || !opts.mode) && !opts.daily,
+    marks: { stamp: 0, burn: 0, crack: 0 }, // what the clay remembers
   };
   s.maxMass = Math.max(s.maxMass, s.mass);
   s.commission = pickCommission(seed, startReel);
@@ -1243,6 +1268,10 @@ export function shoot(s, choice, quick = 0) {
   let soggySet = false;
   const pay = (k, pts, extra = {}) => {
     if (s.cond === 'ropework' && COIL_MOVES.has(k)) pts *= 2;
+    // stamped clay: dense, so flat moves pay more and ball moves less
+    const st = markOf(s, 'stamp');
+    if (st && FLAT_PAYS.has(k)) pts = Math.round(pts * (1 + 0.2 * st));
+    else if (st && BALL_PAYS.has(k)) pts = Math.round(pts * (1 - 0.2 * st));
     bonus += pts;
     ev.push({ k, pts, ...extra });
   };
@@ -1301,6 +1330,7 @@ export function shoot(s, choice, quick = 0) {
       let cool = (f === 'flat' ? 36 : f === 'coil' ? 30 : 26) + (P.sponge ? 12 : 0) + (s.cond === 'humid' ? 10 : 0);
       if (s.glaze && s.body !== 'celadon') cool = Math.round(cool / 2); // glaze seals the clay (celadon drinks through it)
       if (s.body === 'stoneware') cool = Math.round(cool * 0.65);
+      cool = Math.round(cool * coolBy(s));
       const dry = tierOf(s.heat) === 2;
       s.heat -= cool;
       c.item = null;
@@ -1319,8 +1349,9 @@ export function shoot(s, choice, quick = 0) {
     } else if (c.item === 'sponge') {
       // a studio sponge: a big, gentle cool-down that never shocks
       c.item = null;
-      s.heat -= 45;
-      ev.push({ k: 'sponge', cool: 45 });
+      const sp = Math.round(45 * coolBy(s));
+      s.heat -= sp;
+      ev.push({ k: 'sponge', cool: sp });
     } else if (c.item === 'heart') {
       // a clay heart: two hearts of fresh clay back, or points when you're full
       c.item = null;
@@ -1422,7 +1453,7 @@ export function shoot(s, choice, quick = 0) {
     if (col.tile === T.WIRE) {
       lose(1, 'cut', { air: true });
     } else if (col.tile === T.VENT && ph === 2) {
-      s.heat += 10;
+      s.heat += 10 * heatIn(s);
       ev.push({ k: 'singe' });
     } else if (col.tile === T.GAP || col.tile === T.SLOT || col.tile === T.VAT) {
       pay('clear', 15);
@@ -1469,7 +1500,7 @@ export function shoot(s, choice, quick = 0) {
         break;
       }
       case T.PLATE: {
-        const h = f === 'flat' ? 15 : f === 'coil' ? 12 : 8;
+        const h = Math.round((f === 'flat' ? 15 : f === 'coil' ? 12 : 8) * heatIn(s));
         s.heat += h;
         ev.push({ k: 'sizzle', heat: h });
         break;
@@ -1492,7 +1523,7 @@ export function shoot(s, choice, quick = 0) {
         break;
       case T.VENT:
         if (ph === 2) {
-          const h = f === 'flat' ? 30 : f === 'coil' ? 26 : 22;
+          const h = Math.round((f === 'flat' ? 30 : f === 'coil' ? 26 : 22) * heatIn(s));
           s.heat += h;
           ev.push({ k: 'flare', heat: h });
         } else if (ph === 1) {
@@ -1541,7 +1572,7 @@ export function shoot(s, choice, quick = 0) {
         } else {
           // it stings, then scuttles away: it doesn't walk on through Slip
           col.fled = true;
-          s.heat += 12;
+          s.heat += 12 * heatIn(s);
           lose(1, 'burn');
         }
         break;
@@ -1807,16 +1838,16 @@ export function shoot(s, choice, quick = 0) {
   if (s.kiln && blastAt(s.step)) {
     s.kiln.blasts++;
     if (s.inAir) {
-      s.heat += 8;
+      s.heat += 8 * heatIn(s);
       ev.push({ k: 'updraft', heat: 8 });
     } else if (s.form === 'flat' && leanOf(s) === 'flat') {
       // it has learned your brace: the blast comes in low and hot
-      s.heat += 6;
+      s.heat += 6 * heatIn(s);
       pay('brace', 15, { learned: true });
     } else if (s.form === 'flat' || s.form === 'coil') {
       pay('brace', 40);
     } else {
-      s.heat += 10;
+      s.heat += 10 * heatIn(s);
       lose(1, 'blast');
     }
   }
@@ -1862,6 +1893,22 @@ export function shoot(s, choice, quick = 0) {
     s.clean = 0;
   } else {
     s.clean++;
+  }
+  // the clay remembers: the first few stamps, burns and cracks stay on Slip
+  if (remembers(s) && s.alive) {
+    const m = (s.marks ||= { stamp: 0, burn: 0, crack: 0 });
+    const got = new Set();
+    for (const e of ev) {
+      if (e.k === 'stamp') got.add('stamp');
+      else if (BURNS.has(e.k) && !e.saved && !e.practice) got.add('burn');
+      else if (e.k === 'crack' && !e.saved) got.add('crack');
+    }
+    for (const k of ['stamp', 'burn', 'crack']) {
+      if (got.has(k) && m[k] < MARK_MAX) {
+        m[k]++;
+        ev.push({ k: 'mark', mark: k, n: m[k] });
+      }
+    }
   }
   const cm = streakOf(s);
   s.bestCombo = Math.max(s.bestCombo, cm);
@@ -2378,6 +2425,10 @@ function endReel(s, reel, ev) {
   if ((s.perks.glazer || (hasSet(s, 'tough') && bossesOf(next, s.mode).length)) && !s.glaze) {
     s.glaze = true;
     ev.push({ k: 'glaze', fresh: true });
+  }
+  // cracked clay dries fast: each crack that stays starts the next reel hotter
+  if (markOf(s, 'crack') && s.mode !== 'marathon') {
+    s.heat = Math.min(95, s.heat + 5 * markOf(s, 'crack'));
   }
   // friends made the kinder way help a little from here on
   if (hasFriend(s, 'mungo') && (next - 1) % 3 === 0 && s.mass < s.maxMass) {

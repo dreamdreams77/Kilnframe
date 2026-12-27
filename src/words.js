@@ -186,6 +186,19 @@ export const HELP = [
     ],
   },
   {
+    title: 'Clay that remembers',
+    lines: [
+      'On a long take the first stamps, burns and cracks stay on Slip, three of each',
+      'at most, and you can see them on the clay. Each one counts, for good and bad:',
+      '',
+      'STAMPED (a press): flat moves pay a fifth more, ball moves a fifth less.',
+      'SCORCHED (a vent flare, a beetle, a blast): heat from vents, plates, blasts',
+      'and beetles bites a fifth less, but water cools a sixth less.',
+      'CRACKED (bone-dry clay cracking): water soaks in and cools a fifth more, but',
+      'every reel starts 5 degrees hotter. The badges by the score show what you carry.',
+    ],
+  },
+  {
     title: 'The high road',
     lines: [
       'Most reels have a fork: a narrow shelf runs above the bench for six frames,',

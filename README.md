@@ -336,6 +336,21 @@ and then a pot topples off; its shadow and a CATCH warning show the frame before
 catch it on your clay (`70 × act`), or **coil** out of the way (no pellet, but the pot smashes). Anything
 else and the pot lands on you for a pellet. Save the whole show (catch every pot) for `1,200 × act`.
 
+### Clay that remembers
+
+On a long take (anything but the rehearsal, a puzzle or a built bench) the first stamps, burns and
+cracks stay on Slip, up to three of each. You can see them on the clay, and small badges beside the
+score show what Slip carries. Each one counts, for good and bad:
+
+- **Stamped** (a press): flat moves pay a fifth more each, ball moves a fifth less.
+- **Scorched** (a vent flare, a beetle, a blast): heat from vents, hot plates, blasts and beetles
+  bites a fifth less each, but water and sponges cool a sixth less.
+- **Cracked** (bone-dry clay cracking): water soaks in and cools a fifth more each, but every reel
+  starts 5 degrees hotter.
+
+A hint explains each one the first time Slip gets it. Over 150 test campaigns the marks came out
+about even: they change how a take plays rather than making it easier or harder.
+
 ### The high road
 
 Most ordinary reels from reel 2 have a fork. A narrow pine shelf runs above the bench for six frames,
