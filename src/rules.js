@@ -1434,6 +1434,16 @@ export function shoot(s, choice, quick = 0, big = false) {
   } else if (s.rope !== null && s.rope !== undefined && s.air > 0 && choice === 'spring') {
     // on the rope: SPRING climbs hand over hand for a little extra
     pay('climb', 20);
+  } else if (s.air > 0 && s.inAir && choice === 'spring') {
+    // let go: SPRING again in mid-leap drops Slip onto the next frame, in the
+    // shape picked for landing, when that frame is plain floor. Over a gap or
+    // anything else the leap carries on, so a double tap can't drop you in.
+    if (laneCol(s, s.pos + 1).tile === T.FLOOR) {
+      s.air = 0;
+      pick = s.ground;
+      s.drops = (s.drops || 0) + 1;
+      ev.push({ k: 'drop' });
+    } else ev.push({ k: 'nodrop' });
   }
 
   s.step++;
@@ -2484,13 +2494,26 @@ export const COMBO_NAMES = { superleap: 'Super leap', springboard: 'Super leap',
 
 // A throwaway copy of the take to try a pick on. It never touches the real take:
 // its own columns near Slip, its own dice, and everything else copied.
+const TRIAL_BACK = 16;
+// a deep copy of plain data (several times quicker than a trip through JSON)
+const copyOf = (v) => {
+  if (v === null || typeof v !== 'object') return typeof v === 'number' && !Number.isFinite(v) ? null : v;
+  if (Array.isArray(v)) return v.map((x) => (x === undefined ? null : copyOf(x)));
+  const o = {};
+  for (const k in v) if (v[k] !== undefined) o[k] = copyOf(v[k]);
+  return o;
+};
 function trial(s) {
-  const c = JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(s).filter(([k]) => k !== 'cols' && k !== 'rng'))));
-  c.cols = s.cols.slice();
-  // every column from Slip on is its own copy: building more bench on the copy
-  // places moulds, cues and falls on the last few columns, and those must not
-  // land on the real take's columns
-  for (let k = s.pos; k < c.cols.length; k++) c.cols[k] = { ...s.cols[k] };
+  const c = {};
+  for (const k in s) if (k !== 'cols' && k !== 'rng' && s[k] !== undefined) c[k] = copyOf(s[k]);
+  // only the bench near Slip is copied (a whole take's worth, copied dozens of
+  // times a frame of film for the hint, was a stall on phones); every column
+  // from a little behind Slip on is its own copy: building more bench on the
+  // copy places moulds, cues and falls on the last few columns, and those must
+  // not land on the real take's columns
+  const n = s.cols.length;
+  c.cols = new Array(n);
+  for (let k = Math.max(0, s.pos - TRIAL_BACK); k < n; k++) c.cols[k] = { ...s.cols[k] };
   c.rng = makeRng(1);
   return c;
 }
@@ -2510,19 +2533,14 @@ export function advise(s) {
   const cost = {};
   // the combo each shape would make right now, for the buttons to show
   const combos = {};
+  const tried = {};
   for (const f of FORMS) {
     const { c, hurt } = hurtBy(s, f);
+    tried[f] = c;
     const cb = (c.last || []).find((e) => COMBO_NAMES[e.k]);
     if (cb) combos[f] = cb.k;
-    // what this pick costs over the next two frames, at best: clay lost, and a big
-    // number for a take that ends
-    let best = Infinity;
-    if (c.alive) for (const g of FORMS) {
-      const n = hurtBy(c, g);
-      best = Math.min(best, (s.mass - n.c.mass) + (n.c.alive || n.c.won ? 0 : 50));
-    }
-    cost[f] = c.alive || c.won ? best : 100;
     if (hurt) continue;
+    // still a safe pick for the frame after (the first one found will do)
     if (c.alive && !FORMS.some((g) => !hurtBy(c, g).hurt)) continue;
     safe.push(f);
   }
@@ -2530,7 +2548,17 @@ export function advise(s) {
   // the plainest of the safe shapes is the one to name: ball, then flat, spring, coil
   if (safe.length) return { safe, need: safe[0], at: s.pos + 1, combos };
   // nothing gets through untouched (bone-dry clay cracking as it leaps, say):
-  // name the shape that costs the least clay
+  // name the shape that costs the least clay over the next two frames, at best:
+  // clay lost, and a big number for a take that ends
+  for (const f of FORMS) {
+    const c = tried[f];
+    let best = Infinity;
+    if (c.alive) for (const g of FORMS) {
+      const n = hurtBy(c, g);
+      best = Math.min(best, (s.mass - n.c.mass) + (n.c.alive || n.c.won ? 0 : 50));
+    }
+    cost[f] = c.alive || c.won ? best : 100;
+  }
   const least = [...FORMS].sort((x, y) => cost[x] - cost[y])[0];
   return { safe: [least], need: least, least: true, at: s.pos + 1, combos };
 }

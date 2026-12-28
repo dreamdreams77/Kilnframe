@@ -224,6 +224,61 @@
       body[data-mode='play'] #pause {
         display: flex;
       }
+      /* BACK: a rewind pill just left of the shutter, frames left on it (on a phone
+         held sideways it sits in the left margin above the pebbles, by the thumb) */
+      #back {
+        position: absolute;
+        right: 57.5%;
+        top: 7.4%;
+        height: max(34px, 6.2%);
+        padding: 0 10px 0 8px;
+        border-radius: 999px;
+        border: 2px solid rgba(243, 231, 211, 0.55);
+        background: rgba(20, 12, 16, 0.55);
+        color: var(--cream);
+        font: 900 12px/1 'Arial Rounded MT Bold', 'Nunito', system-ui, sans-serif;
+        letter-spacing: 0.06em;
+        display: none;
+        align-items: center;
+        gap: 5px;
+        cursor: pointer;
+        touch-action: none;
+      }
+      #back svg {
+        width: 15px;
+        height: 15px;
+      }
+      #back b {
+        min-width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: #f0b44a;
+        color: #3a1e10;
+        font-size: 11px;
+        display: grid;
+        place-items: center;
+      }
+      #back.spent {
+        opacity: 0.45;
+      }
+      #back:active {
+        transform: scale(0.94);
+      }
+      /* the extra reach a thumb gets, as on the pebbles */
+      #back::after,
+      #pause::after {
+        content: '';
+        position: absolute;
+        inset: -8px;
+        border-radius: 999px;
+      }
+      body[data-mode='play'] #back {
+        display: flex;
+      }
+      /* in mid-leap the spring pebble lets go */
+      body[data-mode='play'] .form.spring.drop {
+        filter: saturate(0.7) brightness(0.95);
+      }
       #codebox {
         position: absolute;
         left: 50%;
@@ -419,6 +474,23 @@
         .form small {
           display: none;
         }
+        #back {
+          position: fixed;
+          right: auto;
+          left: max(6px, env(safe-area-inset-left));
+          top: max(10px, env(safe-area-inset-top));
+          width: calc(var(--gut) - 14px);
+          height: 44px;
+          justify-content: center;
+          padding: 0 6px;
+          gap: 3px;
+          font-size: 11px;
+          letter-spacing: 0;
+        }
+        #back svg {
+          width: 12px;
+          height: 12px;
+        }
         .meta,
         .turn {
           display: none;
@@ -430,6 +502,7 @@
     <div class="stage">
       <canvas id="game" width="960" height="540" aria-label="Kilnframe game"></canvas>
       <button id="pause" type="button" aria-label="Pause">II</button>
+      <button id="back" type="button" aria-label="Back one frame"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 3 12l8 7zM21 5l-8 7 8 7z" fill="currentColor"/></svg><span>BACK</span><b>3</b></button>
       <div id="gifbox" hidden>
         <p id="gifmsg"></p>
         <img id="gifimg" alt="Your take as an animated GIF" />

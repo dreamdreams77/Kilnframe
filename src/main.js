@@ -26,7 +26,16 @@ function fitCanvas() {
   canvas.height = Math.round(H * scale);
 }
 fitCanvas();
-addEventListener('resize', () => setTimeout(fitCanvas, 60));
+// A phone's address bar sliding in and out resizes the page, and a new canvas
+// size means every kept picture is drawn again: in a take that waits for a still
+// moment, while the picture is simply scaled to fit
+let fitDue = false;
+addEventListener('resize', () =>
+  setTimeout(() => {
+    if (globalThis.kilnframe?.game?.mode === 'play') fitDue = true;
+    else fitCanvas();
+  }, 60),
+);
 
 const store = {
   get(k, d) {
@@ -129,6 +138,12 @@ addEventListener('keydown', (e) => {
     game.toggleAutopilot();
     return;
   }
+  // Z (or Q) winds the film back one frame
+  if ((e.code === 'KeyZ' || e.code === 'KeyQ') && game.mode === 'play') {
+    e.preventDefault();
+    if (!e.repeat) game.stepBack();
+    return;
+  }
   if (e.code === 'KeyP' || e.code === 'Escape' || e.code === 'Backspace') {
     e.preventDefault();
     game.back();
@@ -184,7 +199,8 @@ function syncButtons() {
   for (const [f, b] of Object.entries(buttons)) {
     const [label, key] = L[f] || ['', ''];
     // on the bench the pebble carries its shape's mark, so the word drops its glyph
-    (b.querySelector('.lbl') || b.firstChild).textContent = shaping ? label.replace(/^[●▼▲◆]\s*/, '') : label;
+    (b.querySelector('.lbl') || b.firstChild).textContent = b.dataset.word = shaping ? label.replace(/^[●▼▲◆]\s*/, '') : label;
+    marked = '';
     b.querySelector('small').textContent = touch ? '' : key;
     b.classList.toggle('blank', !label);
   }
@@ -199,9 +215,21 @@ function markButtons(ui) {
   // a combo this shape would make now (only the ones that do something here)
   const combos = game.mode === 'play' ? ui.advice?.combos || {} : {};
   const chip = (f) => ({ superleap: 'SUPER LEAP', whip: 'ROPE WHIP', spin: 'SPIN-OUT' })[combos[f]] || '';
-  const key = on + '|' + hint.join() + '|' + FORM_LIST.map(chip).join();
+  // in mid-leap SPRING lets go: Slip drops onto the next frame, if it's floor
+  const s = game.run;
+  const drop = game.mode === 'play' && s?.inAir && s.air > 0 && (s.rope === null || s.rope === undefined);
+  const backs = game.mode === 'play' ? (ui.backsLeft === null ? '∞' : String(ui.backsLeft ?? '')) : '';
+  if (backs !== shownBacks) {
+    shownBacks = backs;
+    backCount.textContent = backs;
+    backBtn.classList.toggle('spent', backs === '0');
+  }
+  const key = on + '|' + hint.join() + '|' + FORM_LIST.map(chip).join() + '|' + drop;
   if (key === marked) return;
   marked = key;
+  const sp = buttons.spring?.querySelector('.lbl');
+  if (sp && buttons.spring.dataset.word) sp.textContent = drop ? 'LET GO' : buttons.spring.dataset.word;
+  buttons.spring?.classList.toggle('drop', !!drop);
   for (const [f, b] of Object.entries(buttons)) {
     b.classList.toggle('on', f === on);
     b.classList.toggle('suggest', hint.includes(f));
@@ -220,6 +248,15 @@ pauseBtn.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   sound.wake();
   game.back();
+});
+// BACK: wind the film back one frame (three a reel)
+const backBtn = document.getElementById('back');
+const backCount = backBtn.querySelector('b') || backBtn;
+let shownBacks = null;
+backBtn.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  sound.wake();
+  if (game.mode === 'play') game.stepBack();
 });
 
 // the picture: in a take, swipe up = spring, down = flat, tap = ball;
@@ -455,7 +492,8 @@ game.onHaptic = (kind) => {
   }
 };
 
-// A game controller: A ball, B flat, Y spring, X coil (or the d-pad), Start pauses.
+// A game controller: A ball, B flat, Y spring, X coil (or the d-pad), Start
+// pauses, the left shoulder winds back a frame.
 // On the slates the d-pad moves and A picks.
 const PAD_PLAY = { 0: 'ball', 1: 'flat', 3: 'spring', 2: 'coil', 15: 'ball', 13: 'flat', 12: 'spring', 14: 'coil' };
 const PAD_MENU = { 0: 'ball', 13: 'flat', 12: 'spring', 15: 'flat', 14: 'spring', 2: 'coil' };
@@ -472,6 +510,7 @@ function pollPad() {
     if (padHeld[i]) return;
     sound.wake();
     if (i === 9 || (i === 1 && game.mode !== 'play')) game.back();
+    else if (i === 4 && game.mode === 'play') game.stepBack();
     else if (map[i]) {
       if (game.mode === 'play') {
         game.pressDown(map[i], 'pad' + i);
@@ -518,18 +557,30 @@ document.addEventListener('visibilitychange', () => {
 let last = now();
 let shotSeen = -1;
 // frame pacing: count the frames that came late (slower than 40 a second) while
-// a take runs; if a lot do, draw fewer pixels so the glide stays steady
+// a take runs; if a lot do for a few seconds running, draw fewer pixels so the
+// glide stays steady. The change itself waits for a still moment (a tool card,
+// a pause, a letter): changing the canvas size redraws every kept picture, and
+// doing that mid-take was itself a stall.
 let paced = 0;
 let lagged = 0;
+let strained = 0;
+let sharpenDue = false;
 function pace(gap) {
-  if (game.mode !== 'play' || gap > 0.25 || sharpCap <= 1) return;
+  if ((sharpenDue || fitDue) && game.mode !== 'play' && game.mode !== 'clapping') {
+    if (sharpenDue) sharpCap = Math.max(1, sharpCap - 0.25);
+    sharpenDue = fitDue = false;
+    fitCanvas();
+    return;
+  }
+  if (game.mode !== 'play' || gap > 0.25 || sharpCap <= 1 || sharpenDue) return;
   paced++;
   // a frame that took longer than a fifth past its slot (on a 60 Hz screen)
   if (gap > 1 / 50) lagged++;
   if (paced < 90) return;
-  if (lagged > paced * 0.25) {
-    sharpCap = Math.max(1, sharpCap - 0.25);
-    fitCanvas();
+  strained = lagged > paced * 0.25 ? strained + 1 : 0;
+  if (strained >= 2) {
+    sharpenDue = true;
+    strained = 0;
   }
   paced = lagged = 0;
 }

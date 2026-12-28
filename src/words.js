@@ -186,6 +186,19 @@ export const HELP = [
     ],
   },
   {
+    title: 'Back, and letting go',
+    lines: [
+      'BACK (the rewind pill at the top, Z, or the left shoulder) winds the film',
+      'back one frame: Slip, the bench and the score go back to a shot ago.',
+      'In mid-leap it goes back to before the take-off. Three a reel, 25 points',
+      'each; free in the rehearsal and the puzzle box.',
+      '',
+      'LET GO: in mid-leap the SPRING pebble reads LET GO. Press it (or swipe up',
+      'again) and Slip drops onto the next frame, in the shape you picked for',
+      "landing. Only onto plain floor: over a gap or anything else the leap carries on.",
+    ],
+  },
+  {
     title: 'Tap or hold (in Options)',
     lines: [
       'Turn on Tap or hold and a quick tap is the shape as usual, while holding it',

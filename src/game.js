@@ -219,6 +219,7 @@ export const KIND_TIPS = {
   stamp: ['Stamped: it stays on Slip', 'flat moves pay a fifth more, ball moves a fifth less'],
   burn: ['Scorched: it stays on Slip', 'heat from vents, plates, blasts and beetles bites less, but water cools less'],
   crack: ['Cracked: it stays on Slip', 'water soaks in and cools more, but every reel starts 5 degrees hotter'],
+  leap: ['Changed your mind mid-leap?', 'press SPRING again to LET GO onto the floor, or BACK at the top to undo the leap'],
   road: ['A fork: the high road', 'SPRING up onto the shelf: double points and kiln coins, but breaks, no water and more heat'],
 };
 
@@ -233,6 +234,9 @@ const niceDate = (d) => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${Number(d.slice(8
 
 // how long a press has to stay down to count as a hold, with Tap or hold on
 export const HOLD_SECS = 0.2;
+// BACK: frames of film you can wind back in a reel, and what each one costs
+export const BACKS_PER_REEL = 3;
+export const BACK_COST = 25;
 
 const DEFAULT_SAVE = {
   v: 4,
@@ -1364,6 +1368,8 @@ export class Game {
     this.branchDue = false;
     this.autopilot = false;
     this.cuts = [];
+    this.backs = [];
+    this.backsLeft = BACKS_PER_REEL;
     this.pristine = new Map();
     this.notePristine();
     this.wait = 0;
@@ -1408,6 +1414,7 @@ export class Game {
     if (this.save.letters[id] && id !== 'end') return false;
     this.letter = { id, then, at: this.clock() };
     this.letterFrom = this.mode;
+    this.backs = [];
     this.mode = 'letter';
     this.view.wipe?.(this.clock());
     this.sound.play('page');
@@ -1434,6 +1441,7 @@ export class Game {
   }
 
   openDraft(delay) {
+    this.backs = []; // a tool card taken can't be wound back
     this.mode = 'draft';
     this.offers = perkOffer(this.run, this.rerollNonce);
     this.sel = 0;
@@ -1443,6 +1451,7 @@ export class Game {
 
   openBranch(delay) {
     this.branchDue = false;
+    this.backs = [];
     this.mode = 'branch';
     this.sel = 0;
     this.draftAt = this.clock() + delay;
@@ -1471,8 +1480,19 @@ export class Game {
     const T = shutterFor(s);
     const quick = choice ? 1 - this.wait / T : 0;
     // with a film can in the bag, keep the frame as it was in case it has to be reshot
-    this.snap = s.cans > 0 && ['campaign', 'endless', 'encore', 'marathon'].includes(s.mode) ? snapshot(s) : null;
+    // the take as it stood: for a reshoot, and for BACK (a few frames of it)
+    const before = snapshot(s);
+    this.snap = s.cans > 0 && ['campaign', 'endless', 'encore', 'marathon'].includes(s.mode) ? before : null;
+    (this.backs ||= []).push({ snap: before, air: s.air > 0 || s.inAir });
+    if (this.backs.length > 8) this.backs.shift();
     const ev = shoot(s, choice, quick, big);
+    // the rehearsal sending Slip back to try a stretch again: nothing to wind back
+    if (s.pos !== before.pos + 1) this.backs = [];
+    // a new reel: the film can't be wound back into the last one, and BACK refills
+    if (ev.some((e) => e.k === 'reel')) {
+      this.backs = [];
+      this.backsLeft = BACKS_PER_REEL;
+    }
     recordShot(this.rec, s);
     this.noteCut();
     this.view.onShot(s, ev, t);
@@ -1517,6 +1537,12 @@ export class Game {
           unlocks = true;
         }
       }
+    }
+    // the first leap on a save: how to let go of it or take it back
+    if (s.alive && s.inAir && (s.rope === null || s.rope === undefined) && !this.save.kindSeen.leap && s.mode !== 'rehearsal') {
+      this.save.kindSeen.leap = true;
+      this.toast(...KIND_TIPS.leap);
+      this.persist();
     }
     // the first time a kinder way past a boss comes into view: one short hint
     if (s.alive && !this.save.kindSeen.road && [...Array(7).keys()].some((k) => s.cols[s.pos + k + 1]?.hStart)) {
@@ -1735,6 +1761,7 @@ export class Game {
     const s = this.run;
     const was = s.cols.length;
     restore(s, cut);
+    this.backs = [];
     for (let c = cut.pos + 8; c < was; c++) if (this.pristine.has(c)) s.cols[c] = { ...this.pristine.get(c) };
     s.cut = true;
     this.cuts.length = idx + 1;
@@ -1758,6 +1785,7 @@ export class Game {
     if (this.mode !== 'brink' || !this.snap) return;
     const s = this.run;
     restore(s, this.snap);
+    this.backs?.pop();
     this.cuts?.pop();
     s.cans--;
     s.reshoots++;
@@ -1770,6 +1798,46 @@ export class Game {
     this.view.onReshoot?.(s, this.clock());
     this.sound.play('reel');
     this.checkGoals();
+  }
+
+  // BACK: wind the film back one frame. Slip goes back to where it was a shot
+  // ago, and the bench with it; in the middle of a leap it goes back to before
+  // the take-off. Three a reel, 25 points each; free in the puzzles and the rehearsal.
+  stepBack() {
+    const s = this.run;
+    if (this.mode !== 'play' || !s?.alive || this.autopilot) return false;
+    const free = s.mode === 'puzzle' || s.mode === 'rehearsal';
+    this.backsLeft ??= BACKS_PER_REEL;
+    if (!this.backs?.length || (!free && this.backsLeft <= 0)) {
+      this.sound.play('nope');
+      this.view.onBack?.(s, this.clock(), !free && this.backsLeft <= 0 ? 'none' : 'start');
+      return false;
+    }
+    let b = this.backs.pop();
+    let n = 1;
+    while (b.air && this.backs.length) {
+      b = this.backs.pop();
+      n++;
+    }
+    this.held = null;
+    restore(s, b.snap);
+    for (let k = 0; k < n; k++) {
+      this.cuts?.pop();
+      unrecordShot(this.rec, s);
+    }
+    this.flip?.trimTo?.((this.cuts?.length || 0) - 1);
+    if (!free) {
+      this.backsLeft--;
+      s.score = Math.max(0, s.score - BACK_COST);
+    }
+    s.backs = (s.backs || 0) + 1;
+    this.snap = null;
+    this.waiting = true;
+    this.wait = 0;
+    this.ticked = 0;
+    this.view.onBack?.(s, this.clock(), free ? 'free' : this.backsLeft);
+    this.sound.play('reel');
+    return true;
   }
 
   // Let the fatal frame stand.
@@ -2151,6 +2219,7 @@ export class Game {
       shutter: this.frac || 0,
       waiting: this.waiting,
       // a press waiting to be read as a tap or a hold, and how far to a hold it is
+      backsLeft: this.run && (this.run.mode === 'puzzle' || this.run.mode === 'rehearsal') ? null : this.backsLeft ?? BACKS_PER_REEL,
       held: this.held ? { form: this.held.form, p: Math.min(1, (this.clock() - this.held.t0) / HOLD_SECS) } : null,
       best: this.save.best,
       take: this.save.take,

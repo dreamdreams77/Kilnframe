@@ -25,13 +25,38 @@ export class Flipbook {
 
   // copy the picture as it stands into a small frame of its own
   // `cut` is the shot this picture shows, for the director's cut
+  // Where the browser can, the picture is shrunk off to one side
+  // (createImageBitmap) and lands a moment later: copying the whole screen into
+  // a small canvas straight away made phones stop for a beat after every shot.
   capture(src, cut) {
     const c = this.frames.length >= FLIP_MAX ? this.frames.shift() : this.spare.pop() || makeCanvas(FLIP_W, FLIP_H);
     c.cut = cut;
+    const token = (c.token = (c.token || 0) + 1);
+    this.frames.push(c);
+    const shrink = globalThis.createImageBitmap;
+    if (typeof shrink === 'function' && !this.plain) {
+      shrink.call(globalThis, src, { resizeWidth: FLIP_W, resizeHeight: FLIP_H, resizeQuality: 'low' }).then(
+        (b) => {
+          if (c.token === token) {
+            const g = c.getContext('2d');
+            g.clearRect(0, 0, FLIP_W, FLIP_H);
+            g.drawImage(b, 0, 0, FLIP_W, FLIP_H);
+          }
+          b.close?.();
+        },
+        () => {
+          // this browser can't: copy it the plain way from now on
+          this.plain = true;
+          if (c.token === token) this.copy(c, src);
+        },
+      );
+    } else this.copy(c, src);
+  }
+
+  copy(c, src) {
     const g = c.getContext('2d');
     g.imageSmoothingEnabled = true;
     g.drawImage(src, 0, 0, src.width, src.height, 0, 0, FLIP_W, FLIP_H);
-    this.frames.push(c);
   }
 
   // drop every frame shot after `cut` (the director's cut played on from it)

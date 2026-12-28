@@ -336,6 +336,25 @@ and then a pot topples off; its shadow and a CATCH warning show the frame before
 catch it on your clay (`70 × act`), or **coil** out of the way (no pellet, but the pot smashes). Anything
 else and the pot lands on you for a pellet. Save the whole show (catch every pot) for `1,200 × act`.
 
+### Back, and letting go
+
+**BACK** is the rewind pill at the top: just left of the shutter, or in the left margin above COIL on a
+phone held sideways (or Z, Q, or a controller's left shoulder). It
+winds the film back one frame: Slip, the bench, the heat and the score all go back to how they were a
+shot ago, and the shutter waits for you. Pressed in mid-leap, it goes back to before the take-off, so
+a leap you didn't mean is undone in one press. You get three a reel, each costing 25 points; they come
+back at every new reel, and they're free in the rehearsal and the puzzle box (where the shape changes
+you spent come back too). The frames wound back come out of the ghost and the director's cut as well.
+BACK can't reach back past a tool card, a fork in the road or a letter.
+
+Pictures: `docs/look/22-back-and-let-go.jpg` (a phone held sideways: BACK in the left margin, the
+SPRING pebble reading LET GO in mid-leap, then the rewind flash).
+
+**LET GO**: in mid-leap the SPRING pebble reads LET GO. Press it (or swipe up again) and Slip drops
+onto the next frame instead of staying up, in whatever shape you picked for landing. It only drops onto
+plain floor; over a gap, a wire, a post or anything else the leap carries on, so a double tap can never
+drop you into trouble. On the rope, SPRING still climbs.
+
 ### Tap or hold
 
 **Tap or hold** in Options (off to start) gives every shape a big version. A quick tap is the shape as
@@ -913,9 +932,14 @@ Everything is drawn live on a canvas, with no image files:
   along the top of the frame, where a pot that's going to fall teeters for a few frames first.
 * **Cheap to draw**: things that never change from frame to frame (each frame of bench, the hearts,
   the score, the heat cones, the tool icons, the cat, the HUD plaques) are drawn once into a picture and
-  copied after that, so a frame is a few dozen copies instead of hundreds of shapes. The flipbook copies
-  its picture once the camera has slowed, and a phone that keeps missing frames drops the sharpness a
-  step sooner. Before-and-after pictures are in `docs/look/`.
+  copied after that, so a frame is a few dozen copies instead of hundreds of shapes. The kept pictures
+  are held to about 40 MB and their canvases reused. The flipbook shrinks its picture off to one side
+  (`createImageBitmap`) once the camera has slowed. A phone that keeps missing frames for a few seconds
+  drops the sharpness a step, but only at the next still moment (a tool card, a pause, a letter), and the
+  same goes for the page resizing as an address bar slides; changing the canvas size mid-take was
+  itself a stall. The chalk hint, worked out after every shot on throwaway copies of the next two
+  frames, copies only the bench near Slip and tries about a third as many copies as it used to.
+  Before-and-after pictures are in `docs/look/`.
 * **Depth** comes from six layers moving at different speeds: the sky in the windows, a soft-focus back
   wall of shelves and the kiln, the studio floor with clay sacks, a wheel and ware boards, the bench,
   the action, and blurred out-of-focus clutter right against the lens.

@@ -680,6 +680,13 @@ export class View {
           this.pop(wx, FY - 90, `SKIM +${e.pts}`, '#9fe8d8', now);
           this.burst(wx, FY - 4, 10, 'splash', '#d2a58c', now);
           break;
+        case 'drop':
+          this.pop(wx, FY - 120, 'LET GO', '#ffe9b8', now);
+          this.burst(wx, FY - 6, 8, 'dust', '#d9c4a4', now);
+          break;
+        case 'nodrop':
+          this.pop(wx, FY - 150, 'NO FLOOR TO DROP TO', '#ffd6a0', now);
+          break;
         case 'soggy':
           this.pop(wx, FY - 150, 'TOO SOGGY TO LEAP', '#c9a0ff', now);
           this.burst(wx, FY - 30, 6, 'drip', '#b77d62', now);
@@ -1486,7 +1493,10 @@ export class View {
 
     this.drawStrips(g, s, now);
     if (ui.mode === 'play' || ui.mode === 'paused' || ui.mode === 'brink') this.drawHud(g, s, now, stop, ui);
-    if (ui.mode === 'play') this.drawReshoot(g, now, stop);
+    if (ui.mode === 'play') {
+      this.drawReshoot(g, now, stop);
+      this.drawBack(g, now, stop);
+    }
     if (this.banner) this.drawBanner(g, now);
     switch (ui.mode) {
       case 'title':
@@ -4794,6 +4804,59 @@ export class View {
     this.overT = this.firedT = -10;
     this.reshootT = now;
     this.shotT0 = now;
+  }
+
+  // BACK: the camera slides back to the frame wound back to, under a rewind flash
+  onBack(s, now, left) {
+    if (left === 'none' || left === 'start') {
+      this.backNoteT = now;
+      this.backNote = left === 'none' ? 'NO BACKS LEFT THIS REEL' : 'NOTHING TO WIND BACK';
+      return;
+    }
+    this.camFrom = this.cam(now);
+    this.camTo = s.pos;
+    this.airH = s.form === 'spring' ? (s.air === 1 ? 128 : 92) * (s.lane === 'high' ? 0.35 : 1) : 0;
+    this.prevH = this.airH;
+    this.overT = this.firedT = -10;
+    this.backT = now;
+    this.backLeft = left;
+    this.shotT0 = now;
+  }
+
+  drawBack(g, now, stop) {
+    const t = now - (this.backT ?? -10);
+    if (t < 0.6) {
+      g.save();
+      g.globalAlpha = 1 - t / 0.6;
+      g.fillStyle = `rgba(255,236,200,${stop % 2 ? 0.08 : 0.03})`;
+      g.fillRect(0, STRIP, W, H - STRIP * 2);
+      const sub = this.backLeft === 'free' ? 'free here' : `${this.backLeft} left this reel  ·  -25`;
+      clayText(g, 'BACK', W / 2 + 18, H / 2 - 60, 30, '#ffe9b8', 1, 'center');
+      // a rewind mark, drawn (not every phone has the arrow letters)
+      g.fillStyle = '#ffe9b8';
+      g.strokeStyle = 'rgba(60,30,20,0.7)';
+      g.lineWidth = 2;
+      for (const dx of [-74, -56]) {
+        g.beginPath();
+        g.moveTo(W / 2 + dx + 18, H / 2 - 82);
+        g.lineTo(W / 2 + dx, H / 2 - 70);
+        g.lineTo(W / 2 + dx + 18, H / 2 - 58);
+        g.closePath();
+        g.stroke();
+        g.fill();
+      }
+      clayText(g, sub, W / 2, H / 2 - 30, 14, '#f3e7d3', 1, 'center');
+      g.restore();
+      g.textAlign = 'left';
+    }
+    const n = now - (this.backNoteT ?? -10);
+    if (n < 1.2) {
+      g.save();
+      g.globalAlpha = Math.min(1, (1.2 - n) * 3);
+      clayText(g, this.backNote, W / 2, H / 2 - 50, 18, '#ffd6a0', 1, 'center');
+      g.restore();
+      g.textAlign = 'left';
+    }
   }
 
   drawReshoot(g, now, stop) {
@@ -9193,6 +9256,16 @@ function roundRect(g, x, y, w, h, r) {
 // Drawing one is a single copy, where drawing the thing itself can take dozens
 // of shapes, gradients and letters; on a phone that difference is the frame rate.
 const STAMPS = new Map();
+// kept by memory rather than by count: a few hundred small ones, or fewer big
+// ones, up to about 40 MB; the oldest unused go first, and their canvases are
+// kept to draw the next ones on (making a new canvas every frame or two kept a
+// phone's memory busy)
+const STAMP_BYTES = 40e6;
+let stampBytes = 0;
+const SPARE = [];
+const sizeOf = (c) => c.width * c.height * 4;
+// how many pictures had to be drawn fresh, for Behind the scenes and the tests
+export const stampStats = { miss: 0, size: () => STAMPS.size, keys: () => [...STAMPS.keys()], bytes: () => stampBytes };
 export function stamp(g, key, x, y, w, h, fn) {
   const t = g.getTransform();
   if (Math.abs(t.b) > Math.abs(t.a) * 0.05 || Math.abs(t.c) > Math.abs(t.d) * 0.05) {
@@ -9210,11 +9283,37 @@ export function stamp(g, key, x, y, w, h, fn) {
     // keep the ones in use at the back of the queue
     STAMPS.delete(k);
   } else {
-    if (STAMPS.size > 320) STAMPS.delete(STAMPS.keys().next().value);
-    c = makeCanvas(Math.max(1, Math.ceil(w * sc)), Math.max(1, Math.ceil(h * sc)));
-    const cg = c.getContext('2d');
+    const cw = Math.max(1, Math.ceil(w * sc));
+    const ch = Math.max(1, Math.ceil(h * sc));
+    while (STAMPS.size && (stampBytes + cw * ch * 4 > STAMP_BYTES || STAMPS.size > 1200)) {
+      const [ok, old] = STAMPS.entries().next().value;
+      STAMPS.delete(ok);
+      stampBytes -= sizeOf(old);
+      if (SPARE.length < 16) SPARE.push(old);
+    }
+    stampStats.miss++;
+    stampStats.last = k;
+    c = SPARE.pop();
+    let cg;
+    if (c) {
+      if (c.width !== cw || c.height !== ch) {
+        c.width = cw;
+        c.height = ch;
+      }
+      cg = c.getContext('2d');
+      cg.setTransform(1, 0, 0, 1, 0, 0);
+      cg.clearRect(0, 0, cw, ch);
+      cg.globalAlpha = 1;
+      cg.globalCompositeOperation = 'source-over';
+    } else {
+      c = makeCanvas(cw, ch);
+      cg = c.getContext('2d');
+    }
+    cg.save();
     cg.scale(sc, sc);
     fn(cg);
+    cg.restore();
+    stampBytes += sizeOf(c);
   }
   STAMPS.set(k, c);
   g.drawImage(c, x, y, w, h);
